@@ -4,7 +4,7 @@ import copy
 
 import torch
 
-from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.lesson_utils import append_record, preview
 from dl_utils.diffusion.sampling import make_sampler
 
@@ -45,18 +45,18 @@ def monitor_generation(
                 channels = codec.latent_channels if codec else 3
                 size = codec.latent_size if codec else args.image_size
                 base = torch.randn(4, channels, size, size, device=device)
-                labels = torch.arange(0, 101, 10, device=device).repeat_interleave(4)
-                noise = base.repeat(11, 1, 1, 1)
+                labels = torch.arange(NUM_CLASSES, device=device).repeat_interleave(4)
+                noise = base.repeat(NUM_CLASSES, 1, 1, 1)
                 images = []
                 low = None
                 if task in ("sr3", "sr_regression"):
                     from dl_utils.diffusion.data import low_resolution
 
-                    source, labels = next(
-                        iter(make_loader(args, "validation", limit=44))
-                    )
-                    source = source[:4].repeat_interleave(4, dim=0).to(device)
-                    labels = labels[:4].repeat_interleave(4).to(device)
+                    batches = list(make_loader(args, "validation", limit=NUM_CLASSES))
+                    source = torch.cat([images for images, _ in batches])
+                    labels = torch.cat([classes for _, classes in batches])
+                    source = source[:NUM_CLASSES].repeat_interleave(4, dim=0).to(device)
+                    labels = labels[:NUM_CLASSES].repeat_interleave(4).to(device)
                     low = low_resolution(source)
                     noise = noise[: len(source)]
                     preview(

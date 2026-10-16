@@ -1,4 +1,4 @@
-"""Train the independent clean-image category evaluator on Food-101.
+"""Train the independent clean-image category evaluator on AFHQv2.
 
 Select configurations using validation images; the official test split is held out.
 The clean evaluator never shares weights with the guidance classifier.

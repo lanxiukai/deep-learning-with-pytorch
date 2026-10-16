@@ -1,4 +1,4 @@
-"""Build the shared, lossless 256px Food-101 cache before training."""
+"""Build the shared, lossless 128px AFHQv2 cache before training."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -9,23 +9,29 @@ from torchvision import transforms
 from torchvision.transforms import InterpolationMode
 from tqdm import tqdm
 
-from dl_utils.diffusion.data import CACHE_SPEC, prepare_food101
+from dl_utils.data.datasets.afhq import prepare_afhqv2
+from dl_utils.diffusion.data import CACHE_SPEC
 
 
 def cache_image(source, destination):
-    """Resize and center-crop to 256px RGB, then save lossless PNG pixels."""
+    """Downsample and center-crop qualifying source images to 128px RGB PNGs."""
+    with Image.open(source) as image:
+        if min(image.size) < CACHE_SPEC["minimum_source_short_edge"]:
+            raise ValueError(
+                f"AFHQv2 source short edge must be at least 128 pixels: {source}"
+            )
     if destination.exists():
         with Image.open(destination) as image:
-            if image.size != (256, 256) or image.mode != "RGB":
+            if image.size != (128, 128) or image.mode != "RGB":
                 raise ValueError(f"Incompatible cached image: {destination}")
             image.load()
         return False
     geometry = transforms.Compose(
         [
             transforms.Resize(
-                256, interpolation=InterpolationMode.BICUBIC, antialias=True
+                128, interpolation=InterpolationMode.BICUBIC, antialias=True
             ),
-            transforms.CenterCrop(256),
+            transforms.CenterCrop(128),
         ]
     )
     with Image.open(source) as image:
@@ -40,7 +46,7 @@ def cache_image(source, destination):
     return True
 
 
-def prepare_food101_cache(source_root, destination_root, *, download=False, workers=8):
+def prepare_afhqv2_cache(source_root, destination_root, *, download=False, workers=8):
     """Download if requested, resume image preparation, then publish the manifest."""
     source_root, destination_root = Path(source_root), Path(destination_root)
     if workers < 1:
@@ -51,7 +57,7 @@ def prepare_food101_cache(source_root, destination_root, *, download=False, work
         or source_root.resolve().is_relative_to(destination_root.resolve())
     ):
         raise ValueError("Use separate, non-nested source and prepared directories.")
-    source_manifest = prepare_food101(source_root, download=download)
+    source_manifest = prepare_afhqv2(source_root, download=download)
     manifest = json.loads(source_manifest.read_text())
     manifest["cache"] = CACHE_SPEC
     destination_root.mkdir(parents=True, exist_ok=True)
@@ -65,7 +71,7 @@ def prepare_food101_cache(source_root, destination_root, *, download=False, work
     def prepare_record(record):
         sample, _ = record
         return cache_image(
-            source_root / "food-101/images" / sample,
+            source_root / "images" / sample,
             destination_root / "images" / Path(sample).with_suffix(".png"),
         )
 
@@ -74,15 +80,16 @@ def prepare_food101_cache(source_root, destination_root, *, download=False, work
             tqdm(
                 pool.map(prepare_record, records, buffersize=workers * 2),
                 total=len(records),
-                desc="Preparing Food-101 256px",
+                desc="Preparing AFHQv2 128px",
                 unit="image",
+                mininterval=5,
             )
         )
     temporary = destination.with_suffix(".tmp")
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
     temporary.replace(destination)
     print(
-        f"Food-101 cache ready: {destination_root} "
-        f"({created} created, {len(records) - created} verified; RGB 256x256)."
+        f"AFHQv2 cache ready: {destination_root} "
+        f"({created} created, {len(records) - created} verified; RGB 128x128)."
     )
     return destination

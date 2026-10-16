@@ -2,8 +2,8 @@
 
 The architecture descends from the DGAI chapter helper originally bundled with
 this repository.  It keeps residual time conditioning and spatial attention,
-and places attention at declared low-resolution levels. The default 256x256
-model uses attention at the 32x32 bottleneck.
+and places attention at declared low-resolution levels. The default 128x128
+model uses attention at the 16x16 bottleneck.
 """
 
 from __future__ import annotations
@@ -266,7 +266,7 @@ class DiffusionUNet(nn.Module):
 
     def __init__(
         self,
-        image_size: int = 256,
+        image_size: int = 128,
         in_channels: int = 3,
         hidden_dims: Sequence[int] = (64, 128, 256, 384),
         attention_levels: Sequence[int] | None = None,

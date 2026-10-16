@@ -9,7 +9,12 @@ from pathlib import Path
 import torch
 
 from dl_utils.diffusion.checkpoints import load_model
-from dl_utils.diffusion.data import data_config, low_resolution, make_loader
+from dl_utils.diffusion.data import (
+    NUM_CLASSES,
+    data_config,
+    low_resolution,
+    make_loader,
+)
 from dl_utils.diffusion.lesson_utils import DATA_DIR, OUTPUT_ROOT, preview
 from dl_utils.diffusion.quality import CleanFeatures, evaluate_generation
 from dl_utils.diffusion.sampling import make_sampler
@@ -40,12 +45,17 @@ def parser_for(default_name, *, modern=False):
         parser.add_argument(
             "--low-checkpoint",
             type=Path,
-            help="128px conditional DDPM for a generated-condition SR cascade.",
+            help="64px conditional DDPM for a generated-condition SR cascade.",
         )
     else:
         parser.set_defaults(low_checkpoint=None)
     parser.add_argument("--split", choices=("validation", "test"), default="test")
-    parser.add_argument("--examples", dest="eval_examples", type=int, default=25250)
+    parser.add_argument(
+        "--examples",
+        dest="eval_examples",
+        type=int,
+        help="Image count (default: the complete selected held-out split).",
+    )
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--steps", type=int, nargs="+")
@@ -127,7 +137,7 @@ def evaluate(
             or evaluator_state["data_config"] != state["data_config"]
         ):
             raise ValueError(
-                "Use an independent clean-image evaluator on the same Food-101 protocol."
+                "Use an independent clean-image evaluator on the same AFHQv2 protocol."
             )
     needs_labels = state["algorithm"].get("conditional", False) or (
         task == "vp" and classifier is not None
@@ -211,7 +221,9 @@ def evaluate(
                     source, labels = next(
                         iter(
                             make_loader(
-                                args, args.split, limit=min(args.batch_size, 44)
+                                args,
+                                args.split,
+                                limit=min(args.batch_size, NUM_CLASSES * 4),
                             )
                         )
                     )

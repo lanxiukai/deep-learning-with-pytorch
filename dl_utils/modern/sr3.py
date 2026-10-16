@@ -3,14 +3,14 @@
 import torch
 from torch import nn
 
-from dl_utils.diffusion.data import upsample
+from dl_utils.diffusion.data import NUM_CLASSES, upsample
 from dl_utils.diffusion.diffusion_unet import DiffusionUNet
 
 
 class SR3(nn.Module):
     def __init__(
         self,
-        image_size=256,
+        image_size=128,
         hidden_dims=(64, 128, 256, 384),
         augmentation=False,
         class_conditional=False,
@@ -32,7 +32,7 @@ class SR3(nn.Module):
             hidden_dims=hidden_dims,
             residual_resampling=True,
             residual_scale=residual_scale,
-            num_classes=101 if class_conditional else None,
+            num_classes=NUM_CLASSES if class_conditional else None,
             extra_noise_condition=augmentation,
         )
 

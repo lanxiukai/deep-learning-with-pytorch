@@ -49,7 +49,11 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--split", choices=("validation", "test"), default="test")
-    parser.add_argument("--examples", type=int, default=25250)
+    parser.add_argument(
+        "--examples",
+        type=int,
+        help="Image count (default: the complete selected held-out split).",
+    )
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument(

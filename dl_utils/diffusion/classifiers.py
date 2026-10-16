@@ -3,11 +3,12 @@
 import torch
 from torch import nn
 
+from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.diffusion_unet import ResidualBlock, SinusoidalTimeEmbedding
 
 
 class ImageClassifier(nn.Module):
-    def __init__(self, num_classes=101, width=64, noisy=False):
+    def __init__(self, num_classes=NUM_CLASSES, width=64, noisy=False):
         super().__init__()
         self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
         self.noisy = noisy

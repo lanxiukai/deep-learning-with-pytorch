@@ -16,7 +16,7 @@ from torchvision.utils import save_image
 from dl_utils.filesystem.project_root import infer_project_root
 
 PROJECT_ROOT = infer_project_root()
-DATA_DIR = PROJECT_ROOT / "data/food101-256"
+DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
 OUTPUT_ROOT = Path(os.environ.get("DL_OUTPUT_ROOT", PROJECT_ROOT / "output/diffusion"))
 
 
@@ -24,7 +24,7 @@ def training_parser(name):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_ROOT / name)
-    parser.add_argument("--image-size", type=int, choices=(128, 256), default=256)
+    parser.add_argument("--image-size", type=int, choices=(64, 128), default=128)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=100)
@@ -54,7 +54,11 @@ def training_parser(name):
         default=10,
         help="Epoch interval for validation KID; 0 disables.",
     )
-    parser.add_argument("--eval-examples", type=int, default=2020)
+    parser.add_argument(
+        "--eval-examples",
+        type=int,
+        help="Validation image count (default: the complete validation split).",
+    )
     parser.add_argument("--sample-steps", type=int, default=50)
     parser.add_argument("--autoencoder-checkpoint", type=Path)
     return parser

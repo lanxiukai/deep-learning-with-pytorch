@@ -1,4 +1,4 @@
-"""Train dit on the common Food-101 split; evaluation has a separate numbered entry.
+"""Train dit on the common AFHQv2 split; evaluation has a separate numbered entry.
 
 The target, loss, optimizer update and EMA are visible below. All reported
 training evidence must come from an actual run, not this source file.

@@ -124,12 +124,12 @@ def _download_airfoil() -> None:
     print(f"The Airfoil Self-Noise Dataset has been downloaded: {data.shape}")
 
 
-def _download_food101() -> None:
-    from dl_utils.diffusion.preparation import prepare_food101_cache
+def _download_afhqv2() -> None:
+    from dl_utils.diffusion.preparation import prepare_afhqv2_cache
 
-    prepare_food101_cache(
-        DATA_DIR / "food101",
-        DATA_DIR / "food101-256",
+    prepare_afhqv2_cache(
+        DATA_DIR / "afhqv2",
+        DATA_DIR / "afhqv2-128",
         download=True,
         workers=min(8, os.cpu_count() or 1),
     )
@@ -156,7 +156,7 @@ DOWNLOADERS: dict[str, Callable[[], None]] = {
     "airfoil": _download_airfoil,
     "fra-eng": _download_fra_eng,
     "pokemon": _download_pokemon,
-    "food101": _download_food101,
+    "afhqv2": _download_afhqv2,
 }
 DATASET_ORDER = tuple(DOWNLOADERS)
 

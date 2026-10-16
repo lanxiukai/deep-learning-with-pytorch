@@ -1,4 +1,4 @@
-"""Evaluate the independent clean-image classifier on held-out Food-101."""
+"""Evaluate the independent clean-image classifier on held-out AFHQv2."""
 
 from dl_utils.diffusion.classifier_evaluation import main
 

@@ -17,8 +17,9 @@ def classifier_metrics(model, loader, device, sde=None):
     was_training = model.training
     model.eval()
     results = {}
+    num_classes = model.output.out_features
     for time in [0.001, 0.2, 0.5, 0.9] if model.noisy else [0.0]:
-        confusion = torch.zeros(101, 101, dtype=torch.long)
+        confusion = torch.zeros(num_classes, num_classes, dtype=torch.long)
         total, loss_sum = 0, 0.0
         for images, labels in loader:
             images, labels = images.to(device), labels.to(device)
@@ -29,8 +30,8 @@ def classifier_metrics(model, loader, device, sde=None):
             loss_sum += F.cross_entropy(logits, labels, reduction="sum").item()
             predicted = logits.argmax(-1)
             confusion += torch.bincount(
-                (labels * 101 + predicted).cpu(), minlength=101**2
-            ).reshape(101, 101)
+                (labels * num_classes + predicted).cpu(), minlength=num_classes**2
+            ).reshape(num_classes, num_classes)
             total += len(images)
         per_class = confusion.diag() / confusion.sum(1).clamp_min(1)
         results[str(time)] = {

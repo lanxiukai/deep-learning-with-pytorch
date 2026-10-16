@@ -6,6 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.diffusion_unet import SinusoidalTimeEmbedding
 
 
@@ -111,14 +112,14 @@ class DiTBlock(nn.Module):
 class DiffusionTransformer(nn.Module):
     def __init__(
         self,
-        image_size=32,
+        image_size=16,
         in_channels=4,
         out_channels=4,
         dim=384,
         depth=12,
         heads=6,
         patch_size=2,
-        num_classes=101,
+        num_classes=NUM_CLASSES,
         rope=False,
         qk_norm=False,
     ):

@@ -31,7 +31,7 @@ class KLPerceptualAutoencoder(nn.Module):
         latent_channels=4,
         hidden_channels=128,
         downsample_steps=3,
-        image_size=256,
+        image_size=128,
     ):
         super().__init__()
         self.latent_channels, self.image_size = latent_channels, image_size

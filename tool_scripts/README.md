@@ -63,7 +63,7 @@ uv run --locked --no-sync python tool_scripts/download_dataset.py
 ```
 
 The default sequence is `mnist`, `fashion-mnist`, `house-prices`, `time-machine`,
-`celeba`, `anime-face`, `glasses`, `airfoil`, `fra-eng`, `pokemon`, `food101`.
+`celeba`, `anime-face`, `glasses`, `airfoil`, `fra-eng`, `pokemon`, `afhqv2`.
 
 Select one or several datasets by listing them after `--dataset`. Selections
 run in the order given, and duplicates are ignored after their first
@@ -89,36 +89,41 @@ reports all failed datasets at the end. Selecting CelebA always prepares the
 black/blond CycleGAN splits; selecting glasses always classifies, corrects, and
 builds the 256-pixel cache.
 
-### Food-101 for diffusion and modern generation
+### AFHQv2 for diffusion and modern generation
 
 Download and preprocess the shared dataset once:
 
 ```bash
-uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset food101
+uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset afhqv2
 ```
 
-This keeps the official archive and extracted images in `data/food101/` and
-writes 101,000 RGB PNG images to `data/food101-256/images/<class>/`. Preparation
-uses bicubic short-edge resizing followed by a 256x256 center crop. Lossless
-PNG preserves the resized pixels without a second JPEG compression. Repeating
-the command verifies existing cache images and prepares missing ones; individual
-images and the completed manifest are published atomically.
+This downloads the [official AFHQv2 archive](https://github.com/clovaai/stargan-v2#animal-faces-hq-dataset-afhq)
+to `data/afhqv2/afhq_v2.zip`, extracts its 15,803 original 512x512 PNGs under
+`data/afhqv2/images/<official-split>/<class>/`, and writes lossless 128x128 RGB
+PNGs to the same relative paths under `data/afhqv2-128/images/`. Preparation
+requires source short edges of at least 128 pixels, then uses bicubic short-edge
+resizing and a center crop. Rerunning resumes an interrupted download, fills
+missing original/cache images and verifies existing cache images. ZIP extraction
+checks image CRCs; individual images and the completed cache manifest are
+published atomically. The data follows the upstream CC BY-NC 4.0 license.
 
-`data/food101-256/diffusion_manifest.json` retains the official image IDs and
-alphabetical 101-class mapping. Split seed 42 gives 70,700 training, 5,050
-validation, and 25,250 official test images. All training and evaluation
+`data/afhqv2-128/diffusion_manifest.json` retains the official image IDs and
+class mapping cat=0, dog=1, wild=2. The 1,467 official test images stay held out.
+Split seed 42 reserves 10% of each official training class, rounded down, for
+validation: 12,904 training and 1,432 validation images. All training and evaluation
 entries in the [foundation](../visual_generation/3.0_diffusion_model/0.0-ROADMAP.md) and
 [modern](../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) series default to
-this prepared directory. They read the cached 256x256 images directly; training
-adds horizontal flips and normalization. SR conditions and explicit 128px
-experiments downsample the same cached images.
+this prepared directory. They read cached 128x128 images directly and normalize
+to `[-1,1]`; only training adds horizontal flips. SR conditions and upstream
+64px generation use antialiased bicubic tensor downsampling of the same cache.
+All classes and samples are retained; model conditioning modes are unchanged.
 
 For an existing download, custom locations, or a different worker count, use
 the shared [preparation lesson](../visual_generation/3.0_diffusion_model/0.1_prepare_data.py):
 
 ```bash
 uv run --locked --no-sync python visual_generation/3.0_diffusion_model/0.1_prepare_data.py \
-  --source-dir data/food101 --data-dir data/food101-256 --workers 8
+  --source-dir data/afhqv2 --data-dir data/afhqv2-128 --workers 8
 ```
 
 Add `--download` if the source is missing. Only the prepared directory is needed

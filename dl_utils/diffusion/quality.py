@@ -5,7 +5,7 @@ import time
 import numpy as np
 import torch
 
-from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.lesson_utils import preview
 from dl_utils.evaluation.distribution_metrics import feature_precision_recall
 
@@ -130,6 +130,8 @@ def evaluate_generation(
     features = features or CleanFeatures(device)
     examples = args.eval_examples
     loader = make_loader(args, split, limit=examples)
+    if examples is None:
+        examples = len(loader.dataset)
     if examples < 4 or examples > len(loader.dataset):
         raise ValueError(
             "Evaluation size must fit the held-out split and contain at least four images."
@@ -313,7 +315,7 @@ def evaluate_generation(
         guessed, labels = torch.cat(predictions), torch.cat(requested)
         correct = guessed == labels
         per_class, diversity, real_diversity, accepted = {}, {}, {}, {}
-        for label in range(101):
+        for label in range(NUM_CLASSES):
             mask = labels == label
             per_class[str(label)] = (
                 correct[mask].float().mean().item() if mask.any() else None

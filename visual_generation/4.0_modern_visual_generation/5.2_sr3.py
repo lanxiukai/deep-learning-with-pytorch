@@ -1,4 +1,4 @@
-"""Train sr3: the shared Food-101 images provide aligned 128-to-256 pairs.
+"""Train sr3: the shared AFHQv2 images provide aligned 64-to-128 pairs.
 
 Original SR3 has no label input. CDM adds independently sampled condition-noise
 levels and, optionally, labels. All variants require their own training run.

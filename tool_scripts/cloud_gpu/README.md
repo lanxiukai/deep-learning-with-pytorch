@@ -59,14 +59,14 @@ and installer; this script does not install a CUDA Toolkit or replace drivers.
 ## 2. Prepare or transfer data
 
 Use the [dataset tools](../README.md#dataset-profiles). For the diffusion and
-modern generation series, copy the complete `data/food101-256/` directory,
+modern generation series, copy the complete `data/afhqv2-128/` directory,
 including its manifest, or prepare it on the host:
 
 ```bash
-uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset food101
+uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset afhqv2
 ```
 
-The prepared cache is sufficient for training; the original Food-101 archive
+The prepared cache is sufficient for training; the original AFHQv2 archive
 is not needed there. Set each lesson's `--data-dir` when storing the cache
 elsewhere. VAE and GAN lessons use their own documented datasets and CLI options.
 
