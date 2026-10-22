@@ -65,9 +65,10 @@ environment or dependency workflow.
   [modern roadmap](../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) covers
   LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, DMD2 and iMF in [modern/](modern/).
   Each series has separate numbered training and evaluation entries.
-  [afhq.py](data/datasets/afhq.py) downloads AFHQv2 and preserves the official test
-  split; [preparation.py](diffusion/preparation.py) builds the shared lossless
-  128px cache, and [data.py](diffusion/data.py) loads it using the shared manifest.
+  [afhq.py](data/datasets/afhq.py) owns the AFHQv2 download, extraction, splits
+  and lossless 128px cache. [download_dataset.py](../tool_scripts/download_dataset.py)
+  calls that complete pipeline; [data.py](diffusion/data.py) loads the prepared
+  images using the shared manifest.
   Both series default to `data/afhqv2-128/`, with cat/dog/wild labels and
   12,904/1,432/1,467 training/validation/test images;
   [quality.py](diffusion/quality.py) supplies Clean-FID features and distribution

@@ -125,7 +125,7 @@ def _download_airfoil() -> None:
 
 
 def _download_afhqv2() -> None:
-    from dl_utils.diffusion.preparation import prepare_afhqv2_cache
+    from dl_utils.data.datasets.afhq import prepare_afhqv2_cache
 
     prepare_afhqv2_cache(
         DATA_DIR / "afhqv2",

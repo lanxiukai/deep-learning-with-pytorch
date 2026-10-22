@@ -57,7 +57,7 @@ describes direct refinement of the style-based GAN lessons.
 Base dependencies cover torchvision datasets and the project's small download
 registry. Run the downloader without arguments to prepare every dataset in its
 documented order. This includes archive extraction and the required CelebA
-and glasses derived data:
+splits, glasses cache, and AFHQv2 128px cache:
 
 ```bash
 uv sync --extra examples --locked
@@ -99,6 +99,11 @@ Download and preprocess the shared dataset once:
 uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset afhqv2
 ```
 
+AFHQv2 follows the same complete pipeline when the downloader runs without
+arguments, with `--dataset all`, or as part of a multi-dataset selection.
+[afhq.py](../dl_utils/data/datasets/afhq.py) owns downloading, extraction,
+split construction and image preprocessing; the script selects and calls it.
+
 This downloads the [official AFHQv2 archive](https://github.com/clovaai/stargan-v2#animal-faces-hq-dataset-afhq)
 to `data/afhqv2/afhq_v2.zip`, extracts its 15,803 original 512x512 PNGs under
 `data/afhqv2/images/<official-split>/<class>/`, and writes lossless 128x128 RGB
@@ -124,7 +129,7 @@ Rerun the same downloader command to reuse existing source images and fill
 missing cache images. Only the prepared directory is needed on the training
 host. Both lesson series use `DATA_DIR` in their shared utilities. Programmatic
 preparation with custom source/cache paths or worker counts remains available
-through [prepare_afhqv2_cache](../dl_utils/diffusion/preparation.py).
+through [prepare_afhqv2_cache](../dl_utils/data/datasets/afhq.py).
 
 ## Shared category evaluator
 

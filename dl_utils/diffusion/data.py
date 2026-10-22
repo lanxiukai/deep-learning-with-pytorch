@@ -10,18 +10,10 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 
-from dl_utils.data.datasets.afhq import CLASSES
+from dl_utils.data.datasets.afhq import CACHE_SPEC, CLASSES
 from dl_utils.diffusion.lesson_utils import DATA_DIR
 
 NUM_CLASSES = len(CLASSES)
-CACHE_SPEC = {
-    "version": 1,
-    "image_size": 128,
-    "mode": "RGB",
-    "format": "PNG",
-    "geometry": "bicubic short-edge resize; center crop",
-    "minimum_source_short_edge": 128,
-}
 
 
 def prepared_manifest(root):
