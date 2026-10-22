@@ -42,6 +42,18 @@ class SinusoidalTimeEmbedding(nn.Module):
         return torch.cat((angles.sin(), angles.cos()), dim=-1)
 
 
+class TimeEmbedding(nn.Sequential):
+    """Project sinusoidal time features into the U-Net's conditioning width."""
+
+    def __init__(self, dim):
+        super().__init__(
+            SinusoidalTimeEmbedding(dim),
+            nn.Linear(dim, 4 * dim),
+            nn.SiLU(),
+            nn.Linear(4 * dim, 4 * dim),
+        )
+
+
 class ResidualBlock(nn.Module):
     """A residual convolutional block with additive time conditioning."""
 
@@ -50,7 +62,6 @@ class ResidualBlock(nn.Module):
         in_channels: int,
         out_channels: int,
         time_dim: int,
-        dropout: float = 0.0,
         output_scale: float = 1.0,
     ) -> None:
         super().__init__()
@@ -61,7 +72,6 @@ class ResidualBlock(nn.Module):
             nn.SiLU(), nn.Linear(time_dim, out_channels)
         )
         self.norm2 = nn.GroupNorm(_group_count(out_channels), out_channels)
-        self.dropout = nn.Dropout(dropout)
         self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
         self.skip = (
             nn.Identity()
@@ -72,17 +82,17 @@ class ResidualBlock(nn.Module):
     def forward(self, inputs: Tensor, time_embedding: Tensor) -> Tensor:
         hidden = self.conv1(F.silu(self.norm1(inputs)))
         hidden = hidden + self.time_projection(time_embedding)[:, :, None, None]
-        hidden = self.conv2(self.dropout(F.silu(self.norm2(hidden))))
+        hidden = self.conv2(F.silu(self.norm2(hidden)))
         return (hidden + self.skip(inputs)) * self.output_scale
 
 
 class SelfAttention2d(nn.Module):
     """Spatial self-attention used only at explicitly selected resolutions."""
 
-    def __init__(self, channels: int, num_heads: int = 4) -> None:
+    def __init__(self, channels: int) -> None:
         super().__init__()
-        self.num_heads = num_heads
-        self.head_dim = channels // num_heads
+        self.num_heads = 4
+        self.head_dim = channels // self.num_heads
         self.scale = self.head_dim**-0.5
         self.norm = nn.GroupNorm(_group_count(channels), channels)
         self.to_qkv = nn.Conv2d(channels, channels * 3, 1, bias=False)
@@ -104,11 +114,11 @@ class SelfAttention2d(nn.Module):
 class ClassCrossAttention(nn.Module):
     """One semantic token: softmax is 1; the class value is broadcast spatially."""
 
-    def __init__(self, channels, context_dim, heads):
+    def __init__(self, channels, context_dim):
         super().__init__()
         self.norm = nn.LayerNorm(channels)
         self.context = nn.Linear(context_dim, channels)
-        self.attention = nn.MultiheadAttention(channels, heads, batch_first=True)
+        self.attention = nn.MultiheadAttention(channels, 4, batch_first=True)
 
     def forward(self, images, context):
         tokens = images.flatten(2).transpose(1, 2)
@@ -119,19 +129,48 @@ class ClassCrossAttention(nn.Module):
         return images + update.transpose(1, 2).reshape_as(images)
 
 
-class ResampleResidual(nn.Module):
-    """SR3-style time-conditioned residual resampling on both branches."""
+class UNetBlock(nn.Module):
+    """Two time-conditioned residual blocks, followed by optional attention."""
 
-    def __init__(self, source, target, time_dim, *, up):
+    def __init__(self, source, channels, time_dim, *, attention=False, scale=1.0):
         super().__init__()
-        self.up = up
-        self.norm = nn.GroupNorm(_group_count(source), source)
-        self.main = nn.Conv2d(source, target, 3, padding=1)
-        self.time = nn.Linear(time_dim, target)
-        self.last = nn.Conv2d(target, target, 3, padding=1)
-        self.skip = nn.Conv2d(source, target, 1)
+        self.block1 = ResidualBlock(source, channels, time_dim, output_scale=scale)
+        self.block2 = ResidualBlock(channels, channels, time_dim, output_scale=scale)
+        self.attention = SelfAttention2d(channels) if attention else nn.Identity()
 
     def forward(self, x, time):
+        x = self.block1(x, time)
+        x = self.block2(x, time)
+        return self.attention(x)
+
+
+class Resample(nn.Module):
+    """Change resolution with ordinary convolutions or SR3 residual branches."""
+
+    def __init__(self, source, target, time_dim, *, direction=None, residual=False):
+        super().__init__()
+        self.up = direction == "up"
+        self.residual = residual and direction is not None
+        if direction is None:
+            self.operation = nn.Identity()
+        elif self.residual:
+            self.norm = nn.GroupNorm(_group_count(source), source)
+            self.main = nn.Conv2d(source, target, 3, padding=1)
+            self.time = nn.Linear(time_dim, target)
+            self.last = nn.Conv2d(target, target, 3, padding=1)
+            self.skip = nn.Conv2d(source, target, 1)
+        elif self.up:
+            self.operation = nn.Sequential(
+                nn.Upsample(scale_factor=2.0, mode="nearest"),
+                nn.Conv2d(source, target, 3, padding=1),
+            )
+        else:
+            self.operation = nn.Conv2d(source, target, 4, stride=2, padding=1)
+
+    def forward(self, x, time):
+        if not self.residual:
+            return self.operation(x)
+
         def resize(y):
             return (
                 F.interpolate(y, scale_factor=2, mode="nearest")
@@ -144,114 +183,11 @@ class ResampleResidual(nn.Module):
         return (h + self.skip(resize(x))) / math.sqrt(2)
 
 
-class DownStage(nn.Module):
-    def __init__(
-        self,
-        in_channels: int,
-        channels: int,
-        next_channels: int,
-        time_dim: int,
-        use_attention: bool,
-        dropout: float,
-        num_heads: int,
-        downsample: bool,
-        residual_resampling: bool = False,
-        residual_scale: float = 1.0,
-    ) -> None:
-        super().__init__()
-        self.block1 = ResidualBlock(
-            in_channels, channels, time_dim, dropout, residual_scale
-        )
-        self.block2 = ResidualBlock(
-            channels, channels, time_dim, dropout, residual_scale
-        )
-        self.attention = (
-            SelfAttention2d(channels, num_heads) if use_attention else nn.Identity()
-        )
-        self.residual_resampling = residual_resampling and downsample
-        self.downsample = (
-            ResampleResidual(channels, next_channels, time_dim, up=False)
-            if self.residual_resampling
-            else (
-                nn.Conv2d(channels, next_channels, 4, stride=2, padding=1)
-                if downsample
-                else nn.Identity()
-            )
-        )
-
-    def forward(
-        self, hidden_states: Tensor, time_embedding: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        hidden_states = self.block1(hidden_states, time_embedding)
-        hidden_states = self.block2(hidden_states, time_embedding)
-        hidden_states = self.attention(hidden_states)
-        down = (
-            self.downsample(hidden_states, time_embedding)
-            if self.residual_resampling
-            else self.downsample(hidden_states)
-        )
-        return down, hidden_states
-
-
-class UpStage(nn.Module):
-    def __init__(
-        self,
-        in_channels: int,
-        skip_channels: int,
-        channels: int,
-        next_channels: int,
-        time_dim: int,
-        use_attention: bool,
-        dropout: float,
-        num_heads: int,
-        upsample: bool,
-        residual_resampling: bool = False,
-        residual_scale: float = 1.0,
-    ) -> None:
-        super().__init__()
-        self.block1 = ResidualBlock(
-            in_channels + skip_channels, channels, time_dim, dropout, residual_scale
-        )
-        self.block2 = ResidualBlock(
-            channels, channels, time_dim, dropout, residual_scale
-        )
-        self.attention = (
-            SelfAttention2d(channels, num_heads) if use_attention else nn.Identity()
-        )
-        self.residual_resampling = residual_resampling and upsample
-        self.upsample = (
-            ResampleResidual(channels, next_channels, time_dim, up=True)
-            if self.residual_resampling
-            else (
-                nn.Sequential(
-                    nn.Upsample(scale_factor=2.0, mode="nearest"),
-                    nn.Conv2d(channels, next_channels, 3, padding=1),
-                )
-                if upsample
-                else nn.Identity()
-            )
-        )
-
-    def forward(
-        self, hidden_states: Tensor, skip: Tensor, time_embedding: Tensor
-    ) -> Tensor:
-        hidden_states = torch.cat((hidden_states, skip), dim=1)
-        hidden_states = self.block1(hidden_states, time_embedding)
-        hidden_states = self.block2(hidden_states, time_embedding)
-        hidden_states = self.attention(hidden_states)
-        return (
-            self.upsample(hidden_states, time_embedding)
-            if self.residual_resampling
-            else self.upsample(hidden_states)
-        )
-
-
 class DiffusionUNet(nn.Module):
-    """Compact U-Net for discrete diffusion steps or continuous noise time.
+    """Time-conditioned U-Net with explicit skips and optional class conditioning.
 
-    If ``num_classes`` is given, one extra embedding represents the null class.
-    Supplying ``labels=None`` selects it, which exposes classifier-free guidance
-    without introducing a second classifier network.
+    A class-conditional network reserves one embedding for labels=None (CFG).
+    Attention uses four heads; residual blocks use no dropout.
     """
 
     def __init__(
@@ -260,8 +196,6 @@ class DiffusionUNet(nn.Module):
         in_channels: int = 3,
         hidden_dims: Sequence[int] = (64, 128, 256, 384),
         attention_levels: Sequence[int] | None = None,
-        num_heads: int = 4,
-        dropout: float = 0.0,
         num_classes: int | None = None,
         out_channels: int | None = None,
         class_conditioning: str = "additive",
@@ -270,110 +204,95 @@ class DiffusionUNet(nn.Module):
         residual_scale: float = 1.0,
     ) -> None:
         super().__init__()
-        hidden_dims = tuple(hidden_dims)
-
-        attention_levels = (
+        self.sample_size = image_size
+        self.in_channels = in_channels
+        self.out_channels = in_channels if out_channels is None else out_channels
+        self.hidden_dims = tuple(hidden_dims)
+        self.attention_levels = (
             (len(hidden_dims) - 1,)
             if attention_levels is None
             else tuple(attention_levels)
         )
-
-        self.sample_size = image_size
-        self.in_channels = in_channels
-        self.out_channels = in_channels if out_channels is None else out_channels
-        self.hidden_dims = hidden_dims
-        self.attention_levels = tuple(attention_levels)
-        self.num_heads = num_heads
-        self.dropout = dropout
         self.num_classes = num_classes
         self.null_class = num_classes if num_classes is not None else 0
-
         self.class_conditioning = class_conditioning
         self.residual_resampling = residual_resampling
         self.extra_noise_condition = extra_noise_condition
         self.residual_scale = residual_scale
-        base_channels = hidden_dims[0]
-        time_dim = base_channels * 4
-        self.time_embedding = nn.Sequential(
-            SinusoidalTimeEmbedding(base_channels),
-            nn.Linear(base_channels, time_dim),
-            nn.SiLU(),
-            nn.Linear(time_dim, time_dim),
-        )
+        base_channels, bottleneck_channels = hidden_dims[0], hidden_dims[-1]
+        time_dim = 4 * base_channels
+        self.time_embedding = TimeEmbedding(base_channels)
         self.class_embedding = (
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
         )
         self.aux_time_embedding = (
-            nn.Sequential(
-                SinusoidalTimeEmbedding(base_channels),
-                nn.Linear(base_channels, time_dim),
-                nn.SiLU(),
-                nn.Linear(time_dim, time_dim),
-            )
-            if extra_noise_condition
-            else None
+            TimeEmbedding(base_channels) if extra_noise_condition else None
         )
         self.class_cross_attention = (
-            ClassCrossAttention(hidden_dims[-1], time_dim, num_heads)
+            ClassCrossAttention(bottleneck_channels, time_dim)
             if class_conditioning == "cross_attention" and num_classes is not None
             else None
         )
         self.input_projection = nn.Conv2d(in_channels, base_channels, 3, padding=1)
 
-        down_stages: list[nn.Module] = []
-        current_channels = base_channels
+        self.encoder, self.downsample = nn.ModuleList(), nn.ModuleList()
         for level, channels in enumerate(hidden_dims):
             has_next = level + 1 < len(hidden_dims)
-            next_channels = hidden_dims[level + 1] if has_next else channels
-            down_stages.append(
-                DownStage(
-                    current_channels,
+            self.encoder.append(
+                UNetBlock(
                     channels,
-                    next_channels,
+                    channels,
                     time_dim,
-                    level in attention_levels,
-                    dropout,
-                    num_heads,
-                    has_next,
-                    residual_resampling,
-                    residual_scale,
+                    attention=level in self.attention_levels,
+                    scale=residual_scale,
                 )
             )
-            current_channels = next_channels
-        self.down_stages = nn.ModuleList(down_stages)
+            self.downsample.append(
+                Resample(
+                    channels,
+                    hidden_dims[level + 1] if has_next else channels,
+                    time_dim,
+                    direction="down" if has_next else None,
+                    residual=residual_resampling,
+                )
+            )
 
-        bottleneck_channels = hidden_dims[-1]
         self.middle_block1 = ResidualBlock(
-            bottleneck_channels, bottleneck_channels, time_dim, dropout, residual_scale
+            bottleneck_channels,
+            bottleneck_channels,
+            time_dim,
+            output_scale=residual_scale,
         )
-        self.middle_attention = SelfAttention2d(bottleneck_channels, num_heads)
+        self.middle_attention = SelfAttention2d(bottleneck_channels)
         self.middle_block2 = ResidualBlock(
-            bottleneck_channels, bottleneck_channels, time_dim, dropout, residual_scale
+            bottleneck_channels,
+            bottleneck_channels,
+            time_dim,
+            output_scale=residual_scale,
         )
 
-        up_stages: list[nn.Module] = []
-        current_channels = bottleneck_channels
+        self.decoder, self.upsample = nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(hidden_dims))):
             channels = hidden_dims[level]
             has_previous = level > 0
-            next_channels = hidden_dims[level - 1] if has_previous else channels
-            up_stages.append(
-                UpStage(
-                    current_channels,
+            self.decoder.append(
+                UNetBlock(
+                    2 * channels,
                     channels,
-                    channels,
-                    next_channels,
                     time_dim,
-                    level in attention_levels,
-                    dropout,
-                    num_heads,
-                    has_previous,
-                    residual_resampling,
-                    residual_scale,
+                    attention=level in self.attention_levels,
+                    scale=residual_scale,
                 )
             )
-            current_channels = next_channels
-        self.up_stages = nn.ModuleList(up_stages)
+            self.upsample.append(
+                Resample(
+                    channels,
+                    hidden_dims[level - 1] if has_previous else channels,
+                    time_dim,
+                    direction="up" if has_previous else None,
+                    residual=residual_resampling,
+                )
+            )
 
         self.output_norm = nn.GroupNorm(_group_count(base_channels), base_channels)
         self.output_projection = nn.Conv2d(
@@ -387,14 +306,30 @@ class DiffusionUNet(nn.Module):
             "out_channels": self.out_channels,
             "hidden_dims": list(self.hidden_dims),
             "attention_levels": list(self.attention_levels),
-            "num_heads": self.num_heads,
-            "dropout": self.dropout,
             "num_classes": self.num_classes,
             "class_conditioning": self.class_conditioning,
             "residual_resampling": self.residual_resampling,
             "extra_noise_condition": self.extra_noise_condition,
             "residual_scale": self.residual_scale,
         }
+
+    def _condition(self, images, time, labels, extra_time):
+        embedding = self.time_embedding(time)
+        context = None
+        if self.class_embedding is not None:
+            if labels is None:
+                labels = torch.full(
+                    (len(images),),
+                    self.null_class,
+                    device=images.device,
+                    dtype=torch.long,
+                )
+            context = self.class_embedding(labels)
+            if self.class_conditioning == "additive":
+                embedding = embedding + context
+        if self.aux_time_embedding is not None:
+            embedding = embedding + self.aux_time_embedding(extra_time)
+        return embedding, context
 
     def forward(
         self,
@@ -404,35 +339,24 @@ class DiffusionUNet(nn.Module):
         *,
         extra_time=None,
         return_features=False,
-    ) -> Tensor:
-        time_embedding = self.time_embedding(timesteps)
-        if self.class_embedding is not None:
-            if labels is None:
-                labels = torch.full(
-                    (noisy_images.shape[0],),
-                    self.null_class,
-                    device=noisy_images.device,
-                    dtype=torch.long,
-                )
-            if self.class_conditioning == "additive":
-                time_embedding = time_embedding + self.class_embedding(labels)
-        if self.aux_time_embedding is not None:
-            time_embedding = time_embedding + self.aux_time_embedding(extra_time)
-
+    ) -> Tensor | tuple[Tensor, Tensor]:
+        time, context = self._condition(noisy_images, timesteps, labels, extra_time)
         hidden = self.input_projection(noisy_images)
-        skips: list[Tensor] = []
-        for stage in self.down_stages:
-            hidden, skip = stage(hidden, time_embedding)
-            skips.append(skip)
+        skips = []
+        for block, down in zip(self.encoder, self.downsample):
+            hidden = block(hidden, time)
+            skips.append(hidden)
+            hidden = down(hidden, time)
 
-        hidden = self.middle_block1(hidden, time_embedding)
+        hidden = self.middle_block1(hidden, time)
         hidden = self.middle_attention(hidden)
-        hidden = self.middle_block2(hidden, time_embedding)
+        hidden = self.middle_block2(hidden, time)
         if self.class_cross_attention is not None:
-            hidden = self.class_cross_attention(hidden, self.class_embedding(labels))
+            hidden = self.class_cross_attention(hidden, context)
         features = hidden.mean(dim=(-2, -1))
 
-        for stage in self.up_stages:
-            hidden = stage(hidden, skips.pop(), time_embedding)
+        for block, up in zip(self.decoder, self.upsample):
+            hidden = block(torch.cat((hidden, skips.pop()), dim=1), time)
+            hidden = up(hidden, time)
         output = self.output_projection(F.silu(self.output_norm(hidden)))
         return (output, features) if return_features else output
