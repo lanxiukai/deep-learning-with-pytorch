@@ -3,12 +3,12 @@
 import torch
 
 from dl_utils.diffusion.data import make_loader, upsample
-from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import load_model
 from dl_utils.modern.evaluation import evaluate_super_resolution
 
-CHECKPOINT = OUTPUT_ROOT / "sr_regression/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/sr_regression/latest.pth"
 LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.
 CLASS_EVALUATOR = None
 SPLIT = "validation"

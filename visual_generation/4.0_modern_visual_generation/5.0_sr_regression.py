@@ -7,19 +7,21 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import low_resolution, make_loader, upsample
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import save_model
 from dl_utils.training.ema import update_ema
 
 EPOCHS = 100
 BATCH_SIZE = 16
 LEARNING_RATE = 2e-4
-OUTPUT_DIR = OUTPUT_ROOT / "sr_regression"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/sr_regression"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet().to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0)

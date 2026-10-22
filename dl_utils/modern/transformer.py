@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
-from dl_utils.diffusion.diffusion_unet import SinusoidalTimeEmbedding
+from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
 
 
 def position_embedding(height, width, dim, device):

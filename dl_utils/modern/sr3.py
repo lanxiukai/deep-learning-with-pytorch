@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES, upsample
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
+from dl_utils.diffusion.unet import DiffusionUNet
 
 
 class SR3(nn.Module):

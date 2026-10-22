@@ -9,17 +9,19 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.classifiers import ImageClassifier
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.diffusion_score_sde import VPSDE
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.diffusion.score_sde import VPSDE
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
 EPOCHS = 100
 LEARNING_RATE = 2e-4
-OUTPUT_DIR = OUTPUT_ROOT / "noisy_classifier"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/noisy_classifier"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = ImageClassifier(noisy=True).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)

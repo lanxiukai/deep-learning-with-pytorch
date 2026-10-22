@@ -4,11 +4,11 @@ import torch
 
 from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.diffusion_score_sde import VPSDE, sample_score_model
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.diffusion.score_sde import VPSDE, sample_score_model
+from dl_utils.filesystem.project_root import infer_project_root
 
-CHECKPOINT = OUTPUT_ROOT / "vp/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/vp/latest.pth"
 SPLIT = "validation"
 SOLVER = "heun"  # "euler", "heun", or "reverse_sde"
 STEPS = 50
@@ -20,8 +20,13 @@ def main():
     model, _ = load_model(CHECKPOINT, device)
     classifier = evaluator = None
     if GUIDANCE:
-        classifier, _ = load_model(OUTPUT_ROOT / "noisy_classifier/latest.pth", device)
-        evaluator, _ = load_model(OUTPUT_ROOT / "class_evaluator/latest.pth", device)
+        classifier, _ = load_model(
+            infer_project_root() / "output/diffusion/noisy_classifier/latest.pth",
+            device,
+        )
+        evaluator, _ = load_model(
+            infer_project_root() / "output/diffusion/class_evaluator/latest.pth", device
+        )
     sde = VPSDE()
 
     def sample(count, labels):

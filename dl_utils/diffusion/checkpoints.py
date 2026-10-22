@@ -6,7 +6,7 @@ import torch
 
 from dl_utils.diffusion.classifiers import ImageClassifier
 from dl_utils.diffusion.data import data_config
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
+from dl_utils.diffusion.unet import DiffusionUNet
 
 
 def build_model(kind, config):

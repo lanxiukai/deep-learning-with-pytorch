@@ -3,8 +3,8 @@
 import json
 
 import torch
+from torchvision.utils import save_image
 
-from dl_utils.diffusion.lesson_utils import preview
 from dl_utils.diffusion.quality import CleanFeatures, distribution_scores
 
 
@@ -32,7 +32,12 @@ def evaluate_generation(model, loader, sample, output_dir, class_evaluator=None)
     if class_evaluator is not None:
         metrics["class_accuracy"] = correct / total
     output_dir.mkdir(parents=True, exist_ok=True)
-    preview(output_dir / "samples.png", torch.cat(pictures))
+    save_image(
+        torch.cat(pictures).float(),
+        output_dir / "samples.png",
+        normalize=True,
+        value_range=(-1, 1),
+    )
     (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print(metrics)
     return metrics

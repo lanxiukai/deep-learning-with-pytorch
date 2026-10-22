@@ -3,8 +3,8 @@
 import json
 
 import torch
+from torchvision.utils import save_image
 
-from dl_utils.diffusion.lesson_utils import preview
 from dl_utils.modern.kl_autoencoder import PerceptualLoss
 
 
@@ -48,10 +48,12 @@ def evaluate_reconstruction(model, loader, output_dir):
         totals["lpips"] += perceptual(mean, images).sum().item()
         totals["sample_lpips"] += perceptual(random, images).sum().item()
         if count == 0:
-            preview(
+            save_image(
+                torch.stack((images, mean, random), 1).flatten(0, 1).float().cpu(),
                 output_dir / "reconstructions.png",
-                torch.stack((images, mean, random), 1).flatten(0, 1),
                 nrow=3,
+                normalize=True,
+                value_range=(-1, 1),
             )
         count += len(images)
     metrics = {name: value / count for name, value in totals.items()}

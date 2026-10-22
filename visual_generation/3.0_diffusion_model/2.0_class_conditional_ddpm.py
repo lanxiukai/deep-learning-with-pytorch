@@ -8,20 +8,22 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
-from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
 IMAGE_SIZE = 128
 BATCH_SIZE = 16
 EPOCHS = 100
 LEARNING_RATE = 2e-4
-OUTPUT_DIR = OUTPUT_ROOT / "class_conditional_ddpm"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/class_conditional_ddpm"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet(image_size=IMAGE_SIZE, num_classes=NUM_CLASSES).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(

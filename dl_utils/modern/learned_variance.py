@@ -4,7 +4,7 @@ import math
 
 import torch
 
-from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion, _extract
+from dl_utils.diffusion.ddpm import GaussianDiffusion, _extract
 
 
 class LearnedVarianceDiffusion(GaussianDiffusion):

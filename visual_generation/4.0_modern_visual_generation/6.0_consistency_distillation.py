@@ -6,7 +6,7 @@ import torch
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import load_model, save_model
 from dl_utils.modern.consistency import ConsistencyModel, consistency_loss
 from dl_utils.training.ema import update_ema
@@ -15,12 +15,14 @@ EPOCHS = 100
 BATCH_SIZE = 16
 LEARNING_RATE = 2e-4
 INTERVALS = 80
-TEACHER_CHECKPOINT = OUTPUT_ROOT / "edm/latest.pth"
-OUTPUT_DIR = OUTPUT_ROOT / "consistency_distillation"
+TEACHER_CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/consistency_distillation"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     teacher, _ = load_model(TEACHER_CHECKPOINT, device)
     model = ConsistencyModel(teacher.network.config()).to(device)
     model.network.load_state_dict(teacher.network.state_dict())

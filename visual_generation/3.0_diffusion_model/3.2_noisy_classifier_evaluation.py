@@ -7,10 +7,10 @@ import torch
 from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.classifier_evaluation import classifier_metrics
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.diffusion_score_sde import VPSDE
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.diffusion.score_sde import VPSDE
+from dl_utils.filesystem.project_root import infer_project_root
 
-CHECKPOINT = OUTPUT_ROOT / "noisy_classifier/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/noisy_classifier/latest.pth"
 SPLIT = "validation"
 
 

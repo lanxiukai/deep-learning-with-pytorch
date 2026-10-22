@@ -11,8 +11,9 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 
 from dl_utils.data.datasets.afhq import CACHE_SPEC, CLASSES
-from dl_utils.diffusion.lesson_utils import DATA_DIR
+from dl_utils.filesystem.project_root import infer_project_root
 
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 NUM_CLASSES = len(CLASSES)
 
 

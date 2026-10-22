@@ -3,7 +3,7 @@
 import torch
 from torch import nn
 
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
+from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.modern.edm import edm_noise_grid
 
 

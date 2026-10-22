@@ -4,13 +4,13 @@ import torch
 
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import load_codec, load_model
 from dl_utils.modern.solvers import sample_sit
 
-CHECKPOINT = OUTPUT_ROOT / "sit_repa/latest.pth"
-CODEC_CHECKPOINT = OUTPUT_ROOT / "kl_autoencoder/latest.pth"
-CLASS_EVALUATOR = OUTPUT_ROOT / "class_evaluator/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/sit_repa/latest.pth"
+CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
 SPLIT = "validation"
 STEPS = 50
 SOLVER = "heun"

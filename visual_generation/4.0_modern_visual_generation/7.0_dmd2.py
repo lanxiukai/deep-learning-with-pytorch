@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import load_model, save_model
 from dl_utils.modern.dmd2 import FakeScoreCritic, dm_surrogate, student_rollout
 from dl_utils.modern.edm import edm_noise_grid
@@ -17,12 +17,14 @@ EPOCHS = 100
 BATCH_SIZE = 16
 LEARNING_RATE = 2e-4
 STUDENT_STEPS = 1
-TEACHER_CHECKPOINT = OUTPUT_ROOT / "edm/latest.pth"
-OUTPUT_DIR = OUTPUT_ROOT / "dmd2"
+TEACHER_CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/dmd2"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     teacher, _ = load_model(TEACHER_CHECKPOINT, device)
     model = copy.deepcopy(teacher).train().requires_grad_(True)
     ema = copy.deepcopy(model).eval().requires_grad_(False)

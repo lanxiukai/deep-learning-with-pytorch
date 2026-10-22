@@ -6,7 +6,7 @@ import torch
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.checkpoints import load_codec, save_model
 from dl_utils.modern.improved_mean_flow import ImprovedMeanFlow, imf_loss
 from dl_utils.training.ema import update_ema
@@ -14,12 +14,14 @@ from dl_utils.training.ema import update_ema
 EPOCHS = 100
 BATCH_SIZE = 16
 LEARNING_RATE = 2e-4
-CODEC_CHECKPOINT = OUTPUT_ROOT / "kl_autoencoder/latest.pth"
-OUTPUT_DIR = OUTPUT_ROOT / "imf"
+CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/imf"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec, scale = load_codec(CODEC_CHECKPOINT, device)
     model = ImprovedMeanFlow(
         image_size=codec.latent_size,

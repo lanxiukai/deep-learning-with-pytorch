@@ -3,9 +3,9 @@
 import json
 
 import torch
+from torchvision.utils import save_image
 
 from dl_utils.diffusion.data import low_resolution, upsample
-from dl_utils.diffusion.lesson_utils import preview
 from dl_utils.diffusion.quality import CleanFeatures, distribution_scores
 from dl_utils.modern.kl_autoencoder import PerceptualLoss
 
@@ -56,10 +56,12 @@ def evaluate_super_resolution(
                 if low_sampler is None
                 else (bicubic, generated)
             )
-            preview(
+            save_image(
+                torch.stack(panels, 1).flatten(0, 1).float().cpu(),
                 output_dir / "samples.png",
-                torch.stack(panels, 1).flatten(0, 1),
                 nrow=len(panels),
+                normalize=True,
+                value_range=(-1, 1),
             )
         count += len(images)
     metrics = {

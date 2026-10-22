@@ -5,7 +5,7 @@ from typing import Any
 import torch
 
 from dl_utils.diffusion.checkpoints import build_model as build_foundation_model
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
+from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.modern.consistency import ConsistencyModel
 from dl_utils.modern.edm import EDMPreconditioner
 from dl_utils.modern.improved_mean_flow import ImprovedMeanFlow

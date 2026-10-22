@@ -4,11 +4,11 @@ import torch
 
 from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion
+from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.filesystem.project_root import infer_project_root
 
-CHECKPOINT = OUTPUT_ROOT / "ddpm/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/ddpm/latest.pth"
 SPLIT = "validation"
 METHOD = "ddim"
 STEPS = 50

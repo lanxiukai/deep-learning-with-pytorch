@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
-from dl_utils.diffusion.diffusion_unet import ResidualBlock, SinusoidalTimeEmbedding
+from dl_utils.diffusion.unet import ResidualBlock, SinusoidalTimeEmbedding
 
 
 class ImageClassifier(nn.Module):

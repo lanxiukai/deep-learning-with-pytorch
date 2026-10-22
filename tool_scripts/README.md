@@ -127,8 +127,9 @@ All classes and samples are retained; model conditioning modes are unchanged.
 
 Rerun the same downloader command to reuse existing source images and fill
 missing cache images. Only the prepared directory is needed on the training
-host. Both lesson series use `DATA_DIR` in their shared utilities. Programmatic
-preparation with custom source/cache paths or worker counts remains available
+host. Both lesson series use `DATA_DIR` in
+[data.py](../dl_utils/diffusion/data.py). Programmatic preparation with custom
+source/cache paths or worker counts remains available
 through [prepare_afhqv2_cache](../dl_utils/data/datasets/afhq.py).
 
 ## Shared category evaluator

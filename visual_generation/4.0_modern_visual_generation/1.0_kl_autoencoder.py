@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT, setup
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.modern.autoencoder_evaluation import latent_statistics
 from dl_utils.modern.checkpoints import save_model
 from dl_utils.modern.kl_autoencoder import (
@@ -21,11 +21,13 @@ EPOCHS = 100
 BATCH_SIZE = 16
 LEARNING_RATE = 2e-4
 DISCRIMINATOR_START = 10000
-OUTPUT_DIR = OUTPUT_ROOT / "kl_autoencoder"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/kl_autoencoder"
 
 
 def main():
-    device = setup(OUTPUT_DIR)
+    torch.manual_seed(42)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = KLPerceptualAutoencoder().to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     discriminator = PatchDiscriminator().to(device)
