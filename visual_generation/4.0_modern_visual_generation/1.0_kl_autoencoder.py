@@ -6,15 +6,15 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
+from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
-from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.autoencoder_evaluation import latent_statistics
-from dl_utils.modern.checkpoints import save_model
-from dl_utils.modern.kl_autoencoder import (
+from dl_utils.diffusion.kl_autoencoder import (
     KLPerceptualAutoencoder,
     PatchDiscriminator,
     PerceptualLoss,
+    latent_statistics,
 )
+from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
 EPOCHS = 100

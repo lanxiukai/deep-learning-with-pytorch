@@ -17,7 +17,7 @@ environment or dependency workflow.
 |---|---|---|
 | [d2l/](d2l/) | D2L-style textbook helpers | The relevant lesson call site |
 | [data/](data/) | Downloads, datasets, image preparation, and loaders | [datasets/](data/datasets/) and [vision.py](data/vision.py) |
-| [diffusion/](diffusion/), [modern/](modern/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
+| [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
@@ -60,11 +60,11 @@ environment or dependency workflow.
   remain available; new callers use the focused modules above.
 
 - The [foundation roadmap](../visual_generation/3.0_diffusion_model/0.0-ROADMAP.md) covers
-  DDPM/CFG, VP score with classifier guidance and linear CFM/RF in
-  [diffusion/](diffusion/). The sibling
+  DDPM/CFG, VP score with classifier guidance and linear CFM/RF. The sibling
   [modern roadmap](../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) covers
-  LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, DMD2 and iMF in [modern/](modern/).
-  Each series has separate numbered training and evaluation entries.
+  LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, DMD2 and iMF. Both series use
+  [diffusion/](diffusion/) and retain separate numbered training and evaluation
+  entries.
   [afhq.py](data/datasets/afhq.py) owns the AFHQv2 download, extraction, splits
   and lossless 128px cache. [download_dataset.py](../tool_scripts/download_dataset.py)
   calls that complete pipeline; [data.py](diffusion/data.py) loads the prepared
@@ -72,19 +72,24 @@ environment or dependency workflow.
   Both series default to `data/afhqv2-128/`, with cat/dog/wild labels and
   12,904/1,432/1,467 training/validation/test images;
   [evaluation.py](diffusion/evaluation.py) supplies Clean-FID features,
-  distribution metrics and held-out generation reports.
-  [classifier_evaluation.py](diffusion/classifier_evaluation.py) owns
-  shared category evaluator training, held-out validation and clean/noisy
-  classifier metrics. Run `python -m dl_utils.diffusion.classifier_evaluation`
+  distribution metrics, held-out generation reports and super-resolution
+  evaluation. [classifiers.py](diffusion/classifiers.py) owns the clean/noisy
+  classifier definitions, shared category evaluator training and held-out
+  classifier metrics. Run `python -m dl_utils.diffusion.classifiers`
   to train and validate it; importing the module does not start training.
   Foundation lessons use script constants and direct training/sampling
   calls. Modern lessons follow the same approach: their entries expose codec,
-  transformer, super-resolution and distillation objectives directly. Modern
-  [checkpoint I/O](modern/checkpoints.py), [codec calibration](modern/autoencoder_evaluation.py),
-  [SR evaluation](modern/evaluation.py) and [solvers](modern/solvers.py) serve the
-  numbered entries. Both series share the RGB distribution metrics and data.
-  Modern code reuses foundation kernels; foundation imports do not load the
-  modern package.
+  transformer, super-resolution and distillation objectives directly. Shared
+  [checkpoint I/O](diffusion/checkpoints.py) takes an explicit model `kind`;
+  foundation entries also pass `task` to preserve their nested algorithm and
+  dataset metadata. Existing checkpoint layouts remain readable. Constructors
+  are imported on demand, so shared data, classifier and evaluation imports do
+  not load advanced models. [ddpm.py](diffusion/ddpm.py) also owns DiT's learned
+  variance; [kl_autoencoder.py](diffusion/kl_autoencoder.py) includes codec
+  calibration and reconstruction evaluation;
+  [distillation.py](diffusion/distillation.py) groups consistency and DMD2
+  helpers. [solvers.py](diffusion/solvers.py) shares CFG, CFM, EDM and SiT
+  integration. Both series share the RGB distribution metrics and data.
   The metric protocol remains distinct from existing GAN/VAE protocols.
 - GANs use one module per algorithm. [progan.py](gan/progan.py),
   [stylegan.py](gan/stylegan.py), and [stylegan2.py](gan/stylegan2.py) keep their
@@ -119,7 +124,7 @@ environment or dependency workflow.
   [vae/vae_common.py](vae/vae_common.py). Focused modules cover 256x256 RGB
   hierarchical VAEs on glasses-256 plus reusable discrete-tokenizer, token-prior,
   and perceptual-autoencoder blocks for the 256x256 glasses-256 lessons.
-- [modern/kl_autoencoder.py](modern/kl_autoencoder.py) independently owns
+- [diffusion/kl_autoencoder.py](diffusion/kl_autoencoder.py) independently owns
   the KL codec, learned LPIPS wrapper, and reconstruction PatchGAN. Its f=8
   configuration maps 256px RGB to 4x32x32 latents. The codec's posterior scale
   is calibrated on training images and frozen for LDM, DiT, SiT and iMF;

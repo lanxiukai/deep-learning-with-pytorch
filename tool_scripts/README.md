@@ -4,7 +4,7 @@ This README is the operating index for repository-level tools: dataset
 preparation, cloud GPU entry points, environment inspection, and standalone
 visualizations. Dataset and cloud commands describe their options with `--help`.
 The shared category evaluator lives in
-[classifier_evaluation.py](../dl_utils/diffusion/classifier_evaluation.py).
+[classifiers.py](../dl_utils/diffusion/classifiers.py).
 
 ## Running tools
 
@@ -25,7 +25,7 @@ bash tool_scripts/cloud_gpu/setup_cloud_gpu.sh --help
 |---|---|---|
 | Inspect the local PyTorch/CUDA runtime | `pytorch_test.py` | Read-only |
 | Download or prepare a lesson dataset | `download_dataset.py` | Downloads data and may build derived caches |
-| Train and validate the shared category evaluator | [Classifier evaluation module](../dl_utils/diffusion/classifier_evaluation.py) | Writes evaluator checkpoints and held-out classification reports |
+| Train and validate the shared category evaluator | [Classifier module](../dl_utils/diffusion/classifiers.py) | Writes evaluator checkpoints and held-out classification reports |
 | Create a local visualization | `sgd_animation.py` or `word_frequency.py` | Downloads data when needed and writes under `output/` |
 | Prepare an existing cloud RTX 5080/5090 host | [Cloud GPU tools](cloud_gpu/README.md) | Installs host prerequisites and synchronizes selected project dependencies |
 
@@ -43,7 +43,7 @@ Cloud-specific setup and future cloud utilities belong in
 optional dependencies, prepared datasets, short validation runs, training,
 checkpoint recovery, and result transfer. Model-specific training and evaluation
 remain in the numbered lesson directories; shared category evaluator tools live
-in [classifier_evaluation.py](../dl_utils/diffusion/classifier_evaluation.py). The
+in [classifiers.py](../dl_utils/diffusion/classifiers.py). The
 [GAN roadmap](../visual_generation/1.0_generative_adversarial_network/0.0-ROADMAP.md)
 describes direct refinement of the style-based GAN lessons.
 
@@ -135,14 +135,14 @@ through [prepare_afhqv2_cache](../dl_utils/data/datasets/afhq.py).
 
 ## Shared category evaluator
 
-The shared [classifier evaluation module](../dl_utils/diffusion/classifier_evaluation.py)
+The shared [classifier module](../dl_utils/diffusion/classifiers.py)
 trains one independent clean-image classifier for both generation series,
 then checks its accuracy, per-class accuracy and confusion matrix on held-out
 real images. Its checkpoint measures whether generated images match the
 requested cat, dog, or wild category.
 
 ```bash
-uv run --locked --no-sync python -m dl_utils.diffusion.classifier_evaluation
+uv run --locked --no-sync python -m dl_utils.diffusion.classifiers
 ```
 
 The default checkpoint is `output/diffusion/class_evaluator/latest.pth`.

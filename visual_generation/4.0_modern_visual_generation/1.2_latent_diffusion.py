@@ -6,11 +6,11 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
+from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.checkpoints import load_codec, save_model
 from dl_utils.training.ema import update_ema
 
 EPOCHS = 100

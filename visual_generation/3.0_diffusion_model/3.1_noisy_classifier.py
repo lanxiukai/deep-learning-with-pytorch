@@ -44,7 +44,9 @@ def main():
             total_loss += loss.item() * len(images)
             total_examples += len(images)
         print(f"Epoch {epoch}: cross_entropy={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "noisy_classifier")
+        save_model(
+            OUTPUT_DIR / "latest.pth", ema, "classifier", task="noisy_classifier"
+        )
 
 
 if __name__ == "__main__":

@@ -2,11 +2,11 @@
 
 import torch
 
+from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.distillation import sample_consistency
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.checkpoints import load_model
-from dl_utils.modern.consistency import sample_consistency
 
 CHECKPOINT = (
     infer_project_root() / "output/diffusion/consistency_distillation/latest.pth"

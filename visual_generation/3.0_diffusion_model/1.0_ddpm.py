@@ -52,7 +52,8 @@ def main():
         save_model(
             OUTPUT_DIR / "latest.pth",
             ema,
-            "ddpm",
+            "unet",
+            task="ddpm",
             diffusion={"num_steps": diffusion.num_steps},
         )
 

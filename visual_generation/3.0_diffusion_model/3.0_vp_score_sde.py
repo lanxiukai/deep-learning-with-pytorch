@@ -50,7 +50,7 @@ def main():
             total_loss += loss.item() * len(images)
             total_examples += len(images)
         print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "vp")
+        save_model(OUTPUT_DIR / "latest.pth", ema, "unet", task="vp")
 
 
 if __name__ == "__main__":

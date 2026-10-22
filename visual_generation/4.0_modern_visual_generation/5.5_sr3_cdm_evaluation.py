@@ -2,12 +2,12 @@
 
 import torch
 
+from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.diffusion.evaluation import evaluate_super_resolution
+from dl_utils.diffusion.sr3 import sample_sr3
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.checkpoints import load_model
-from dl_utils.modern.evaluation import evaluate_super_resolution
-from dl_utils.modern.sr3 import sample_sr3
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sr3_cdm/latest.pth"
 LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.

@@ -2,11 +2,11 @@
 
 import torch
 
+from dl_utils.diffusion.checkpoints import load_codec, load_model
 from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.ddpm import LearnedVarianceDiffusion
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.checkpoints import load_codec, load_model
-from dl_utils.modern.learned_variance import LearnedVarianceDiffusion
 
 CHECKPOINT = infer_project_root() / "output/diffusion/dit/latest.pth"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"

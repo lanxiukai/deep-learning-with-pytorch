@@ -6,8 +6,8 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
+from dl_utils.diffusion.transformer import Attention, position_embedding, unpatchify
 from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
-from dl_utils.modern.transformer import Attention, position_embedding, unpatchify
 
 
 class ContextBlock(nn.Module):

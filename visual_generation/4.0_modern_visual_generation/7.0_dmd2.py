@@ -6,11 +6,15 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
+from dl_utils.diffusion.checkpoints import load_model, save_model
 from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.distillation import (
+    FakeScoreCritic,
+    dm_surrogate,
+    student_rollout,
+)
+from dl_utils.diffusion.edm import edm_noise_grid
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.modern.checkpoints import load_model, save_model
-from dl_utils.modern.dmd2 import FakeScoreCritic, dm_surrogate, student_rollout
-from dl_utils.modern.edm import edm_noise_grid
 from dl_utils.training.ema import update_ema
 
 EPOCHS = 100
