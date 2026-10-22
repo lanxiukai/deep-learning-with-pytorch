@@ -70,10 +70,15 @@ environment or dependency workflow.
   128px cache, and [data.py](diffusion/data.py) loads it using the shared manifest.
   Both series default to `data/afhqv2-128/`, with cat/dog/wild labels and
   12,904/1,432/1,467 training/validation/test images;
-  [quality.py](diffusion/quality.py) supplies Clean-FID features, distribution,
-  category and cost metrics. Modern code reuses foundation utilities; foundation
-  imports do not load the modern package. Each family owns its model assembly,
-  while checkpoint I/O and evaluation loops are shared explicitly.
+  [quality.py](diffusion/quality.py) supplies Clean-FID features and distribution
+  metrics. Foundation lessons use script constants and direct training/sampling
+  calls. Modern lessons follow the same approach: their entries expose codec,
+  transformer, super-resolution and distillation objectives directly. Modern
+  [checkpoint I/O](modern/checkpoints.py), [codec calibration](modern/autoencoder_evaluation.py),
+  [SR evaluation](modern/evaluation.py) and [solvers](modern/solvers.py) serve the
+  numbered entries. Both series share the RGB distribution metrics and data.
+  Modern code reuses foundation kernels; foundation imports do not load the
+  modern package.
   The metric protocol remains distinct from existing GAN/VAE protocols.
 - GANs use one module per algorithm. [progan.py](gan/progan.py),
   [stylegan.py](gan/stylegan.py), and [stylegan2.py](gan/stylegan2.py) keep their

@@ -86,11 +86,9 @@ class KLPerceptualAutoencoder(nn.Module):
         mu, logvar = self.encoder(images).chunk(2, dim=1)
         return mu, logvar.clamp(-12, 12)
 
-    def encode_latent(self, images, *, sample=True, latent_scale=1.0):
+    def encode_latent(self, images, *, latent_scale=1.0):
         mu, logvar = self.encode(images)
-        return (
-            mu + (0.5 * logvar).exp() * torch.randn_like(mu) if sample else mu
-        ) * latent_scale
+        return (mu + (0.5 * logvar).exp() * torch.randn_like(mu)) * latent_scale
 
     def decode_latent(self, z, *, latent_scale=1.0):
         return self.decoder(z / latent_scale)

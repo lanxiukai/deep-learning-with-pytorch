@@ -4,7 +4,7 @@ import math
 
 import torch
 
-from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion, _extract, _randn_like
+from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion, _extract
 
 
 class LearnedVarianceDiffusion(GaussianDiffusion):
@@ -22,18 +22,14 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
             epsilon = unconditional + guidance * (epsilon - unconditional)
         return epsilon, variance
 
-    def _guided_output(self, model, x_t, timesteps, labels, guidance_scale):
-        return self._heads(model, x_t, timesteps, labels, guidance_scale)[0]
+    def _guided_output(self, model, noisy, time, labels, guidance):
+        return self._heads(model, noisy, time, labels, guidance)[0]
 
-    def training_losses(self, model, x0, time, noise, labels=None, vlb_weight=0.001):
+    def training_losses(self, model, x0, time, noise, labels=None):
         noisy = self.q_sample(x0, time, noise)
         epsilon, head = model(noisy, time, labels).float().chunk(2, 1)
-        fraction = (head.detach() + 1) / 2
-        self.last_variance_fraction = (fraction.min().item(), fraction.max().item())
         simple = (epsilon - noise).square().flatten(1).mean(1)
-        clean = self.convert_model_output(
-            noisy, time, epsilon.detach(), clip_x0=None
-        ).x0
+        clean = self.predict_start(noisy, time, epsilon.detach(), clip_x0=None)
         mean = self.q_posterior(clean, noisy, time)[0]
         true_mean = self.q_posterior(x0, noisy, time)[0]
         logvar = self.log_variance(head, time, noisy)
@@ -52,26 +48,22 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
             torch.where(time == 0, nll.flatten(1).mean(1), kl.flatten(1).mean(1))
             * self.num_steps
         )
-        return simple + vlb_weight * vb, simple, vb
+        return simple + 0.001 * vb, simple, vb
 
     def ddpm_step(
         self,
         model,
-        x_t,
-        timesteps,
+        noisy,
+        time,
         *,
-        prediction_type="epsilon",
         labels=None,
-        guidance_scale=1.0,
+        guidance=1.0,
         clip_x0=None,
-        generator=None,
     ):
-        if prediction_type != "epsilon":
-            raise ValueError("DiT predicts epsilon and variance.")
-        epsilon, head = self._heads(model, x_t, timesteps, labels, guidance_scale)
-        prediction = self.convert_model_output(x_t, timesteps, epsilon, clip_x0=clip_x0)
-        mean = self.q_posterior(prediction.x0, x_t, timesteps)[0]
-        active = (timesteps > 0)[:, None, None, None]
+        epsilon, head = self._heads(model, noisy, time, labels, guidance)
+        clean = self.predict_start(noisy, time, epsilon, clip_x0=clip_x0)
+        mean = self.q_posterior(clean, noisy, time)[0]
+        active = (time > 0)[:, None, None, None]
         return mean + active * (
-            0.5 * self.log_variance(head, timesteps, x_t)
-        ).exp() * _randn_like(x_t, generator), prediction
+            0.5 * self.log_variance(head, time, noisy)
+        ).exp() * torch.randn_like(noisy)

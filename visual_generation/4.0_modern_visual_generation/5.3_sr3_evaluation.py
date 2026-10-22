@@ -1,10 +1,56 @@
-"""Evaluate sr3: held-out quality, conditions, coverage and actual sampling cost.
+"""Evaluate sr3 with real observations or a generated-condition cascade."""
 
-This entry only loads frozen checkpoints; it never runs optimizer updates.
-Use --split validation for tuning and --split test for the final report.
-"""
+import torch
 
-from dl_utils.modern.evaluation import main
+from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion
+from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.modern.checkpoints import load_model
+from dl_utils.modern.evaluation import evaluate_super_resolution
+from dl_utils.modern.sr3 import sample_sr3
+
+CHECKPOINT = OUTPUT_ROOT / "sr3/latest.pth"
+LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.
+CLASS_EVALUATOR = None
+SPLIT = "validation"
+STEPS = 50
+
+
+def main():
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, state = load_model(CHECKPOINT, device)
+    diffusion = GaussianDiffusion(num_steps=state["diffusion_steps"]).to(device)
+    evaluator = None
+    if CLASS_EVALUATOR is not None:
+        evaluator, _ = load_model(CLASS_EVALUATOR, device)
+    low_sampler = None
+    if LOW_CHECKPOINT is not None:
+        low_model, low_state = load_model(LOW_CHECKPOINT, device)
+        low_diffusion = GaussianDiffusion(**low_state["algorithm"]["diffusion"]).to(
+            device
+        )
+
+        def generate_low(count, labels):
+            size = low_model.sample_size
+            noise = torch.randn(count, 3, size, size, device=device)
+            return low_diffusion.sample(low_model, noise, labels=labels, steps=50)
+
+        low_sampler = generate_low
+
+    def sample(low, labels):
+        size = model.network.sample_size
+        noise = torch.randn(len(low), 3, size, size, device=device)
+        return sample_sr3(model, diffusion, noise, low, labels, steps=STEPS)
+
+    evaluate_super_resolution(
+        model,
+        make_loader(split=SPLIT),
+        sample,
+        CHECKPOINT.parent / f"evaluation_{SPLIT}",
+        low_sampler=low_sampler,
+        class_evaluator=evaluator,
+    )
+
 
 if __name__ == "__main__":
-    main("sr3", ["sr3"])
+    main()

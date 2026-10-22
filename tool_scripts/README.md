@@ -1,9 +1,9 @@
 # Tool Scripts
 
 This README is the operating index for repository-level tools: dataset
-preparation, cloud GPU entry points, environment inspection,
-and standalone visualizations. Exact CLI options remain in each script's
-`--help` output.
+preparation, shared category evaluation, cloud GPU entry points, environment
+inspection, and standalone visualizations. Dataset and cloud commands describe
+their options with `--help`; the category evaluator uses constants in its scripts.
 
 ## Running tools
 
@@ -24,6 +24,7 @@ bash tool_scripts/cloud_gpu/setup_cloud_gpu.sh --help
 |---|---|---|
 | Inspect the local PyTorch/CUDA runtime | `pytorch_test.py` | Read-only |
 | Download or prepare a lesson dataset | `download_dataset.py` | Downloads data and may build derived caches |
+| Train or validate the shared category evaluator | [Train](evaluation/train_class_evaluator.py), [evaluate](evaluation/evaluate_class_evaluator.py) | Writes evaluator checkpoints and held-out classification reports |
 | Create a local visualization | `sgd_animation.py` or `word_frequency.py` | Downloads data when needed and writes under `output/` |
 | Prepare an existing cloud RTX 5080/5090 host | [Cloud GPU tools](cloud_gpu/README.md) | Installs host prerequisites and synchronizes selected project dependencies |
 
@@ -40,7 +41,8 @@ Cloud-specific setup and future cloud utilities belong in
 [cloud_gpu/](cloud_gpu/README.md). Its guide covers environment installation,
 optional dependencies, prepared datasets, short validation runs, training,
 checkpoint recovery, and result transfer. Model-specific training and evaluation
-remain in the numbered lesson directories. The
+remain in the numbered lesson directories; shared category evaluator tools live
+in [evaluation/](evaluation/). The
 [GAN roadmap](../visual_generation/1.0_generative_adversarial_network/0.0-ROADMAP.md)
 describes direct refinement of the style-based GAN lessons.
 
@@ -118,13 +120,33 @@ to `[-1,1]`; only training adds horizontal flips. SR conditions and upstream
 64px generation use antialiased bicubic tensor downsampling of the same cache.
 All classes and samples are retained; model conditioning modes are unchanged.
 
-For an existing download, custom locations, or a different worker count, use
-the shared [preparation lesson](../visual_generation/3.0_diffusion_model/0.1_prepare_data.py):
+Rerun the same downloader command to reuse existing source images and fill
+missing cache images. Only the prepared directory is needed on the training
+host. Both lesson series use `DATA_DIR` in their shared utilities. Programmatic
+preparation with custom source/cache paths or worker counts remains available
+through [prepare_afhqv2_cache](../dl_utils/diffusion/preparation.py).
+
+## Shared category evaluator
+
+The [training tool](evaluation/train_class_evaluator.py) builds one independent
+clean-image classifier for both generation series. Its checkpoint measures
+whether generated images match the requested cat, dog, or wild category.
+The [evaluation tool](evaluation/evaluate_class_evaluator.py) checks this
+classifier's own accuracy, per-class accuracy and confusion matrix on held-out
+real images before it is used to judge generated images.
 
 ```bash
-uv run --locked --no-sync python visual_generation/3.0_diffusion_model/0.1_prepare_data.py \
-  --source-dir data/afhqv2 --data-dir data/afhqv2-128 --workers 8
+uv run --locked --no-sync python tool_scripts/evaluation/train_class_evaluator.py
+uv run --locked --no-sync python tool_scripts/evaluation/evaluate_class_evaluator.py
 ```
 
-Add `--download` if the source is missing. Only the prepared directory is needed
-on the training host; pass its location through `--data-dir` in either series.
+The default checkpoint is `output/diffusion/class_evaluator/latest.pth`.
+Both evaluation series select it through their `CLASS_EVALUATOR` constant.
+Edit `EPOCHS`, `LEARNING_RATE` and
+`OUTPUT_DIR` in the training tool, or `CHECKPOINT` and `SPLIT` in the evaluation
+tool. Reports are written under `evaluation_<split>/` beside the checkpoint.
+
+The evaluator defaults to validation images; set `SPLIT = "test"` only for the
+final report. This clean evaluator has
+independent parameters from the VP guidance classifier, which stays in the
+foundation lessons.

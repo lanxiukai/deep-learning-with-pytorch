@@ -1,10 +1,38 @@
-"""Evaluate edm: held-out quality, conditions, coverage and actual sampling cost.
+"""Generate and evaluate class-conditional edm images."""
 
-This entry only loads frozen checkpoints; it never runs optimizer updates.
-Use --split validation for tuning and --split test for the final report.
-"""
+import torch
 
-from dl_utils.modern.evaluation import main
+from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.evaluation import evaluate_generation
+from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.modern.checkpoints import load_model
+from dl_utils.modern.edm import sample_edm
+
+CHECKPOINT = OUTPUT_ROOT / "edm/latest.pth"
+CLASS_EVALUATOR = OUTPUT_ROOT / "class_evaluator/latest.pth"
+SPLIT = "validation"
+STEPS = 50
+SOLVER = "heun"
+
+
+def main():
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, _ = load_model(CHECKPOINT, device)
+    evaluator, _ = load_model(CLASS_EVALUATOR, device)
+
+    def sample(count, labels):
+        size = model.network.sample_size
+        noise = torch.randn(count, 3, size, size, device=device)
+        return sample_edm(model, noise, labels, steps=STEPS, solver=SOLVER)
+
+    evaluate_generation(
+        model,
+        make_loader(split=SPLIT),
+        sample,
+        CHECKPOINT.parent / f"evaluation_{SPLIT}",
+        evaluator,
+    )
+
 
 if __name__ == "__main__":
-    main("edm", ["edm"])
+    main()

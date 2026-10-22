@@ -1,10 +1,50 @@
-"""Evaluate sit: held-out quality, conditions, coverage and actual sampling cost.
+"""Sample sit in the frozen codec space and evaluate decoded RGB images."""
 
-This entry only loads frozen checkpoints; it never runs optimizer updates.
-Use --split validation for tuning and --split test for the final report.
-"""
+import torch
 
-from dl_utils.modern.evaluation import main
+from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.evaluation import evaluate_generation
+from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.modern.checkpoints import load_codec, load_model
+from dl_utils.modern.solvers import sample_sit
+
+CHECKPOINT = OUTPUT_ROOT / "sit/latest.pth"
+CODEC_CHECKPOINT = OUTPUT_ROOT / "kl_autoencoder/latest.pth"
+CLASS_EVALUATOR = OUTPUT_ROOT / "class_evaluator/latest.pth"
+SPLIT = "validation"
+STEPS = 50
+SOLVER = "heun"
+GUIDANCE = 1.0
+
+
+def main():
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, state = load_model(CHECKPOINT, device)
+    codec, _ = load_codec(CODEC_CHECKPOINT, device)
+    scale = state["latent_scale"]
+    evaluator, _ = load_model(CLASS_EVALUATOR, device)
+
+    def sample(count, labels):
+        noise = torch.randn(
+            count,
+            model.in_channels,
+            model.sample_size,
+            model.sample_size,
+            device=device,
+        )
+        latents = sample_sit(
+            model, noise, labels=labels, steps=STEPS, solver=SOLVER, guidance=GUIDANCE
+        )
+        return codec.decode_latent(latents, latent_scale=scale)
+
+    evaluate_generation(
+        model,
+        make_loader(split=SPLIT),
+        sample,
+        CHECKPOINT.parent / f"evaluation_{SPLIT}",
+        evaluator,
+    )
+
 
 if __name__ == "__main__":
-    main("sit", ["sit"])
+    main()

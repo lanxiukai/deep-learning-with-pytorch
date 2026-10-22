@@ -1,10 +1,52 @@
-"""Evaluate sr_regression: held-out quality, conditions, coverage and actual sampling cost.
+"""Evaluate sr_regression with real observations or a generated-condition cascade."""
 
-This entry only loads frozen checkpoints; it never runs optimizer updates.
-Use --split validation for tuning and --split test for the final report.
-"""
+import torch
 
-from dl_utils.modern.evaluation import main
+from dl_utils.diffusion.data import make_loader, upsample
+from dl_utils.diffusion.diffusion_ddpm import GaussianDiffusion
+from dl_utils.diffusion.lesson_utils import OUTPUT_ROOT
+from dl_utils.modern.checkpoints import load_model
+from dl_utils.modern.evaluation import evaluate_super_resolution
+
+CHECKPOINT = OUTPUT_ROOT / "sr_regression/latest.pth"
+LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.
+CLASS_EVALUATOR = None
+SPLIT = "validation"
+
+
+def main():
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, _ = load_model(CHECKPOINT, device)
+    evaluator = None
+    if CLASS_EVALUATOR is not None:
+        evaluator, _ = load_model(CLASS_EVALUATOR, device)
+    low_sampler = None
+    if LOW_CHECKPOINT is not None:
+        low_model, low_state = load_model(LOW_CHECKPOINT, device)
+        low_diffusion = GaussianDiffusion(**low_state["algorithm"]["diffusion"]).to(
+            device
+        )
+
+        def generate_low(count, labels):
+            size = low_model.sample_size
+            noise = torch.randn(count, 3, size, size, device=device)
+            return low_diffusion.sample(low_model, noise, labels=labels, steps=50)
+
+        low_sampler = generate_low
+
+    def sample(low, labels):
+        size = model.sample_size
+        return model(upsample(low, (size, size)), torch.zeros(len(low), device=device))
+
+    evaluate_super_resolution(
+        model,
+        make_loader(split=SPLIT),
+        sample,
+        CHECKPOINT.parent / f"evaluation_{SPLIT}",
+        low_sampler=low_sampler,
+        class_evaluator=evaluator,
+    )
+
 
 if __name__ == "__main__":
-    main("sr_regression", ["sr_regression"])
+    main()

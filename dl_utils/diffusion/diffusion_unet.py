@@ -15,8 +15,6 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-__all__ = ["DiffusionUNet", "UNet"]
-
 
 def _group_count(channels: int, preferred: int = 8) -> int:
     groups = min(preferred, channels)
@@ -30,24 +28,18 @@ class SinusoidalTimeEmbedding(nn.Module):
 
     def __init__(self, dim: int) -> None:
         super().__init__()
-        if dim < 4:
-            raise ValueError("time embedding dimension must be at least 4")
         self.dim = dim
 
     def forward(self, time: Tensor) -> Tensor:
         time = time.reshape(-1).float()
         half = self.dim // 2
-        denominator = max(half - 1, 1)
         frequencies = torch.exp(
             -math.log(10_000.0)
             * torch.arange(half, device=time.device, dtype=time.dtype)
-            / denominator
+            / (half - 1)
         )
         angles = time[:, None] * frequencies[None, :]
-        embedding = torch.cat((angles.sin(), angles.cos()), dim=-1)
-        if embedding.shape[-1] < self.dim:
-            embedding = F.pad(embedding, (0, self.dim - embedding.shape[-1]))
-        return embedding
+        return torch.cat((angles.sin(), angles.cos()), dim=-1)
 
 
 class ResidualBlock(nn.Module):
@@ -89,8 +81,6 @@ class SelfAttention2d(nn.Module):
 
     def __init__(self, channels: int, num_heads: int = 4) -> None:
         super().__init__()
-        if channels % num_heads != 0:
-            raise ValueError("channels must be divisible by num_heads")
         self.num_heads = num_heads
         self.head_dim = channels // num_heads
         self.scale = self.head_dim**-0.5
@@ -281,23 +271,12 @@ class DiffusionUNet(nn.Module):
     ) -> None:
         super().__init__()
         hidden_dims = tuple(hidden_dims)
-        if len(hidden_dims) < 2 or any(channels < 8 for channels in hidden_dims):
-            raise ValueError("hidden_dims must contain at least two values >= 8")
-        downsample_factor = 2 ** (len(hidden_dims) - 1)
-        if image_size % downsample_factor != 0:
-            raise ValueError("image_size must be divisible by the U-Net scale factor")
-        if not 0.0 <= dropout < 1.0:
-            raise ValueError("dropout must lie in [0, 1)")
-        if num_classes is not None and num_classes < 2:
-            raise ValueError("num_classes must be at least 2")
 
         attention_levels = (
             (len(hidden_dims) - 1,)
             if attention_levels is None
             else tuple(attention_levels)
         )
-        if any(level < 0 or level >= len(hidden_dims) for level in attention_levels):
-            raise ValueError("attention level is outside hidden_dims")
 
         self.sample_size = image_size
         self.in_channels = in_channels
@@ -309,8 +288,6 @@ class DiffusionUNet(nn.Module):
         self.num_classes = num_classes
         self.null_class = num_classes if num_classes is not None else 0
 
-        if class_conditioning not in ("additive", "cross_attention"):
-            raise ValueError("Unknown class conditioning interface.")
         self.class_conditioning = class_conditioning
         self.residual_resampling = residual_resampling
         self.extra_noise_condition = extra_noise_condition
@@ -416,11 +393,7 @@ class DiffusionUNet(nn.Module):
             "class_conditioning": self.class_conditioning,
             "residual_resampling": self.residual_resampling,
             "extra_noise_condition": self.extra_noise_condition,
-            **(
-                {"residual_scale": self.residual_scale}
-                if self.residual_scale != 1
-                else {}
-            ),
+            "residual_scale": self.residual_scale,
         }
 
     def forward(
@@ -432,20 +405,8 @@ class DiffusionUNet(nn.Module):
         extra_time=None,
         return_features=False,
     ) -> Tensor:
-        if noisy_images.ndim != 4 or noisy_images.shape[1] != self.in_channels:
-            raise ValueError(
-                "noisy_images must have shape [batch, in_channels, height, width]"
-            )
-        if noisy_images.shape[-2:] != (self.sample_size, self.sample_size):
-            raise ValueError("input spatial size does not match model configuration")
-        if timesteps.reshape(-1).shape[0] != noisy_images.shape[0]:
-            raise ValueError("timesteps must contain one value per image")
-
         time_embedding = self.time_embedding(timesteps)
-        if self.class_embedding is None:
-            if labels is not None:
-                raise ValueError("labels require a class-conditional model")
-        else:
+        if self.class_embedding is not None:
             if labels is None:
                 labels = torch.full(
                     (noisy_images.shape[0],),
@@ -453,19 +414,9 @@ class DiffusionUNet(nn.Module):
                     device=noisy_images.device,
                     dtype=torch.long,
                 )
-            else:
-                labels = labels.to(device=noisy_images.device, dtype=torch.long)
-                if labels.shape != (noisy_images.shape[0],):
-                    raise ValueError("labels must have shape [batch]")
-                if labels.min() < 0 or labels.max() > self.null_class:
-                    raise ValueError("class label is outside the configured range")
             if self.class_conditioning == "additive":
                 time_embedding = time_embedding + self.class_embedding(labels)
         if self.aux_time_embedding is not None:
-            if extra_time is None:
-                raise ValueError(
-                    "This model requires the condition augmentation level."
-                )
             time_embedding = time_embedding + self.aux_time_embedding(extra_time)
 
         hidden = self.input_projection(noisy_images)
@@ -485,7 +436,3 @@ class DiffusionUNet(nn.Module):
             hidden = stage(hidden, skips.pop(), time_embedding)
         output = self.output_projection(F.silu(self.output_norm(hidden)))
         return (output, features) if return_features else output
-
-
-# Compatibility with notebooks that imported the original DGAI class name.
-UNet = DiffusionUNet

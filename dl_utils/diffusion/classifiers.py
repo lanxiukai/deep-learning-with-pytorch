@@ -29,8 +29,6 @@ class ImageClassifier(nn.Module):
         return self._config
 
     def forward(self, images, time=None):
-        if self.noisy and time is None:
-            raise ValueError("The VP classifier requires continuous noise time.")
         if time is None:
             time = torch.zeros(len(images), device=images.device)
         embedding = self.time(time)

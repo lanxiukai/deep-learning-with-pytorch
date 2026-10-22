@@ -14,7 +14,6 @@ class SR3(nn.Module):
         hidden_dims=(64, 128, 256, 384),
         augmentation=False,
         class_conditional=False,
-        residual_scale=2**-0.5,
     ):
         super().__init__()
         self._config = {
@@ -22,7 +21,6 @@ class SR3(nn.Module):
             "hidden_dims": list(hidden_dims),
             "augmentation": augmentation,
             "class_conditional": class_conditional,
-            "residual_scale": residual_scale,
         }
         self.augmentation, self.class_conditional = augmentation, class_conditional
         self.network = DiffusionUNet(
@@ -31,7 +29,7 @@ class SR3(nn.Module):
             out_channels=3,
             hidden_dims=hidden_dims,
             residual_resampling=True,
-            residual_scale=residual_scale,
+            residual_scale=2**-0.5,
             num_classes=NUM_CLASSES if class_conditional else None,
             extra_noise_condition=augmentation,
         )
@@ -58,8 +56,6 @@ def augment_condition(low, strength):
 def sample_sr3(
     model, diffusion, noise, low, labels=None, *, steps=50, augmentation_level=0.0
 ):
-    if steps < 2 or steps > diffusion.num_steps:
-        raise ValueError("Invalid SR3 sampling grid.")
     state = noise.clone()
     level = torch.full((len(low),), augmentation_level, device=low.device)
     if model.augmentation:

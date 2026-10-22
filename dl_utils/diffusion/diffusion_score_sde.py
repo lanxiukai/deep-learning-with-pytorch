@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
 
 import torch
 
@@ -12,17 +11,11 @@ def _expand(value, sample):
     return value.reshape(-1, *((1,) * (sample.ndim - 1)))
 
 
-@dataclass(frozen=True)
 class VPSDE:
     """Linear-beta VP: drift=-beta*x/2, diffusion variance rate=beta."""
 
     beta_min: float = 0.1
     beta_max: float = 20.0
-    prior_std: float = 1.0
-
-    def __post_init__(self):
-        if not 0 < self.beta_min < self.beta_max:
-            raise ValueError("Expected 0 < beta_min < beta_max.")
 
     def beta(self, time):
         return self.beta_min + time * (self.beta_max - self.beta_min)
@@ -43,9 +36,6 @@ class VPSDE:
         alpha, sigma = self.marginal_coefficients(time, clean)
         return alpha * clean + sigma * noise, alpha, sigma
 
-    def score_target(self, noise, sigma):
-        return -noise / sigma
-
     def drift_diffusion(self, sample, time):
         beta = _expand(self.beta(time), sample)
         return -0.5 * beta * sample, beta
@@ -59,23 +49,12 @@ def sample_score_model(
     *,
     steps=50,
     solver="heun",
-    epsilon=1e-3,
     classifier=None,
     labels=None,
     guidance=0.0,
 ):
-    if (
-        steps < 1
-        or not 0 < epsilon < 1
-        or solver not in ("euler", "heun", "reverse_sde")
-    ):
-        raise ValueError("Invalid VP sampler configuration.")
-    if guidance and (classifier is None or labels is None):
-        raise ValueError(
-            "Classifier guidance needs a trained noisy classifier and labels."
-        )
     state = noise.clone()
-    times = torch.linspace(1, epsilon, steps + 1, device=state.device)
+    times = torch.linspace(1, 1e-3, steps + 1, device=state.device)
 
     def score(x, t):
         value = model(x, t * 1000)
