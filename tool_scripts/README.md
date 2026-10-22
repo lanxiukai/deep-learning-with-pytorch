@@ -1,9 +1,10 @@
 # Tool Scripts
 
 This README is the operating index for repository-level tools: dataset
-preparation, shared category evaluation, cloud GPU entry points, environment
-inspection, and standalone visualizations. Dataset and cloud commands describe
-their options with `--help`; the category evaluator uses constants in its scripts.
+preparation, cloud GPU entry points, environment inspection, and standalone
+visualizations. Dataset and cloud commands describe their options with `--help`.
+The shared category evaluator lives in
+[classifier_evaluation.py](../dl_utils/diffusion/classifier_evaluation.py).
 
 ## Running tools
 
@@ -24,7 +25,7 @@ bash tool_scripts/cloud_gpu/setup_cloud_gpu.sh --help
 |---|---|---|
 | Inspect the local PyTorch/CUDA runtime | `pytorch_test.py` | Read-only |
 | Download or prepare a lesson dataset | `download_dataset.py` | Downloads data and may build derived caches |
-| Train or validate the shared category evaluator | [Train](evaluation/train_class_evaluator.py), [evaluate](evaluation/evaluate_class_evaluator.py) | Writes evaluator checkpoints and held-out classification reports |
+| Train and validate the shared category evaluator | [Classifier evaluation module](../dl_utils/diffusion/classifier_evaluation.py) | Writes evaluator checkpoints and held-out classification reports |
 | Create a local visualization | `sgd_animation.py` or `word_frequency.py` | Downloads data when needed and writes under `output/` |
 | Prepare an existing cloud RTX 5080/5090 host | [Cloud GPU tools](cloud_gpu/README.md) | Installs host prerequisites and synchronizes selected project dependencies |
 
@@ -42,7 +43,7 @@ Cloud-specific setup and future cloud utilities belong in
 optional dependencies, prepared datasets, short validation runs, training,
 checkpoint recovery, and result transfer. Model-specific training and evaluation
 remain in the numbered lesson directories; shared category evaluator tools live
-in [evaluation/](evaluation/). The
+in [classifier_evaluation.py](../dl_utils/diffusion/classifier_evaluation.py). The
 [GAN roadmap](../visual_generation/1.0_generative_adversarial_network/0.0-ROADMAP.md)
 describes direct refinement of the style-based GAN lessons.
 
@@ -134,23 +135,23 @@ through [prepare_afhqv2_cache](../dl_utils/data/datasets/afhq.py).
 
 ## Shared category evaluator
 
-The [training tool](evaluation/train_class_evaluator.py) builds one independent
-clean-image classifier for both generation series. Its checkpoint measures
-whether generated images match the requested cat, dog, or wild category.
-The [evaluation tool](evaluation/evaluate_class_evaluator.py) checks this
-classifier's own accuracy, per-class accuracy and confusion matrix on held-out
-real images before it is used to judge generated images.
+The shared [classifier evaluation module](../dl_utils/diffusion/classifier_evaluation.py)
+trains one independent clean-image classifier for both generation series,
+then checks its accuracy, per-class accuracy and confusion matrix on held-out
+real images. Its checkpoint measures whether generated images match the
+requested cat, dog, or wild category.
 
 ```bash
-uv run --locked --no-sync python tool_scripts/evaluation/train_class_evaluator.py
-uv run --locked --no-sync python tool_scripts/evaluation/evaluate_class_evaluator.py
+uv run --locked --no-sync python -m dl_utils.diffusion.classifier_evaluation
 ```
 
 The default checkpoint is `output/diffusion/class_evaluator/latest.pth`.
 Both evaluation series select it through their `CLASS_EVALUATOR` constant.
-Edit `EPOCHS`, `LEARNING_RATE` and
-`OUTPUT_DIR` in the training tool, or `CHECKPOINT` and `SPLIT` in the evaluation
-tool. Reports are written under `evaluation_<split>/` beside the checkpoint.
+Edit `EPOCHS`, `LEARNING_RATE`, `OUTPUT_DIR` and `SPLIT` in the module.
+Reports are written under `evaluation_<split>/` beside the checkpoint.
+Importing the module exposes `train_evaluator()`, `evaluate_evaluator()` and
+`classifier_metrics()` without starting training. Call `evaluate_evaluator()`
+directly to check existing weights without training again.
 
 The evaluator defaults to validation images; set `SPLIT = "test"` only for the
 final report. This clean evaluator has
