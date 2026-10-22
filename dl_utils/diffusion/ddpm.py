@@ -35,7 +35,9 @@ class GaussianDiffusion(nn.Module):
         betas = torch.linspace(1e-4, 0.02, num_steps)
         alphas = 1 - betas
         alpha_bars = alphas.cumprod(0)
-        previous = F.pad(alpha_bars[:-1], (1, 0), value=1)
+        # A leading alpha_bar=1 represents the clean endpoint.
+        alpha_bars_with_clean = F.pad(alpha_bars, (1, 0), value=1)
+        previous = alpha_bars_with_clean[:-1]
         buffers = {
             "betas": betas,
             "alpha_bars": alpha_bars,
@@ -44,44 +46,30 @@ class GaussianDiffusion(nn.Module):
             "posterior_variance": betas * (1 - previous) / (1 - alpha_bars),
             "posterior_mean_coef_x0": betas * previous.sqrt() / (1 - alpha_bars),
             "posterior_mean_coef_xt": alphas.sqrt() * (1 - previous) / (1 - alpha_bars),
-            "alpha_bars_with_clean": F.pad(alpha_bars, (1, 0), value=1),
+            "alpha_bars_with_clean": alpha_bars_with_clean,
         }
         for name, value in buffers.items():
             self.register_buffer(name, value)
 
-    def signal_scale(self, time, sample):
-        return _extract(self.sqrt_alpha_bars, time, sample)
-
-    def noise_scale(self, time, sample):
-        return _extract(self.sqrt_one_minus_alpha_bars, time, sample)
+    def _scales(self, time, sample):
+        """Broadcast sqrt(alpha_bar_t) and sqrt(1-alpha_bar_t) to each sample."""
+        signal = _extract(self.sqrt_alpha_bars, time, sample)
+        sigma = _extract(self.sqrt_one_minus_alpha_bars, time, sample)
+        return signal, sigma
 
     def q_sample(self, clean, time, noise):
-        """q(x_t | x_0): directly add the appropriate amount of Gaussian noise."""
-        return (
-            self.signal_scale(time, clean) * clean
-            + self.noise_scale(time, clean) * noise
-        )
+        """q(x_t | x_0): scale the clean image and add Gaussian noise."""
+        signal, sigma = self._scales(time, clean)
+        return signal * clean + sigma * noise
 
     def predict_start(self, noisy, time, epsilon, clip_x0=(-1, 1)):
-        clean = (noisy - self.noise_scale(time, noisy) * epsilon) / self.signal_scale(
-            time, noisy
-        )
+        signal, sigma = self._scales(time, noisy)
+        clean = (noisy - sigma * epsilon) / signal
         return clean.clamp(*clip_x0) if clip_x0 is not None else clean
 
     def _guided_output(self, model, noisy, time, labels, guidance):
+        """Predict epsilon; DiT overrides this to separate its variance head."""
         return guided_prediction(model, noisy, time, labels, guidance)
-
-    def model_predictions(
-        self, model, noisy, time, labels=None, guidance=1.0, clip_x0=(-1, 1)
-    ):
-        epsilon = self._guided_output(model, noisy, time, labels, guidance)
-        clean = self.predict_start(noisy, time, epsilon, clip_x0)
-        if clip_x0 is not None:
-            # Clipping x0 also changes the noise direction in the DDIM update.
-            epsilon = (
-                noisy - self.signal_scale(time, noisy) * clean
-            ) / self.noise_scale(time, noisy)
-        return epsilon, clean
 
     def q_posterior(self, clean, noisy, time):
         mean = (
@@ -93,7 +81,9 @@ class GaussianDiffusion(nn.Module):
     def ddpm_step(
         self, model, noisy, time, *, labels=None, guidance=1.0, clip_x0=(-1, 1)
     ):
-        _, clean = self.model_predictions(model, noisy, time, labels, guidance, clip_x0)
+        """Sample the adjacent reverse step; time=0 adds no noise."""
+        epsilon = self._guided_output(model, noisy, time, labels, guidance)
+        clean = self.predict_start(noisy, time, epsilon, clip_x0)
         mean, variance = self.q_posterior(clean, noisy, time)
         active = (time > 0).reshape(len(noisy), *([1] * (noisy.ndim - 1)))
         return mean + active * variance.sqrt() * torch.randn_like(noisy)
@@ -109,9 +99,15 @@ class GaussianDiffusion(nn.Module):
         guidance=1.0,
         clip_x0=(-1, 1),
     ):
-        epsilon, clean = self.model_predictions(
-            model, noisy, time, labels, guidance, clip_x0
-        )
+        """Take a deterministic DDIM step, possibly skipping timesteps."""
+        epsilon = self._guided_output(model, noisy, time, labels, guidance)
+        signal, sigma = self._scales(time, noisy)
+        clean = (noisy - sigma * epsilon) / signal
+        if clip_x0 is not None:
+            clean = clean.clamp(*clip_x0)
+            # Keep the DDIM noise direction consistent with the clipped image.
+            epsilon = (noisy - signal * clean) / sigma
+        # previous_time=-1 selects alpha_bar=1, the exact clean endpoint.
         alpha_bar = _extract(self.alpha_bars_with_clean, previous_time + 1, noisy)
         return alpha_bar.sqrt() * clean + (1 - alpha_bar).sqrt() * epsilon
 
@@ -136,30 +132,26 @@ class GaussianDiffusion(nn.Module):
     ):
         """Start from supplied Gaussian noise; return the generated tensor."""
         times = (
-            list(range(self.num_steps - 1, -1, -1))
+            range(self.num_steps - 1, -1, -1)
             if method == "ddpm"
             else self.inference_timesteps(steps).tolist()
         )
         state = noise
         for current, previous in itertools.pairwise([*times, -1]):
-            time = torch.full(
+            t = torch.full(
                 (len(state),), current, device=state.device, dtype=torch.long
             )
             if method == "ddpm":
                 state = self.ddpm_step(
-                    model,
-                    state,
-                    time,
-                    labels=labels,
-                    guidance=guidance,
-                    clip_x0=clip_x0,
+                    model, state, t, labels=labels, guidance=guidance, clip_x0=clip_x0
                 )
             else:
+                previous_t = torch.full_like(t, previous)
                 state = self.ddim_step(
                     model,
                     state,
-                    time,
-                    torch.full_like(time, previous),
+                    t,
+                    previous_t,
                     labels=labels,
                     guidance=guidance,
                     clip_x0=clip_x0,
