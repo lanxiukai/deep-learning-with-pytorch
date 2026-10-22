@@ -6,7 +6,7 @@ import torch
 from torchvision.utils import save_image
 
 from dl_utils.diffusion.data import low_resolution, upsample
-from dl_utils.diffusion.quality import CleanFeatures, distribution_scores
+from dl_utils.diffusion.evaluation import CleanFeatures, distribution_scores
 from dl_utils.modern.kl_autoencoder import PerceptualLoss
 
 

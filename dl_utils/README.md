@@ -71,8 +71,9 @@ environment or dependency workflow.
   images using the shared manifest.
   Both series default to `data/afhqv2-128/`, with cat/dog/wild labels and
   12,904/1,432/1,467 training/validation/test images;
-  [quality.py](diffusion/quality.py) supplies Clean-FID features and distribution
-  metrics. [classifier_evaluation.py](diffusion/classifier_evaluation.py) owns
+  [evaluation.py](diffusion/evaluation.py) supplies Clean-FID features,
+  distribution metrics and held-out generation reports.
+  [classifier_evaluation.py](diffusion/classifier_evaluation.py) owns
   shared category evaluator training, held-out validation and clean/noisy
   classifier metrics. Run `python -m dl_utils.diffusion.classifier_evaluation`
   to train and validate it; importing the module does not start training.

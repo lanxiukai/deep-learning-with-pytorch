@@ -1,11 +1,110 @@
-"""One held-out evaluation with FID/KID, category accuracy and sample images."""
+"""Clean-FID features, distribution metrics and held-out generation evaluation."""
 
 import json
 
+import numpy as np
 import torch
 from torchvision.utils import save_image
 
-from dl_utils.diffusion.quality import CleanFeatures, distribution_scores
+from dl_utils.evaluation.distribution_metrics import feature_precision_recall
+
+
+class CleanFeatures:
+    def __init__(self, device):
+        from cleanfid.features import build_feature_extractor
+        from cleanfid.resize import build_resizer
+
+        self.device = device
+        self.model = build_feature_extractor(
+            "clean", device=device, use_dataparallel=False
+        )
+        self.resize = build_resizer("clean")
+
+    @torch.no_grad()
+    def __call__(self, images):
+        from cleanfid.fid import get_batch_features
+
+        rgb = (
+            images.detach()
+            .float()
+            .clamp(-1, 1)
+            .add(1)
+            .mul(127.5)
+            .round()
+            .byte()
+            .permute(0, 2, 3, 1)
+            .cpu()
+            .numpy()
+        )
+        resized = torch.stack(
+            [torch.from_numpy(self.resize(x).copy()).permute(2, 0, 1) for x in rgb]
+        )
+        return torch.from_numpy(
+            get_batch_features(resized.float(), self.model, self.device)
+        )
+
+
+def frechet_distance(mean_a, covariance_a, mean_b, covariance_b):
+    """Clean-FID's Gaussian distance using the current SciPy sqrtm API.
+
+    clean-fid 0.1.35 calls the removed disp=False argument. Keep its feature
+    protocol and numerical convention without patching SciPy or site-packages.
+    """
+    from scipy.linalg import sqrtm
+
+    product_root = sqrtm(covariance_a @ covariance_b)
+    if not np.isfinite(product_root).all():
+        offset = 1e-6 * np.eye(len(mean_a))
+        product_root = sqrtm((covariance_a + offset) @ (covariance_b + offset))
+    if np.iscomplexobj(product_root):
+        if not np.allclose(product_root.diagonal().imag, 0, atol=1e-3):
+            raise ValueError(
+                "FID covariance square root has a significant imaginary trace."
+            )
+        product_root = product_root.real
+    difference = mean_a - mean_b
+    return float(
+        difference @ difference
+        + np.trace(covariance_a)
+        + np.trace(covariance_b)
+        - 2 * np.trace(product_root)
+    )
+
+
+def distribution_scores(real, fake, *, full=False, seed=123, device="cpu"):
+    from cleanfid.fid import kernel_distance
+
+    real, fake = real.double().numpy(), fake.double().numpy()
+    old_rng = np.random.get_state()
+    np.random.seed(seed)
+    try:
+        scores = {
+            "kid": float(
+                kernel_distance(
+                    real,
+                    fake,
+                    num_subsets=50,
+                    max_subset_size=min(1000, len(real), len(fake)),
+                )
+            )
+        }
+    finally:
+        np.random.set_state(old_rng)
+    if full:
+        scores["fid"] = float(
+            frechet_distance(
+                real.mean(0),
+                np.cov(real, rowvar=False),
+                fake.mean(0),
+                np.cov(fake, rowvar=False),
+            )
+        )
+        precision, recall = feature_precision_recall(
+            torch.from_numpy(real).float().to(device),
+            torch.from_numpy(fake).float().to(device),
+        )
+        scores.update(feature_precision=precision, feature_recall=recall)
+    return scores
 
 
 @torch.no_grad()
