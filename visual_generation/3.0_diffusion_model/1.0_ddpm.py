@@ -2,6 +2,7 @@
 
 Each epoch updates training/metrics.png (overall and timestep-binned MSE),
 training/metrics.csv, and latest.pth. One progress bar tracks all optimizer updates.
+Before training, training/noise_schedule.png shows the actual diffusion coefficients.
 """
 
 import copy
@@ -13,6 +14,7 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.diffusion.reporting import save_noise_schedule
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
@@ -60,6 +62,7 @@ def main():
         "beta_end": BETA_END,
     }
     diffusion = GaussianDiffusion(**diffusion_config).to(device)
+    save_noise_schedule(diffusion, training_dir / "noise_schedule.png")
     loader = make_loader(
         root=DATA_DIR,
         image_size=IMAGE_SIZE,

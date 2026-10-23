@@ -9,6 +9,68 @@ from dl_utils.plot.curves import save_loss_panels
 from dl_utils.training.metrics import save_metrics_csv
 
 
+def save_noise_schedule(diffusion, path):
+    """Plot the actual DDPM buffers; index zero is the first noising step.
+
+    Here a_t and b_t multiply the clean image and noise in q_sample, respectively.
+    Posterior mean coefficients are shown separately to avoid notation ambiguity.
+    """
+    beta = diffusion.betas.detach().cpu()
+    alpha = 1 - beta
+    alpha_bar = diffusion.alpha_bars.detach().cpu()
+    time = torch.arange(diffusion.num_steps)
+    panels = (
+        (
+            "One-step and posterior noise variance",
+            {
+                r"$\beta_t$": beta,
+                r"$\tilde\beta_t$": diffusion.posterior_variance.detach().cpu(),
+            },
+        ),
+        ("One-step signal power", {r"$\alpha_t = 1-\beta_t$": alpha}),
+        (
+            "Cumulative signal power",
+            {r"$\bar\alpha_t = \prod_{s=0}^{t}\alpha_s$": alpha_bar},
+        ),
+        (
+            "Forward signal and noise amplitudes",
+            {
+                r"$a_t = \sqrt{\bar\alpha_t}$": diffusion.sqrt_alpha_bars.detach().cpu(),
+                r"$b_t = \sqrt{1-\bar\alpha_t}$": diffusion.sqrt_one_minus_alpha_bars.detach().cpu(),
+            },
+        ),
+        (
+            "Posterior mean coefficients",
+            {
+                r"$c_{\mathrm{clean}}$": diffusion.posterior_mean_coef_x0.detach().cpu(),
+                r"$c_{x_t}$": diffusion.posterior_mean_coef_xt.detach().cpu(),
+            },
+        ),
+        (
+            "Signal-to-noise ratio (log scale)",
+            {
+                r"$\mathrm{SNR}_t = \bar\alpha_t/(1-\bar\alpha_t)$": alpha_bar
+                / (1 - alpha_bar),
+            },
+        ),
+    )
+    fig, axes = plt.subplots(2, 3, figsize=(15, 8), layout="constrained")
+    for axis, (title, curves) in zip(axes.flat, panels, strict=True):
+        for index, (label, values) in enumerate(curves.items()):
+            axis.plot(time, values, label=label, linestyle="-" if index == 0 else "--")
+        axis.set(title=title, xlabel="Diffusion step t", ylabel="Value")
+        axis.legend()
+        axis.grid(alpha=0.3)
+    axes[1, 2].set_yscale("log")
+    fig.suptitle(
+        "DDPM noise schedule: "
+        + r"$x_t = a_t x_{\mathrm{clean}} + b_t\epsilon$"
+        + "\nIndex t=0 is the first noising step; the clean endpoint is t=-1."
+    )
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 class TrainingMetrics:
     """Record batch means and optional time bins without owning the training loop."""
 
