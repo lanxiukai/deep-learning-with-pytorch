@@ -17,6 +17,9 @@ class VPSDE:
     beta_min: float = 0.1
     beta_max: float = 20.0
 
+    def __init__(self, beta_min=0.1, beta_max=20.0):
+        self.beta_min, self.beta_max = beta_min, beta_max
+
     def beta(self, time):
         return self.beta_min + time * (self.beta_max - self.beta_min)
 
@@ -52,9 +55,10 @@ def sample_score_model(
     classifier=None,
     labels=None,
     guidance=0.0,
+    time_min=1e-3,
 ):
     state = noise.clone()
-    times = torch.linspace(1, 1e-3, steps + 1, device=state.device)
+    times = torch.linspace(1, time_min, steps + 1, device=state.device)
 
     def score(x, t):
         value = model(x, t * 1000)

@@ -1,4 +1,8 @@
-"""Learn epsilon prediction for DDPM with a fixed linear variance schedule."""
+"""Learn epsilon prediction for DDPM with a fixed linear variance schedule.
+
+Each epoch updates metrics.png (overall and timestep-binned training MSE),
+metrics.csv, and latest.pth. One progress bar tracks all optimizer updates.
+"""
 
 import copy
 
@@ -11,51 +15,130 @@ from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.plot.curves import save_loss_panels
 from dl_utils.training.ema import update_ema
+from dl_utils.training.metrics import save_metrics_csv
 
+PROJECT_ROOT = infer_project_root()
+DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
+OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/ddpm"
+
+# Data configuration
 IMAGE_SIZE = 128
 BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
 EPOCHS = 100
 LEARNING_RATE = 2e-4
-OUTPUT_DIR = infer_project_root() / "output/diffusion/ddpm"
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Fixed linear noise schedule; tune the endpoints together with the step count.
+# These are training diffusion steps, separate from DDIM sampling steps.
+NUM_DIFFUSION_STEPS = 1000
+BETA_START = 1e-4
+BETA_END = 0.02
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=LEARNING_RATE, weight_decay=0.0
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
     )
-    diffusion = GaussianDiffusion(num_steps=1000).to(device)
-    loader = make_loader(image_size=IMAGE_SIZE, batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss = 0.0
-        total_examples = 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images = images.to(device)
-            time = torch.randint(diffusion.num_steps, (len(images),), device=device)
-            noise = torch.randn_like(images)
-            noisy = diffusion.q_sample(images, time, noise)
-            prediction = model(noisy, time)
-            loss = F.mse_loss(prediction, noise)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(
-            OUTPUT_DIR / "latest.pth",
-            ema,
-            "unet",
-            task="ddpm",
-            diffusion={"num_steps": diffusion.num_steps},
-        )
+    diffusion_config = {
+        "num_steps": NUM_DIFFUSION_STEPS,
+        "beta_start": BETA_START,
+        "beta_end": BETA_END,
+    }
+    diffusion = GaussianDiffusion(**diffusion_config).to(device)
+    loader = make_loader(
+        root=DATA_DIR,
+        image_size=IMAGE_SIZE,
+        batch_size=BATCH_SIZE,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+    )
+    bands = ("early", "middle", "late")
+    history = {"epoch": [], "mse": []}
+    for band in bands:
+        history[f"mse_{band}"] = []
+        history[f"examples_{band}"] = []
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            total_loss = 0.0
+            total_examples = 0
+            band_sums = torch.zeros(3, device=device)
+            band_counts = torch.zeros(3, device=device, dtype=torch.long)
+            for images, _ in loader:
+                images = images.to(device)
+                time = torch.randint(diffusion.num_steps, (len(images),), device=device)
+                noise = torch.randn_like(images)
+                noisy = diffusion.q_sample(images, time, noise)
+                prediction = model(noisy, time)
+                per_image_mse = (
+                    F.mse_loss(prediction, noise, reduction="none").flatten(1).mean(1)
+                )
+                loss = per_image_mse.mean()
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                # Group by thirds of t / T, averaging over actual sampled images.
+                band = time * 3 // diffusion.num_steps
+                band_sums.scatter_add_(0, band, per_image_mse.detach())
+                band_counts += torch.bincount(band, minlength=3)
+                total_loss += loss.item() * len(images)
+                total_examples += len(images)
+                progress.set_postfix(
+                    mse=f"{total_loss / total_examples:.4f}", refresh=False
+                )
+                progress.update(1)
+            history["epoch"].append(epoch)
+            history["mse"].append(total_loss / total_examples)
+            for band, total, count in zip(
+                bands, band_sums.tolist(), band_counts.tolist(), strict=True
+            ):
+                # An unsampled band is missing data, not zero prediction error.
+                history[f"mse_{band}"].append(total / count if count else float("nan"))
+                history[f"examples_{band}"].append(count)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "unet",
+                task="ddpm",
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
+                diffusion=diffusion_config,
+            )
+            save_metrics_csv(history, OUTPUT_DIR / "metrics.csv")
+            save_loss_panels(
+                history["epoch"],
+                {
+                    "Training noise prediction": {"Overall": history["mse"]},
+                    "Training noise prediction by timestep": {
+                        "Early (0 <= t/T < 1/3)": history["mse_early"],
+                        "Middle (1/3 <= t/T < 2/3)": history["mse_middle"],
+                        "Late (2/3 <= t/T < 1)": history["mse_late"],
+                    },
+                },
+                OUTPUT_DIR / "metrics.png",
+                ylabel="Noise MSE",
+                marker="o",
+            )
 
 
 if __name__ == "__main__":

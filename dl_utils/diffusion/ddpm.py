@@ -30,10 +30,12 @@ class GaussianDiffusion(nn.Module):
     posterior_mean_coef_xt: torch.Tensor
     alpha_bars_with_clean: torch.Tensor
 
-    def __init__(self, num_steps=1000):
+    def __init__(self, num_steps=1000, *, beta_start=1e-4, beta_end=0.02):
         super().__init__()
+        if not 0 < beta_start <= beta_end < 1:
+            raise ValueError("Expected 0 < beta_start <= beta_end < 1.")
         self.num_steps = num_steps
-        betas = torch.linspace(1e-4, 0.02, num_steps)
+        betas = torch.linspace(beta_start, beta_end, num_steps)
         alphas = 1 - betas
         alpha_bars = alphas.cumprod(0)
         # A leading alpha_bar=1 represents the clean endpoint.
@@ -180,7 +182,9 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
     def _guided_output(self, model, noisy, time, labels, guidance):
         return self._heads(model, noisy, time, labels, guidance)[0]
 
-    def training_losses(self, model, x0, time, noise, labels=None):
+    def training_losses(
+        self, model, x0, time, noise, labels=None, *, variance_weight=0.001
+    ):
         noisy = self.q_sample(x0, time, noise)
         epsilon, head = model(noisy, time, labels).float().chunk(2, 1)
         simple = (epsilon - noise).square().flatten(1).mean(1)
@@ -203,7 +207,7 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
             torch.where(time == 0, nll.flatten(1).mean(1), kl.flatten(1).mean(1))
             * self.num_steps
         )
-        return simple + 0.001 * vb, simple, vb
+        return simple + variance_weight * vb, simple, vb
 
     def ddpm_step(
         self,

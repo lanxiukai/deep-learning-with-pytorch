@@ -9,12 +9,13 @@ from torch import nn
 class EDMPreconditioner(nn.Module):
     sigma_data = 0.5
 
-    def __init__(self, network):
+    def __init__(self, network, sigma_data=0.5):
         super().__init__()
         self.network = network
+        self.sigma_data = sigma_data
 
     def config(self):
-        return {"network_config": self.network.config()}
+        return {"network_config": self.network.config(), "sigma_data": self.sigma_data}
 
     def forward(self, noisy, sigma, labels=None, *, return_features=False):
         s = sigma[:, None, None, None]
@@ -34,16 +35,31 @@ class EDMPreconditioner(nn.Module):
         return c_skip * noisy + c_out * residual
 
 
-def edm_noise_grid(steps, device):
-    """Rho=7 schedule from sigma=80 to 0.002, followed by the clean endpoint."""
+def edm_noise_grid(steps, device, *, sigma_min=0.002, sigma_max=80.0, rho=7.0):
+    """Power-law sigma schedule followed by the clean endpoint."""
     ramp = torch.linspace(0, 1, steps, device=device)
-    sigmas = (80 ** (1 / 7) + ramp * (0.002 ** (1 / 7) - 80 ** (1 / 7))).pow(7)
+    sigmas = (
+        sigma_max ** (1 / rho)
+        + ramp * (sigma_min ** (1 / rho) - sigma_max ** (1 / rho))
+    ).pow(rho)
     return torch.cat((sigmas, sigmas.new_zeros(1)))
 
 
 @torch.no_grad()
-def sample_edm(model, noise, labels=None, *, steps=50, solver="heun"):
-    sigmas = edm_noise_grid(steps, noise.device)
+def sample_edm(
+    model,
+    noise,
+    labels=None,
+    *,
+    steps=50,
+    solver="heun",
+    sigma_min=0.002,
+    sigma_max=80.0,
+    rho=7.0,
+):
+    sigmas = edm_noise_grid(
+        steps, noise.device, sigma_min=sigma_min, sigma_max=sigma_max, rho=rho
+    )
     state = noise * sigmas[0]
     for sigma, next_sigma in itertools.pairwise(sigmas):
         denoised = model(state, sigma.expand(len(state)), labels)

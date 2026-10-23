@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from dl_utils.diffusion.data import data_config
+from dl_utils.diffusion.data import DATA_DIR, data_config
 
 if TYPE_CHECKING:
     from dl_utils.diffusion.kl_autoencoder import KLPerceptualAutoencoder
@@ -31,11 +31,16 @@ def build_model(kind, config):
     if kind == "edm":
         from dl_utils.diffusion.unet import DiffusionUNet
 
-        return constructor(DiffusionUNet(**config["network_config"]))
+        return constructor(
+            DiffusionUNet(**config["network_config"]),
+            sigma_data=config.get("sigma_data", 0.5),
+        )
     return constructor(**config)
 
 
-def save_model(path, model, kind, *, task=None, **metadata):
+def save_model(
+    path, model, kind, *, task=None, data_root=DATA_DIR, augment=True, **metadata
+):
     """Save EMA weights using an explicit model kind.
 
     Foundation tasks keep algorithm settings nested with their dataset metadata;
@@ -47,11 +52,15 @@ def save_model(path, model, kind, *, task=None, **metadata):
         "kind": kind,
         "model_config": config,
         "ema": model.state_dict(),
+        "data_config": data_config(
+            root=data_root,
+            image_size=config.get("image_size", 128) if task is not None else 128,
+            augment=augment,
+        ),
     }
     if task is not None:
         state.update(
             checkpoint_id=uuid.uuid4().hex,
-            data_config=data_config(image_size=config.get("image_size", 128)),
             algorithm={
                 "task": task,
                 "conditional": config.get("num_classes") is not None,

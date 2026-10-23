@@ -8,44 +8,91 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.edm import EDMPreconditioner
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
-EPOCHS = 100
-BATCH_SIZE = 16
-LEARNING_RATE = 2e-4
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/edm"
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+LOG_SIGMA_MEAN = -1.2
+LOG_SIGMA_STD = 1.2
+SIGMA_DATA = 0.5
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = EDMPreconditioner(DiffusionUNet(num_classes=NUM_CLASSES)).to(device)
+    model = EDMPreconditioner(
+        DiffusionUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
+    ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0)
-    loader = make_loader(batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss, total_examples = 0.0, 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images, labels = images.to(device), labels.to(device)
-            sigma = (-1.2 + 1.2 * torch.randn(len(images), device=device)).exp()
-            noisy = images + sigma[:, None, None, None] * torch.randn_like(images)
-            denoised = model(noisy, sigma, labels)
-            weight = (sigma.square() + model.sigma_data**2) / (
-                sigma * model.sigma_data
-            ).square()
-            loss = (weight * (denoised - images).square().flatten(1).mean(1)).mean()
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "edm")
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {"Weighted denoising objective": ["loss"], "Unweighted denoising MSE": ["mse"]},
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
+                sigma = (
+                    LOG_SIGMA_MEAN
+                    + LOG_SIGMA_STD * torch.randn(len(images), device=device)
+                ).exp()
+                noisy = images + sigma[:, None, None, None] * torch.randn_like(images)
+                denoised = model(noisy, sigma, labels)
+                weight = (sigma.square() + model.sigma_data**2) / (
+                    sigma * model.sigma_data
+                ).square()
+                loss = (weight * (denoised - images).square().flatten(1).mean(1)).mean()
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(
+                    len(images), loss=loss, mse=(denoised - images).square().mean()
+                )
+                progress.set_postfix(metrics.postfix("loss", "mse"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "edm",
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
+            )
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":

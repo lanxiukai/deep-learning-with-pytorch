@@ -17,6 +17,15 @@ DATA_DIR = infer_project_root() / "data/afhqv2-128"
 NUM_CLASSES = len(CLASSES)
 
 
+def evaluation_data_root(state, override=None):
+    """Use an explicit evaluation path or the dataset recorded during training."""
+    return (
+        override
+        if override is not None
+        else state.get("data_config", {}).get("root", DATA_DIR)
+    )
+
+
 def prepared_manifest(root):
     path = Path(root) / "diffusion_manifest.json"
     if not path.is_file():
@@ -88,17 +97,18 @@ def make_loader(
     )
 
 
-def data_config(root=DATA_DIR, image_size=128):
+def data_config(root=DATA_DIR, image_size=128, augment=True):
     manifest = prepared_manifest(root)
     return {
         "dataset": "AFHQv2",
+        "root": str(Path(root).resolve()),
         "classes": manifest["classes"],
         "split_seed": manifest["split_seed"],
         "split_policy": manifest["split_policy"],
         "image_size": image_size,
         "preprocessing": {
             "cache": dict(manifest["cache"]),
-            "training_augmentation": "horizontal flip",
+            "training_augmentation": "horizontal flip" if augment else "none",
             "input_64px": "antialiased bicubic tensor downsample from the 128px cache",
         },
         "range": [-1, 1],

@@ -8,20 +8,34 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.transformer import DiffusionTransformer, RepresentationAlignment
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
-EPOCHS = 100
-BATCH_SIZE = 16
-LEARNING_RATE = 2e-4
-CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/sit_repa"
-REPA_LAYER = 5
+CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+LABEL_DROPOUT = 0.1
+REPA_LAYER = 5  # Alignment target layer, not backbone depth.
+REPA_WEIGHT = 0.5
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec, scale = load_codec(CODEC_CHECKPOINT, device)
@@ -35,37 +49,74 @@ def main():
     optimizer = torch.optim.AdamW(
         list(model.parameters()) + list(alignment.projector.parameters()),
         lr=LEARNING_RATE,
-        weight_decay=0,
+        weight_decay=WEIGHT_DECAY,
     )
-    loader = make_loader(batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss, total_examples = 0.0, 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images, labels = images.to(device), labels.to(device)
-            with torch.no_grad():
-                clean = codec.encode_latent(images, latent_scale=scale)
-            labels = torch.where(
-                torch.rand(len(labels), device=device) < 0.1, NUM_CLASSES, labels
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {
+            "Total objective": ["loss"],
+            "Velocity MSE": ["velocity_mse"],
+            "Representation alignment": ["alignment"],
+        },
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
+                with torch.no_grad():
+                    clean = codec.encode_latent(images, latent_scale=scale)
+                labels = torch.where(
+                    torch.rand(len(labels), device=device) < LABEL_DROPOUT,
+                    NUM_CLASSES,
+                    labels,
+                )
+                time = torch.rand(len(clean), device=device)
+                noise = torch.randn_like(clean)
+                t = time[:, None, None, None]
+                state = (1 - t) * clean + t * noise
+                velocity, tokens = model(
+                    state, time * 1000, labels, return_layer=REPA_LAYER
+                )
+                velocity_loss = F.mse_loss(velocity, noise - clean)
+                alignment_loss = alignment(tokens, images).mean()
+                loss = velocity_loss + REPA_WEIGHT * alignment_loss
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(
+                    len(images),
+                    loss=loss,
+                    velocity_mse=velocity_loss,
+                    alignment=alignment_loss,
+                )
+                progress.set_postfix(
+                    metrics.postfix("loss", "alignment"), refresh=False
+                )
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "dit",
+                latent_scale=scale,
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
             )
-            time = torch.rand(len(clean), device=device)
-            noise = torch.randn_like(clean)
-            t = time[:, None, None, None]
-            state = (1 - t) * clean + t * noise
-            velocity, tokens = model(
-                state, time * 1000, labels, return_layer=REPA_LAYER
-            )
-            velocity_loss = F.mse_loss(velocity, noise - clean)
-            alignment_loss = alignment(tokens, images).mean()
-            loss = velocity_loss + 0.5 * alignment_loss
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "dit", latent_scale=scale)
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":

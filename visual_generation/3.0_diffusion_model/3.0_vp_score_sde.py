@@ -8,49 +8,98 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.score_sde import VPSDE
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/vp"
 IMAGE_SIZE = 128
 BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
 EPOCHS = 100
 LEARNING_RATE = 2e-4
-OUTPUT_DIR = infer_project_root() / "output/diffusion/vp"
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+BETA_MIN = 0.1
+BETA_MAX = 20.0
+TIME_MIN = 1e-3
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=LEARNING_RATE, weight_decay=0.0
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
     )
-    sde = VPSDE()
-    loader = make_loader(image_size=IMAGE_SIZE, batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss = 0.0
-        total_examples = 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images = images.to(device)
-            # t=0 has zero noise variance, so use interior times for score matching.
-            time = 1e-3 + (1 - 1e-3) * torch.rand(len(images), device=device)
-            noise = torch.randn_like(images)
-            noisy, _, sigma = sde.marginal_sample(images, time, noise)
-            score = model(noisy, time * 1000)
-            loss = F.mse_loss(sigma * score, -noise)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "unet", task="vp")
+    sde = VPSDE(beta_min=BETA_MIN, beta_max=BETA_MAX)
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        image_size=IMAGE_SIZE,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {
+            "Sigma-weighted score MSE": ["mse"],
+            "Score MSE by time": ["mse_early", "mse_middle", "mse_late"],
+        },
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images = images.to(device)
+                # t=0 has zero noise variance, so use interior times for score matching.
+                time = TIME_MIN + (1 - TIME_MIN) * torch.rand(
+                    len(images), device=device
+                )
+                noise = torch.randn_like(images)
+                noisy, _, sigma = sde.marginal_sample(images, time, noise)
+                score = model(noisy, time * 1000)
+                loss = F.mse_loss(sigma * score, -noise)
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(len(images), mse=loss)
+                metrics.update_bins(
+                    (sigma * score + noise).square().flatten(1).mean(1), time, "mse"
+                )
+                progress.set_postfix(metrics.postfix("mse"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "unet",
+                task="vp",
+                sde={"beta_min": BETA_MIN, "beta_max": BETA_MAX},
+                time_min=TIME_MIN,
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
+            )
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":

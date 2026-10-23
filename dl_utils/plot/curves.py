@@ -78,6 +78,7 @@ def save_loss_panels(
     *,
     xlabel: str = "epoch",
     ylabel: str = "loss",
+    marker: str | None = None,
 ) -> None:
     """Save related loss groups on vertically stacked independent-y panels.
 
@@ -130,6 +131,7 @@ def save_loss_panels(
                 values,
                 color=colors[index % len(colors)],
                 linestyle=line_styles[index % len(line_styles)],
+                marker=marker,
                 label=label,
             )
         axis.set_title(title)

@@ -32,12 +32,14 @@ def sample_velocity(model, noise, *, steps=50, solver="heun"):
 
 
 @torch.no_grad()
-def sample_dpmpp(model, noise, *, labels=None, steps=25):
+def sample_dpmpp(
+    model, noise, *, labels=None, steps=25, sigma_min=0.002, sigma_max=80.0
+):
     """DPM-Solver++(2M) for the additive-noise EDM denoiser."""
     grid = torch.linspace(
-        -math.log(80), -math.log(0.002), steps + 1, device=noise.device
+        -math.log(sigma_max), -math.log(sigma_min), steps + 1, device=noise.device
     )
-    state = noise * 80
+    state = noise * sigma_max
     previous = previous_dt = None
     for source, target in itertools.pairwise(grid):
         sigma, next_sigma = (-source).exp(), (-target).exp()

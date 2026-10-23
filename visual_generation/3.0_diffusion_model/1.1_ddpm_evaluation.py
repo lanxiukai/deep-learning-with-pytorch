@@ -3,12 +3,18 @@
 import torch
 
 from dl_utils.diffusion.checkpoints import load_model
-from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
 
 CHECKPOINT = infer_project_root() / "output/diffusion/ddpm/latest.pth"
+# Evaluation configuration; None reuses the training dataset path.
+DATA_DIR = None
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+SEED = 123
+NUM_PREVIEW = 64
 SPLIT = "validation"
 METHOD = "ddim"
 STEPS = 50
@@ -25,9 +31,20 @@ def main():
         )
         return diffusion.sample(model, noise, method=METHOD, steps=STEPS)
 
-    loader = make_loader(split=SPLIT, image_size=model.sample_size)
+    loader = make_loader(
+        root=evaluation_data_root(state, DATA_DIR),
+        batch_size=BATCH_SIZE,
+        num_workers=NUM_WORKERS,
+        split=SPLIT,
+        image_size=model.sample_size,
+    )
     evaluate_generation(
-        model, loader, sample, CHECKPOINT.parent / f"evaluation_{SPLIT}"
+        model,
+        loader,
+        sample,
+        CHECKPOINT.parent / f"evaluation_{SPLIT}",
+        seed=SEED,
+        num_preview=NUM_PREVIEW,
     )
 
 

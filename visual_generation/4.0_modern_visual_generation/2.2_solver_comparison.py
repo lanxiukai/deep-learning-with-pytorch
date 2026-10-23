@@ -1,38 +1,86 @@
 """Compare fixed Heun and DPM-Solver++ settings on the same conditional EDM."""
 
 import torch
+from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_model
-from dl_utils.diffusion.data import make_loader
+from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.edm import sample_edm
 from dl_utils.diffusion.evaluation import evaluate_generation
+from dl_utils.diffusion.reporting import save_metric_comparison
 from dl_utils.diffusion.solvers import sample_dpmpp
 from dl_utils.filesystem.project_root import infer_project_root
 
 CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
 CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
+# Evaluation configuration; None reuses the training dataset path.
+DATA_DIR = None
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+SEED = 123
+NUM_PREVIEW = 64
+SIGMA_MIN = 0.002
+SIGMA_MAX = 80.0
+RHO = 7.0
 SPLIT = "validation"
 STEPS = 25
 
 
 def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, _ = load_model(CHECKPOINT, device)
+    model, state = load_model(CHECKPOINT, device)
     evaluator, _ = load_model(CLASS_EVALUATOR, device)
     size = model.network.sample_size
 
     def heun(count, labels):
         noise = torch.randn(count, 3, size, size, device=device)
-        return sample_edm(model, noise, labels, steps=STEPS)
+        return sample_edm(
+            model,
+            noise,
+            labels,
+            steps=STEPS,
+            sigma_min=SIGMA_MIN,
+            sigma_max=SIGMA_MAX,
+            rho=RHO,
+        )
 
     def dpmpp(count, labels):
         noise = torch.randn(count, 3, size, size, device=device)
-        return sample_dpmpp(model, noise, labels=labels, steps=STEPS)
+        return sample_dpmpp(
+            model,
+            noise,
+            labels=labels,
+            steps=STEPS,
+            sigma_min=SIGMA_MIN,
+            sigma_max=SIGMA_MAX,
+        )
 
-    loader = make_loader(split=SPLIT)
+    loader = make_loader(
+        root=evaluation_data_root(state, DATA_DIR),
+        batch_size=BATCH_SIZE,
+        num_workers=NUM_WORKERS,
+        split=SPLIT,
+    )
     output = CHECKPOINT.parent / f"solver_comparison_{SPLIT}"
-    evaluate_generation(model, loader, heun, output / "heun", evaluator)
-    evaluate_generation(model, loader, dpmpp, output / "dpmpp", evaluator)
+    with tqdm(
+        total=2 * (len(loader) + 1),
+        desc="Solver comparison",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        records = {}
+        for name, sampler in (("heun", heun), ("dpmpp", dpmpp)):
+            records[name] = evaluate_generation(
+                model,
+                loader,
+                sampler,
+                output / name,
+                evaluator,
+                seed=SEED,
+                num_preview=NUM_PREVIEW,
+                progress=progress,
+            )
+        save_metric_comparison(records, output / "metrics.png")
 
 
 if __name__ == "__main__":

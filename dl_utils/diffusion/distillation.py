@@ -13,12 +13,26 @@ class ConsistencyModel(nn.Module):
     sigma_min = 0.002
     sigma_data = 0.5
 
-    def __init__(self, network_config):
+    def __init__(
+        self, network_config, sigma_min=0.002, sigma_max=80.0, rho=7.0, sigma_data=0.5
+    ):
         super().__init__()
         self.network = DiffusionUNet(**network_config)
+        self.sigma_min, self.sigma_max, self.rho, self.sigma_data = (
+            sigma_min,
+            sigma_max,
+            rho,
+            sigma_data,
+        )
 
     def config(self):
-        return {"network_config": self.network.config()}
+        return {
+            "network_config": self.network.config(),
+            "sigma_min": self.sigma_min,
+            "sigma_max": self.sigma_max,
+            "rho": self.rho,
+            "sigma_data": self.sigma_data,
+        }
 
     def forward(self, state, sigma, labels=None):
         s = sigma[:, None, None, None]
@@ -35,7 +49,13 @@ class ConsistencyModel(nn.Module):
 
 
 def consistency_loss(student, target, teacher, clean, labels, *, intervals=80):
-    grid = edm_noise_grid(intervals + 1, clean.device)[:-1].flip(0)
+    grid = edm_noise_grid(
+        intervals + 1,
+        clean.device,
+        sigma_min=student.sigma_min,
+        sigma_max=student.sigma_max,
+        rho=student.rho,
+    )[:-1].flip(0)
     index = torch.randint(intervals, (len(clean),), device=clean.device)
     low, high = grid[index], grid[index + 1]
     noisy = clean + high[:, None, None, None] * torch.randn_like(clean)
@@ -55,8 +75,14 @@ def consistency_loss(student, target, teacher, clean, labels, *, intervals=80):
 
 @torch.no_grad()
 def sample_consistency(model, noise, labels, *, steps=1):
-    levels = edm_noise_grid(steps + 1, noise.device)[:-2]
-    state = 80 * noise
+    levels = edm_noise_grid(
+        steps + 1,
+        noise.device,
+        sigma_min=model.sigma_min,
+        sigma_max=model.sigma_max,
+        rho=model.rho,
+    )[:-2]
+    state = model.sigma_max * noise
     for index, sigma in enumerate(levels):
         if index:
             state = state + (

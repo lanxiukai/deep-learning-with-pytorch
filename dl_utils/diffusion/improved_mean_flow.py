@@ -147,18 +147,35 @@ def induced_velocity(model, state, r, t, labels, omega, lower, upper, velocity):
     return mean + (t - r)[:, None, None, None] * derivative.detach()
 
 
-def imf_loss(model, clean, labels):
+def imf_loss(
+    model,
+    clean,
+    labels,
+    *,
+    label_dropout=0.1,
+    equal_time_probability=0.5,
+    full_interval_probability=0.5,
+    max_guidance=5.0,
+    guidance_lower_max=0.3,
+    guidance_upper_min=0.7,
+    adaptive_epsilon=1e-3,
+    auxiliary_weight=1.0,
+    return_components=False,
+):
     batch = len(clean)
     r, t = torch.randn(2, batch, device=clean.device).sigmoid().sort(0).values.unbind(0)
-    r = torch.where(torch.rand_like(t) < 0.5, t, r)
+    r = torch.where(torch.rand_like(t) < equal_time_probability, t, r)
     noise = torch.randn_like(clean)
     state = (1 - t[:, None, None, None]) * clean + t[:, None, None, None] * noise
     target = noise - clean
-    dropped = torch.rand_like(t) < 0.1
+    dropped = torch.rand_like(t) < label_dropout
     labels = torch.where(dropped, model.null_class, labels)
-    omega = torch.where(dropped, 1, 1 + 4 * torch.rand_like(t))
-    lower, upper = 0.3 * torch.rand_like(t), 0.7 + 0.3 * torch.rand_like(t)
-    full_interval = torch.rand_like(t) < 0.5
+    omega = torch.where(dropped, 1, 1 + (max_guidance - 1) * torch.rand_like(t))
+    lower, upper = (
+        guidance_lower_max * torch.rand_like(t),
+        guidance_upper_min + (1 - guidance_upper_min) * torch.rand_like(t),
+    )
+    full_interval = torch.rand_like(t) < full_interval_probability
     lower, upper = (
         torch.where(full_interval, 0, lower),
         torch.where(full_interval, 1, upper),
@@ -180,10 +197,13 @@ def imf_loss(model, clean, labels):
     )
     main_error = (induced - guided).square().flatten(1).mean(1)
     auxiliary_error = (velocity - guided).square().flatten(1).mean(1)
-    return (
-        main_error / (main_error.detach() + 1e-3).sqrt()
-        + auxiliary_error / (auxiliary_error.detach() + 1e-3).sqrt()
+    loss = (
+        main_error / (main_error.detach() + adaptive_epsilon).sqrt()
+        + auxiliary_weight
+        * auxiliary_error
+        / (auxiliary_error.detach() + adaptive_epsilon).sqrt()
     )
+    return (loss, main_error, auxiliary_error) if return_components else loss
 
 
 @torch.no_grad()

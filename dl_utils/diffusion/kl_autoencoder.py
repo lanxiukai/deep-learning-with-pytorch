@@ -5,6 +5,9 @@ import json
 import torch
 from torch import nn
 from torchvision.utils import save_image
+from tqdm import tqdm
+
+from dl_utils.diffusion.reporting import save_metric_summary
 
 
 def groups(channels):
@@ -159,32 +162,54 @@ def latent_statistics(model, loader, device):
 
 
 @torch.no_grad()
-def evaluate_reconstruction(model, loader, output_dir):
-    torch.manual_seed(123)
+def evaluate_reconstruction(model, loader, output_dir, *, seed=123, num_preview=16):
+    torch.manual_seed(seed)
     device = next(model.parameters()).device
     perceptual = PerceptualLoss().to(device)
     totals = {"l1": 0.0, "psnr": 0.0, "lpips": 0.0, "sample_lpips": 0.0}
     count = 0
     output_dir.mkdir(parents=True, exist_ok=True)
-    for images, _ in loader:
-        images = images.to(device)
-        mean, random = model.reconstruct(images), model(images)[0]
-        totals["l1"] += (mean - images).abs().flatten(1).mean(1).sum().item()
-        mse = ((mean - images) / 2).square().flatten(1).mean(1)
-        totals["psnr"] += (-10 * mse.clamp_min(1e-12).log10()).sum().item()
-        totals["lpips"] += perceptual(mean, images).sum().item()
-        totals["sample_lpips"] += perceptual(random, images).sum().item()
-        if count == 0:
-            save_image(
-                torch.stack((images, mean, random), 1).flatten(0, 1).float().cpu(),
-                output_dir / "reconstructions.png",
-                nrow=3,
-                normalize=True,
-                value_range=(-1, 1),
+    with tqdm(
+        total=len(loader),
+        desc="Reconstruction evaluation",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for images, _ in loader:
+            images = images.to(device)
+            mean, random = model.reconstruct(images), model(images)[0]
+            totals["l1"] += (mean - images).abs().flatten(1).mean(1).sum().item()
+            mse = ((mean - images) / 2).square().flatten(1).mean(1)
+            totals["psnr"] += (-10 * mse.clamp_min(1e-12).log10()).sum().item()
+            totals["lpips"] += perceptual(mean, images).sum().item()
+            totals["sample_lpips"] += perceptual(random, images).sum().item()
+            if count == 0:
+                save_image(
+                    torch.stack(
+                        (
+                            images[:num_preview],
+                            mean[:num_preview],
+                            random[:num_preview],
+                        ),
+                        1,
+                    )
+                    .flatten(0, 1)
+                    .float()
+                    .cpu(),
+                    output_dir / "reconstructions.png",
+                    nrow=3,
+                    normalize=True,
+                    value_range=(-1, 1),
+                )
+            count += len(images)
+            progress.set_postfix(
+                l1=f"{totals['l1'] / count:.4f}",
+                psnr=f"{totals['psnr'] / count:.4f}",
+                refresh=False,
             )
-        count += len(images)
-    metrics = {name: value / count for name, value in totals.items()}
-    metrics["examples"] = count
-    (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
-    print(metrics)
-    return metrics
+            progress.update(1)
+        metrics = {name: value / count for name, value in totals.items()}
+        metrics["examples"] = count
+        (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+        save_metric_summary(metrics, output_dir)
+        return metrics

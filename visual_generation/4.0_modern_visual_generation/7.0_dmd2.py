@@ -14,98 +14,166 @@ from dl_utils.diffusion.distillation import (
     student_rollout,
 )
 from dl_utils.diffusion.edm import edm_noise_grid
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
-EPOCHS = 100
-BATCH_SIZE = 16
-LEARNING_RATE = 2e-4
-STUDENT_STEPS = 1
-TEACHER_CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/dmd2"
+TEACHER_CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+AUXILIARY_UPDATES = 5
+GAN_WEIGHT = 0.01
+LOG_SIGMA_MEAN = -1.2
+LOG_SIGMA_STD = 1.2
+SIGMA_MIN = 0.002
+SIGMA_MAX = 80.0
+RHO = 7.0
+STUDENT_STEPS = 1
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     teacher, _ = load_model(TEACHER_CHECKPOINT, device)
     model = copy.deepcopy(teacher).train().requires_grad_(True)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     critic = FakeScoreCritic(teacher).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0)
-    optimizer_aux = torch.optim.AdamW(
-        critic.parameters(), lr=LEARNING_RATE, weight_decay=0
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
     )
-    sigmas = edm_noise_grid(STUDENT_STEPS + 1, device)[:-2]
-    loader = make_loader(batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss, total_examples = 0.0, 0
-        for real, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            real, labels = real.to(device), labels.to(device)
-            batch = len(real)
-            for _ in range(5):
-                with torch.no_grad():
-                    stage = torch.randint(len(sigmas), ()).item()
-                    fake = student_rollout(
-                        model, torch.randn_like(real), labels, sigmas, stop_at=stage
+    optimizer_aux = torch.optim.AdamW(
+        critic.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    sigmas = edm_noise_grid(
+        STUDENT_STEPS + 1, device, sigma_min=SIGMA_MIN, sigma_max=SIGMA_MAX, rho=RHO
+    )[:-2]
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {
+            "Student gradient surrogate (not KL)": ["loss", "dm"],
+            "Student adversarial loss": ["generator_gan"],
+            "Fake-score weighted MSE": ["score"],
+            "Critic adversarial loss": ["discriminator"],
+            "Score direction RMS": ["direction_rms"],
+        },
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for real, labels in loader:
+                real, labels = real.to(device), labels.to(device)
+                batch = len(real)
+                for _ in range(AUXILIARY_UPDATES):
+                    with torch.no_grad():
+                        stage = torch.randint(len(sigmas), ()).item()
+                        fake = student_rollout(
+                            model, torch.randn_like(real), labels, sigmas, stop_at=stage
+                        )
+                    sigma = (
+                        (
+                            LOG_SIGMA_MEAN
+                            + LOG_SIGMA_STD * torch.randn(batch, device=device)
+                        )
+                        .exp()
+                        .clamp(SIGMA_MIN, SIGMA_MAX)
                     )
-                sigma = (
-                    (-1.2 + 1.2 * torch.randn(batch, device=device))
-                    .exp()
-                    .clamp(0.002, 80)
-                )
-                s = sigma[:, None, None, None]
-                noisy_fake = fake + s * torch.randn_like(real)
-                noisy_real = real + s * torch.randn_like(real)
-                critic.requires_grad_(True)
-                fake_prediction, fake_logits = critic(noisy_fake, sigma, labels)
-                _, real_logits = critic(noisy_real, sigma, labels)
-                weight = (sigma.square() + teacher.sigma_data**2) / (
-                    sigma * teacher.sigma_data
-                ).square()
-                score_loss = (
-                    weight * (fake_prediction - fake).square().flatten(1).mean(1)
-                ).mean()
-                discriminator_loss = (
-                    F.softplus(fake_logits).mean() + F.softplus(-real_logits).mean()
-                )
-                optimizer_aux.zero_grad(set_to_none=True)
-                (score_loss + 0.01 * discriminator_loss).backward()
-                optimizer_aux.step()
+                    s = sigma[:, None, None, None]
+                    noisy_fake = fake + s * torch.randn_like(real)
+                    noisy_real = real + s * torch.randn_like(real)
+                    critic.requires_grad_(True)
+                    fake_prediction, fake_logits = critic(noisy_fake, sigma, labels)
+                    _, real_logits = critic(noisy_real, sigma, labels)
+                    weight = (sigma.square() + teacher.sigma_data**2) / (
+                        sigma * teacher.sigma_data
+                    ).square()
+                    score_loss = (
+                        weight * (fake_prediction - fake).square().flatten(1).mean(1)
+                    ).mean()
+                    discriminator_loss = (
+                        F.softplus(fake_logits).mean() + F.softplus(-real_logits).mean()
+                    )
+                    optimizer_aux.zero_grad(set_to_none=True)
+                    (score_loss + GAN_WEIGHT * discriminator_loss).backward()
+                    optimizer_aux.step()
+                    metrics.update(
+                        batch, score=score_loss, discriminator=discriminator_loss
+                    )
 
-            # Freeze critic weights, while preserving the GAN derivative to its input.
-            critic.requires_grad_(False)
-            stage = torch.randint(len(sigmas), ()).item()
-            generated = student_rollout(
-                model,
-                torch.randn_like(real),
-                labels,
-                sigmas,
-                stop_at=stage,
-                track_last=True,
+                # Freeze critic weights, while preserving the GAN derivative to its input.
+                critic.requires_grad_(False)
+                stage = torch.randint(len(sigmas), ()).item()
+                generated = student_rollout(
+                    model,
+                    torch.randn_like(real),
+                    labels,
+                    sigmas,
+                    stop_at=stage,
+                    track_last=True,
+                )
+                sigma = (
+                    (LOG_SIGMA_MEAN + LOG_SIGMA_STD * torch.randn(batch, device=device))
+                    .exp()
+                    .clamp(SIGMA_MIN, SIGMA_MAX)
+                )
+                noisy = generated + sigma[:, None, None, None] * torch.randn_like(real)
+                with torch.no_grad():
+                    real_denoised = teacher(noisy.detach(), sigma, labels)
+                    fake_denoised = critic.denoiser(noisy.detach(), sigma, labels)
+                dm, direction_rms = dm_surrogate(
+                    generated, real_denoised, fake_denoised
+                )
+                _, logits = critic(noisy, sigma, labels)
+                generator_gan = F.softplus(-logits).mean()
+                loss = dm.mean() + GAN_WEIGHT * generator_gan
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(
+                    batch,
+                    loss=loss,
+                    dm=dm.mean(),
+                    generator_gan=generator_gan,
+                    direction_rms=direction_rms,
+                )
+                progress.set_postfix(metrics.postfix("loss", "score"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "edm",
+                student_sigmas=sigmas.tolist(),
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
             )
-            sigma = (
-                (-1.2 + 1.2 * torch.randn(batch, device=device)).exp().clamp(0.002, 80)
-            )
-            noisy = generated + sigma[:, None, None, None] * torch.randn_like(real)
-            with torch.no_grad():
-                real_denoised = teacher(noisy.detach(), sigma, labels)
-                fake_denoised = critic.denoiser(noisy.detach(), sigma, labels)
-            dm, _ = dm_surrogate(generated, real_denoised, fake_denoised)
-            _, logits = critic(noisy, sigma, labels)
-            loss = dm.mean() + 0.01 * F.softplus(-logits).mean()
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * batch
-            total_examples += batch
-        print(f"Epoch {epoch}: surrogate={total_loss / total_examples:.4f}")
-        save_model(
-            OUTPUT_DIR / "latest.pth", ema, "edm", student_sigmas=sigmas.tolist()
-        )
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":

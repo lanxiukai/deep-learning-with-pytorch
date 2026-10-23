@@ -8,18 +8,38 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.improved_mean_flow import ImprovedMeanFlow, imf_loss
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
-EPOCHS = 100
-BATCH_SIZE = 16
-LEARNING_RATE = 2e-4
-CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/imf"
+CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+LABEL_DROPOUT = 0.1
+EQUAL_TIME_PROBABILITY = 0.5
+FULL_INTERVAL_PROBABILITY = 0.5
+MAX_GUIDANCE = 5.0
+GUIDANCE_LOWER_MAX = 0.3
+GUIDANCE_UPPER_MIN = 0.7
+ADAPTIVE_EPSILON = 1e-3
+AUXILIARY_WEIGHT = 1.0
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec, scale = load_codec(CODEC_CHECKPOINT, device)
@@ -29,24 +49,72 @@ def main():
         out_channels=codec.latent_channels,
     ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0)
-    loader = make_loader(batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss, total_examples = 0.0, 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images, labels = images.to(device), labels.to(device)
-            with torch.no_grad():
-                clean = codec.encode_latent(images, latent_scale=scale)
-            loss = imf_loss(model, clean, labels).mean()
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(OUTPUT_DIR / "latest.pth", ema, "imf", latent_scale=scale)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {
+            "Adaptively weighted objective": ["loss"],
+            "Unweighted velocity errors": ["main_mse", "auxiliary_mse"],
+        },
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
+                with torch.no_grad():
+                    clean = codec.encode_latent(images, latent_scale=scale)
+                per_image, main_error, auxiliary_error = imf_loss(
+                    model,
+                    clean,
+                    labels,
+                    label_dropout=LABEL_DROPOUT,
+                    equal_time_probability=EQUAL_TIME_PROBABILITY,
+                    full_interval_probability=FULL_INTERVAL_PROBABILITY,
+                    max_guidance=MAX_GUIDANCE,
+                    guidance_lower_max=GUIDANCE_LOWER_MAX,
+                    guidance_upper_min=GUIDANCE_UPPER_MIN,
+                    adaptive_epsilon=ADAPTIVE_EPSILON,
+                    auxiliary_weight=AUXILIARY_WEIGHT,
+                    return_components=True,
+                )
+                loss = per_image.mean()
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(
+                    len(images),
+                    loss=loss,
+                    main_mse=main_error.mean(),
+                    auxiliary_mse=auxiliary_error.mean(),
+                )
+                progress.set_postfix(metrics.postfix("loss", "main_mse"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "imf",
+                latent_scale=scale,
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
+            )
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":

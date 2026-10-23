@@ -9,55 +9,116 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import low_resolution, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.sr3 import SR3, augment_condition
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
-EPOCHS = 100
-BATCH_SIZE = 16
-LEARNING_RATE = 2e-4
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/sr3_cdm"
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
+
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+NUM_DIFFUSION_STEPS = 1000
+BETA_START = 1e-4
+BETA_END = 0.02
+MAX_CONDITION_NOISE = 0.3
 
 
 def main():
-    torch.manual_seed(42)
+    torch.manual_seed(SEED)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = SR3(augmentation=True, class_conditional=True).to(device)
-    diffusion = GaussianDiffusion().to(device)
+    diffusion = GaussianDiffusion(
+        num_steps=NUM_DIFFUSION_STEPS, beta_start=BETA_START, beta_end=BETA_END
+    ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0)
-    loader = make_loader(batch_size=BATCH_SIZE)
-    for epoch in range(1, EPOCHS + 1):
-        model.train()
-        total_loss, total_examples = 0.0, 0
-        for images, labels in tqdm(loader, desc=f"Epoch {epoch}"):
-            images, labels = images.to(device), labels.to(device)
-            low = low_resolution(images)
-            index = torch.randint(diffusion.num_steps, (len(images),), device=device)
-            low_power = diffusion.alpha_bars[index]
-            high_power = diffusion.alpha_bars_with_clean[index]
-            # Sample cumulative power inside an interval, not sqrt(power).
-            power = low_power + torch.rand_like(low_power) * (high_power - low_power)
-            noise = torch.randn_like(images)
-            noisy = (
-                power.sqrt()[:, None, None, None] * images
-                + (1 - power).sqrt()[:, None, None, None] * noise
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    metrics = TrainingMetrics(
+        OUTPUT_DIR,
+        {
+            "Noise prediction": ["l1", "mse"],
+            "Noise L1 by timestep": ["l1_early", "l1_middle", "l1_late"],
+        },
+    )
+    with tqdm(
+        total=EPOCHS * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
+                low = low_resolution(images)
+                index = torch.randint(
+                    diffusion.num_steps, (len(images),), device=device
+                )
+                low_power = diffusion.alpha_bars[index]
+                high_power = diffusion.alpha_bars_with_clean[index]
+                # Sample cumulative power inside an interval, not sqrt(power).
+                power = low_power + torch.rand_like(low_power) * (
+                    high_power - low_power
+                )
+                noise = torch.randn_like(images)
+                noisy = (
+                    power.sqrt()[:, None, None, None] * images
+                    + (1 - power).sqrt()[:, None, None, None] * noise
+                )
+                level = MAX_CONDITION_NOISE * torch.rand_like(power)
+                observation = augment_condition(low, level)
+                prediction = model(noisy, power, observation, labels, level)
+                loss = F.l1_loss(prediction, noise)
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                metrics.update(
+                    len(images), l1=loss, mse=(prediction - noise).square().mean()
+                )
+                metrics.update_bins(
+                    (prediction - noise).abs().flatten(1).mean(1),
+                    index / diffusion.num_steps,
+                    "l1",
+                )
+                progress.set_postfix(metrics.postfix("l1", "mse"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "sr3",
+                diffusion_steps=diffusion.num_steps,
+                diffusion={
+                    "num_steps": diffusion.num_steps,
+                    "beta_start": BETA_START,
+                    "beta_end": BETA_END,
+                },
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
             )
-            level = 0.3 * torch.rand_like(power)
-            observation = augment_condition(low, level)
-            prediction = model(noisy, power, observation, labels, level)
-            loss = F.l1_loss(prediction, noise)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, 0.999)
-            total_loss += loss.item() * len(images)
-            total_examples += len(images)
-        print(f"Epoch {epoch}: loss={total_loss / total_examples:.4f}")
-        save_model(
-            OUTPUT_DIR / "latest.pth", ema, "sr3", diffusion_steps=diffusion.num_steps
-        )
+            metrics.save(epoch)
 
 
 if __name__ == "__main__":
