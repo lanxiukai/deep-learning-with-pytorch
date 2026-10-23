@@ -10,6 +10,7 @@ from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.edm import EDMPreconditioner
 from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -35,7 +36,8 @@ SIGMA_DATA = 0.5
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = EDMPreconditioner(
         DiffusionUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
@@ -51,7 +53,7 @@ def main():
         batch_size=BATCH_SIZE,
     )
     metrics = TrainingMetrics(
-        OUTPUT_DIR,
+        training_dir,
         {"Weighted denoising objective": ["loss"], "Unweighted denoising MSE": ["mse"]},
     )
     with tqdm(

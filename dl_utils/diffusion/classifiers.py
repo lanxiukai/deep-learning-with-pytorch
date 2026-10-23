@@ -12,6 +12,7 @@ from dl_utils.diffusion.checkpoints import load_model, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.reporting import TrainingMetrics, save_classifier_panels
 from dl_utils.diffusion.unet import ResidualBlock, SinusoidalTimeEmbedding
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -106,14 +107,15 @@ def classifier_metrics(
 def train_evaluator():
     """Train the independent clean-image classifier and save its EMA weights."""
     torch.manual_seed(42)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = ImageClassifier(noisy=False).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
     loader = make_loader()
     metrics = TrainingMetrics(
-        OUTPUT_DIR, {"Cross entropy": ["cross_entropy"], "Accuracy": ["accuracy"]}
+        training_dir, {"Cross entropy": ["cross_entropy"], "Accuracy": ["accuracy"]}
     )
     with tqdm(
         total=EPOCHS * len(loader),
@@ -152,9 +154,9 @@ def evaluate_evaluator():
     """Check the saved evaluator on held-out images and write its metrics."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, _ = load_model(OUTPUT_DIR / "latest.pth", device)
-    metrics = classifier_metrics(model, make_loader(split=SPLIT), device)
     output = OUTPUT_DIR / f"evaluation_{SPLIT}"
-    output.mkdir(parents=True, exist_ok=True)
+    reset_dir(output)
+    metrics = classifier_metrics(model, make_loader(split=SPLIT), device)
     (output / "metrics.json").write_text(
         json.dumps({"split": SPLIT, "metrics": metrics}, indent=2) + "\n"
     )

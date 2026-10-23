@@ -1,7 +1,7 @@
 """Learn epsilon prediction for DDPM with a fixed linear variance schedule.
 
-Each epoch updates metrics.png (overall and timestep-binned training MSE),
-metrics.csv, and latest.pth. One progress bar tracks all optimizer updates.
+Each epoch updates training/metrics.png (overall and timestep-binned MSE),
+training/metrics.csv, and latest.pth. One progress bar tracks all optimizer updates.
 """
 
 import copy
@@ -14,6 +14,7 @@ from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_loss_panels
 from dl_utils.training.ema import update_ema
@@ -45,7 +46,8 @@ BETA_END = 0.02
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -124,7 +126,7 @@ def main():
                 augment=HORIZONTAL_FLIP,
                 diffusion=diffusion_config,
             )
-            save_metrics_csv(history, OUTPUT_DIR / "metrics.csv")
+            save_metrics_csv(history, training_dir / "metrics.csv")
             save_loss_panels(
                 history["epoch"],
                 {
@@ -135,7 +137,7 @@ def main():
                         "Late (2/3 <= t/T < 1)": history["mse_late"],
                     },
                 },
-                OUTPUT_DIR / "metrics.png",
+                training_dir / "metrics.png",
                 ylabel="Noise MSE",
                 marker="o",
             )

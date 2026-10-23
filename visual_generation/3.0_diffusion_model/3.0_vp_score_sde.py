@@ -11,6 +11,7 @@ from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.score_sde import VPSDE
 from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -37,7 +38,8 @@ TIME_MIN = 1e-3
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -53,7 +55,7 @@ def main():
         batch_size=BATCH_SIZE,
     )
     metrics = TrainingMetrics(
-        OUTPUT_DIR,
+        training_dir,
         {
             "Sigma-weighted score MSE": ["mse"],
             "Score MSE by time": ["mse_early", "mse_middle", "mse_late"],

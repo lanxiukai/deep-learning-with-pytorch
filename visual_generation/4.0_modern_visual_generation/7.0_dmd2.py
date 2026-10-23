@@ -15,6 +15,7 @@ from dl_utils.diffusion.distillation import (
 )
 from dl_utils.diffusion.edm import edm_noise_grid
 from dl_utils.diffusion.reporting import TrainingMetrics
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -46,7 +47,8 @@ STUDENT_STEPS = 1
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     teacher, _ = load_model(TEACHER_CHECKPOINT, device)
     model = copy.deepcopy(teacher).train().requires_grad_(True)
@@ -68,7 +70,7 @@ def main():
         batch_size=BATCH_SIZE,
     )
     metrics = TrainingMetrics(
-        OUTPUT_DIR,
+        training_dir,
         {
             "Student gradient surrogate (not KL)": ["loss", "dm"],
             "Student adversarial loss": ["generator_gan"],

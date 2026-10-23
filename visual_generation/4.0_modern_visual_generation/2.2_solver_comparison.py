@@ -9,6 +9,7 @@ from dl_utils.diffusion.edm import sample_edm
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.diffusion.reporting import save_metric_comparison
 from dl_utils.diffusion.solvers import sample_dpmpp
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 
 CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
@@ -62,6 +63,7 @@ def main():
         split=SPLIT,
     )
     output = CHECKPOINT.parent / f"solver_comparison_{SPLIT}"
+    reset_dir(output)
     with tqdm(
         total=2 * (len(loader) + 1),
         desc="Solver comparison",

@@ -8,6 +8,7 @@ from torchvision.utils import save_image
 from tqdm import tqdm
 
 from dl_utils.diffusion.reporting import save_metric_summary
+from dl_utils.filesystem.directories import reset_dir
 
 
 def groups(channels):
@@ -163,12 +164,12 @@ def latent_statistics(model, loader, device):
 
 @torch.no_grad()
 def evaluate_reconstruction(model, loader, output_dir, *, seed=123, num_preview=16):
+    reset_dir(output_dir)
     torch.manual_seed(seed)
     device = next(model.parameters()).device
     perceptual = PerceptualLoss().to(device)
     totals = {"l1": 0.0, "psnr": 0.0, "lpips": 0.0, "sample_lpips": 0.0}
     count = 0
-    output_dir.mkdir(parents=True, exist_ok=True)
     with tqdm(
         total=len(loader),
         desc="Reconstruction evaluation",

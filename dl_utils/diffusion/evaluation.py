@@ -11,6 +11,7 @@ from tqdm import tqdm
 from dl_utils.diffusion.data import low_resolution, upsample
 from dl_utils.diffusion.reporting import save_metric_summary
 from dl_utils.evaluation.distribution_metrics import feature_precision_recall
+from dl_utils.filesystem.directories import reset_dir
 
 
 class CleanFeatures:
@@ -123,6 +124,7 @@ def evaluate_generation(
     num_preview=64,
     progress=None,
 ):
+    reset_dir(output_dir)
     torch.manual_seed(seed)
     device = next(model.parameters()).device
     features = CleanFeatures(device)
@@ -160,7 +162,6 @@ def evaluate_generation(
         metrics["examples"] = total
         if class_evaluator is not None:
             metrics["class_accuracy"] = correct / total
-        output_dir.mkdir(parents=True, exist_ok=True)
         save_image(
             torch.cat(pictures).float(),
             output_dir / "samples.png",
@@ -187,6 +188,7 @@ def evaluate_super_resolution(
 ):
     from dl_utils.diffusion.kl_autoencoder import PerceptualLoss
 
+    reset_dir(output_dir)
     torch.manual_seed(seed)
     device = next(model.parameters()).device
     features = CleanFeatures(device)
@@ -194,7 +196,6 @@ def evaluate_super_resolution(
     real, fake = [], []
     totals = {"observation_l1": 0.0, "psnr": 0.0, "bicubic_psnr": 0.0, "lpips": 0.0}
     correct = upstream_correct = preserved = count = 0
-    output_dir.mkdir(parents=True, exist_ok=True)
     with tqdm(
         total=len(loader) + 1,
         desc="Super-resolution evaluation",

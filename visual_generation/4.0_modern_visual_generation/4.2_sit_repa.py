@@ -10,6 +10,7 @@ from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.transformer import DiffusionTransformer, RepresentationAlignment
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -36,7 +37,8 @@ REPA_WEIGHT = 0.5
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     codec, scale = load_codec(CODEC_CHECKPOINT, device)
     model = DiffusionTransformer(
@@ -58,7 +60,7 @@ def main():
         batch_size=BATCH_SIZE,
     )
     metrics = TrainingMetrics(
-        OUTPUT_DIR,
+        training_dir,
         {
             "Total objective": ["loss"],
             "Velocity MSE": ["velocity_mse"],

@@ -11,6 +11,7 @@ from dl_utils.diffusion.data import low_resolution, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.sr3 import SR3, augment_condition
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.ema import update_ema
 
@@ -37,7 +38,8 @@ MAX_CONDITION_NOISE = 0.3
 
 def main():
     torch.manual_seed(SEED)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    training_dir = OUTPUT_DIR / "training"
+    reset_dir(training_dir)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = SR3(augmentation=True, class_conditional=True).to(device)
     diffusion = GaussianDiffusion(
@@ -54,7 +56,7 @@ def main():
         batch_size=BATCH_SIZE,
     )
     metrics = TrainingMetrics(
-        OUTPUT_DIR,
+        training_dir,
         {
             "Noise prediction": ["l1", "mse"],
             "Noise L1 by timestep": ["l1_early", "l1_middle", "l1_late"],
