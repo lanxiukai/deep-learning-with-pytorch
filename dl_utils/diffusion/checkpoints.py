@@ -17,9 +17,9 @@ _CONSTRUCTORS = {
     "classifier": ("classifiers", "ImageClassifier"),
     "edm": ("edm", "EDMPreconditioner"),
     "dit": ("transformer", "DiffusionTransformer"),
-    "imf": ("improved_mean_flow", "ImprovedMeanFlow"),
+    "imf": ("flow_matching", "ImprovedMeanFlow"),
     "autoencoder": ("kl_autoencoder", "KLPerceptualAutoencoder"),
-    "consistency": ("distillation", "ConsistencyModel"),
+    "consistency": ("edm", "ConsistencyModel"),
     "sr3": ("sr3", "SR3"),
 }
 

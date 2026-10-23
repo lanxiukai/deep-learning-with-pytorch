@@ -7,7 +7,7 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_model, save_model
 from dl_utils.diffusion.data import make_loader
-from dl_utils.diffusion.distillation import ConsistencyModel, consistency_loss
+from dl_utils.diffusion.edm import ConsistencyModel, consistency_loss
 from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root

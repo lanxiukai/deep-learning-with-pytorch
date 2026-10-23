@@ -5,7 +5,7 @@ import torch
 from dl_utils.diffusion.checkpoints import load_codec, load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.improved_mean_flow import sample_imf
+from dl_utils.diffusion.flow_matching import sample_imf
 from dl_utils.filesystem.project_root import infer_project_root
 
 CHECKPOINT = infer_project_root() / "output/diffusion/imf/latest.pth"

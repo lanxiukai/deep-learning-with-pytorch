@@ -84,12 +84,14 @@ environment or dependency workflow.
   foundation entries also pass `task` to preserve their nested algorithm and
   dataset metadata. Existing checkpoint layouts remain readable. Constructors
   are imported on demand, so shared data, classifier and evaluation imports do
-  not load advanced models. [ddpm.py](diffusion/ddpm.py) also owns DiT's learned
-  variance; [kl_autoencoder.py](diffusion/kl_autoencoder.py) includes codec
+  not load advanced models. [unet.py](diffusion/unet.py) keeps shared time
+  embeddings and residual blocks beside the U-Net. [ddpm.py](diffusion/ddpm.py)
+  owns discrete schedules, Gaussian updates, CFG and DiT's learned variance; [kl_autoencoder.py](diffusion/kl_autoencoder.py) includes codec
   calibration and reconstruction evaluation;
-  [distillation.py](diffusion/distillation.py) groups consistency and DMD2
-  helpers. [solvers.py](diffusion/solvers.py) shares CFG, CFM, EDM and SiT
-  integration. Both series share the RGB distribution metrics and data.
+  [edm.py](diffusion/edm.py) groups EDM preconditioning, sigma-space solvers,
+  consistency distillation and DMD2 helpers.
+  [flow_matching.py](diffusion/flow_matching.py) groups CFM/SiT integration and
+  iMF without merging their algorithm definitions. Both series share the RGB distribution metrics and data.
   The metric protocol remains distinct from existing GAN/VAE protocols.
 - GANs use one module per algorithm. [progan.py](gan/progan.py),
   [stylegan.py](gan/stylegan.py), and [stylegan2.py](gan/stylegan2.py) keep their

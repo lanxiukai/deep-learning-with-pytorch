@@ -1,13 +1,82 @@
-"""iMF condition tokens, auxiliary instantaneous velocity and stopped JVP."""
+"""CFM/SiT velocity integration and iMF mean-velocity learning and sampling.
+
+CFM integrates noise to data from t=0 to t=1. SiT and iMF use the opposite
+data-to-noise time convention and generate by integrating from t=1 to t=0.
+"""
 
 import itertools
 
 import torch
 from torch import nn
 
-from dl_utils.diffusion.blocks import SinusoidalTimeEmbedding
 from dl_utils.diffusion.data import NUM_CLASSES
+from dl_utils.diffusion.ddpm import guided_prediction
 from dl_utils.diffusion.transformer import Attention, position_embedding, unpatchify
+from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
+
+# Instantaneous velocity: CFM and SiT keep their time conventions explicit.
+
+
+@torch.no_grad()
+def sample_velocity(model, noise, *, steps=50, solver="heun"):
+    """Integrate dx/dt = v(x,t), from Gaussian noise at 0 to data at 1."""
+    times = torch.linspace(0, 1, steps + 1, device=noise.device)
+    state = noise
+    for time, next_time in itertools.pairwise(times):
+        dt = next_time - time
+        velocity = model(state, time.expand(len(state)) * 1000)
+        proposal = state + dt * velocity
+        if solver == "heun":
+            endpoint = model(proposal, next_time.expand(len(state)) * 1000)
+            state = state + dt * (velocity + endpoint) / 2
+        else:
+            state = proposal
+    return state
+
+
+@torch.no_grad()
+def sample_sit(
+    model,
+    noise,
+    *,
+    labels=None,
+    guidance=1.0,
+    steps=50,
+    solver="heun",
+):
+    end = 1e-3 if solver == "sde" else 0
+    times = torch.linspace(1, end, steps + 1, device=noise.device)
+    state = noise.clone()
+    for t, next_t in itertools.pairwise(times):
+        velocity = guided_prediction(
+            model, state, t.expand(len(state)) * 1000, labels, guidance
+        )
+        h = next_t - t
+        if solver == "sde":
+            score = -(state + (1 - t) * velocity) / t
+            state = (
+                state
+                + h * (velocity - 0.5 * 0.2**2 * score)
+                + (-h).sqrt() * 0.2 * torch.randn_like(state)
+            )
+        else:
+            proposal = state + h * velocity
+            if solver == "heun":
+                last = guided_prediction(
+                    model, proposal, next_t.expand(len(state)) * 1000, labels, guidance
+                )
+                state = state + h * (velocity + last) / 2
+            else:
+                state = proposal
+    if solver == "sde":
+        velocity = guided_prediction(
+            model, state, times[-1].expand(len(state)) * 1000, labels, guidance
+        )
+        state = state - times[-1] * velocity
+    return state
+
+
+# Improved MeanFlow: condition tokens, mean/instantaneous heads and stopped JVP.
 
 
 class ContextBlock(nn.Module):

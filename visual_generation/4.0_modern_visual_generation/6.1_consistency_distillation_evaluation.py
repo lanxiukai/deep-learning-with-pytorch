@@ -4,7 +4,7 @@ import torch
 
 from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
-from dl_utils.diffusion.distillation import sample_consistency
+from dl_utils.diffusion.edm import sample_consistency
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
 
