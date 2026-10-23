@@ -89,7 +89,7 @@ def main():
                     labels,
                 )
                 time = torch.randint(diffusion.num_steps, (len(clean),), device=device)
-                per_image, simple, vb = diffusion.training_losses(
+                losses = diffusion.training_losses(
                     model,
                     clean,
                     time,
@@ -97,12 +97,17 @@ def main():
                     labels,
                     variance_weight=VARIANCE_WEIGHT,
                 )
-                loss = per_image.mean()
+                loss = losses.total.mean()
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
                 update_ema(ema, model, EMA_DECAY)
-                metrics.update(len(images), loss=loss, mse=simple.mean(), vb=vb.mean())
+                metrics.update(
+                    len(images),
+                    loss=loss,
+                    mse=losses.epsilon_mse.mean(),
+                    vb=losses.variational_loss.mean(),
+                )
                 progress.set_postfix(metrics.postfix("loss", "mse"), refresh=False)
                 progress.update(1)
             save_model(

@@ -7,12 +7,24 @@ and epsilon estimate for each reverse transition.
 
 import itertools
 import math
+from typing import NamedTuple
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
+from dl_utils.diffusion.schedules import (
+    build_diffusion_coefficients,
+    linear_beta_schedule,
+)
 from dl_utils.diffusion.solvers import guided_prediction
+
+
+class DiffusionLosses(NamedTuple):
+    """Per-image losses; total includes the weighted variational term."""
+
+    total: torch.Tensor
+    epsilon_mse: torch.Tensor
+    variational_loss: torch.Tensor
 
 
 def _extract(values, time, sample):
@@ -32,25 +44,11 @@ class GaussianDiffusion(nn.Module):
 
     def __init__(self, num_steps=1000, *, beta_start=1e-4, beta_end=0.02):
         super().__init__()
-        if not 0 < beta_start <= beta_end < 1:
-            raise ValueError("Expected 0 < beta_start <= beta_end < 1.")
         self.num_steps = num_steps
-        betas = torch.linspace(beta_start, beta_end, num_steps)
-        alphas = 1 - betas
-        alpha_bars = alphas.cumprod(0)
-        # A leading alpha_bar=1 represents the clean endpoint.
-        alpha_bars_with_clean = F.pad(alpha_bars, (1, 0), value=1)
-        previous = alpha_bars_with_clean[:-1]
-        buffers = {
-            "betas": betas,
-            "alpha_bars": alpha_bars,
-            "sqrt_alpha_bars": alpha_bars.sqrt(),
-            "sqrt_one_minus_alpha_bars": (1 - alpha_bars).sqrt(),
-            "posterior_variance": betas * (1 - previous) / (1 - alpha_bars),
-            "posterior_mean_coef_x0": betas * previous.sqrt() / (1 - alpha_bars),
-            "posterior_mean_coef_xt": alphas.sqrt() * (1 - previous) / (1 - alpha_bars),
-            "alpha_bars_with_clean": alpha_bars_with_clean,
-        }
+        betas = linear_beta_schedule(
+            num_steps, beta_start=beta_start, beta_end=beta_end
+        )
+        buffers = build_diffusion_coefficients(betas)
         for name, value in buffers.items():
             self.register_buffer(name, value)
 
@@ -81,13 +79,24 @@ class GaussianDiffusion(nn.Module):
         )
         return mean, _extract(self.posterior_variance, time, noisy)
 
+    def p_mean_variance(
+        self, model, noisy, time, *, labels=None, guidance=1.0, clip_x0=(-1, 1)
+    ):
+        """Reverse Gaussian parameters; the learned-variance subclass overrides this."""
+        epsilon = self._guided_output(model, noisy, time, labels, guidance)
+        clean = self.predict_start(noisy, time, epsilon, clip_x0)
+        return self.q_posterior(clean, noisy, time)
+
     def ddpm_step(
         self, model, noisy, time, *, labels=None, guidance=1.0, clip_x0=(-1, 1)
     ):
-        """Sample the adjacent reverse step; time=0 adds no noise."""
-        epsilon = self._guided_output(model, noisy, time, labels, guidance)
-        clean = self.predict_start(noisy, time, epsilon, clip_x0)
-        mean, variance = self.q_posterior(clean, noisy, time)
+        """Sample one reverse Gaussian step; t=0 adds no noise.
+
+        Pixel-space callers clip to [-1, 1]; latent-space callers pass None.
+        """
+        mean, variance = self.p_mean_variance(
+            model, noisy, time, labels=labels, guidance=guidance, clip_x0=clip_x0
+        )
         active = (time > 0).reshape(len(noisy), *([1] * (noisy.ndim - 1)))
         return mean + active * variance.sqrt() * torch.randn_like(noisy)
 
@@ -115,6 +124,14 @@ class GaussianDiffusion(nn.Module):
         return alpha_bar.sqrt() * clean + (1 - alpha_bar).sqrt() * epsilon
 
     def inference_timesteps(self, steps):
+        if (
+            not isinstance(steps, int)
+            or isinstance(steps, bool)
+            or not 1 <= steps <= self.num_steps
+        ):
+            raise ValueError(
+                "Sampling steps must be an integer between 1 and num_steps."
+            )
         return (
             torch.linspace(self.num_steps - 1, 0, steps, device=self.betas.device)
             .round()
@@ -134,6 +151,8 @@ class GaussianDiffusion(nn.Module):
         clip_x0=(-1, 1),
     ):
         """Start from supplied Gaussian noise; return the generated tensor."""
+        if method not in ("ddpm", "ddim"):
+            raise ValueError("Sampling method must be ddpm or ddim.")
         times = (
             range(self.num_steps - 1, -1, -1)
             if method == "ddpm"
@@ -163,31 +182,45 @@ class GaussianDiffusion(nn.Module):
 
 
 class LearnedVarianceDiffusion(GaussianDiffusion):
-    """DiT learned-range variance with a continuous-latent Gaussian endpoint."""
+    """DiT learned-range variance with a continuous-latent Gaussian endpoint.
 
-    def log_variance(self, head, time, sample):
+    Sampling shares the base-class clipping policy: pass clip_x0=None for latents.
+    Only epsilon is guided; the variance head stays conditional.
+    """
+
+    def __init__(self, num_steps=1000, *, beta_start=1e-4, beta_end=0.02):
+        super().__init__(num_steps, beta_start=beta_start, beta_end=beta_end)
+        if num_steps < 2:
+            raise ValueError("Learned variance requires at least two diffusion steps.")
+        # At the clean endpoint the exact posterior variance is zero. Use the
+        # next posterior variance as the finite lower log-variance bound.
         lower = self.posterior_variance.clone()
         lower[0] = lower[1]
-        minimum = _extract(lower.log(), time, sample)
-        maximum = _extract(self.betas.log(), time, sample)
-        return minimum + (head + 1) / 2 * (maximum - minimum)
+        self.register_buffer("min_log_variance", lower.log())
+        self.register_buffer("max_log_variance", self.betas.log())
 
-    def _heads(self, model, x, t, labels, guidance):
-        epsilon, variance = model(x, t, labels).chunk(2, 1)
+    def log_variance(self, variance_head, time, sample):
+        minimum = _extract(self.min_log_variance, time, sample)
+        maximum = _extract(self.max_log_variance, time, sample)
+        return minimum + (variance_head + 1) / 2 * (maximum - minimum)
+
+    def _predict_heads(self, model, x, t, labels, guidance):
+        epsilon, variance_head = model(x, t, labels).chunk(2, 1)
         if labels is not None and guidance != 1:
             unconditional = model(x, t, None).chunk(2, 1)[0]
             epsilon = unconditional + guidance * (epsilon - unconditional)
-        return epsilon, variance
+        return epsilon, variance_head
 
     def _guided_output(self, model, noisy, time, labels, guidance):
-        return self._heads(model, noisy, time, labels, guidance)[0]
+        return self._predict_heads(model, noisy, time, labels, guidance)[0]
 
     def training_losses(
         self, model, x0, time, noise, labels=None, *, variance_weight=0.001
     ):
         noisy = self.q_sample(x0, time, noise)
         epsilon, head = model(noisy, time, labels).float().chunk(2, 1)
-        simple = (epsilon - noise).square().flatten(1).mean(1)
+        epsilon_mse = (epsilon - noise).square().flatten(1).mean(1)
+        # Train the variance head through the variational term, stopping epsilon.
         clean = self.predict_start(noisy, time, epsilon.detach(), clip_x0=None)
         mean = self.q_posterior(clean, noisy, time)[0]
         true_mean = self.q_posterior(x0, noisy, time)[0]
@@ -203,26 +236,23 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
         nll = 0.5 * (
             math.log(2 * math.pi) + logvar + (x0 - mean).square() * (-logvar).exp()
         )
-        vb = (
+        variational_loss = (
             torch.where(time == 0, nll.flatten(1).mean(1), kl.flatten(1).mean(1))
             * self.num_steps
         )
-        return simple + variance_weight * vb, simple, vb
+        return DiffusionLosses(
+            epsilon_mse + variance_weight * variational_loss,
+            epsilon_mse,
+            variational_loss,
+        )
 
-    def ddpm_step(
-        self,
-        model,
-        noisy,
-        time,
-        *,
-        labels=None,
-        guidance=1.0,
-        clip_x0=None,
+    def p_mean_variance(
+        self, model, noisy, time, *, labels=None, guidance=1.0, clip_x0=(-1, 1)
     ):
-        epsilon, head = self._heads(model, noisy, time, labels, guidance)
+        epsilon, variance_head = self._predict_heads(
+            model, noisy, time, labels, guidance
+        )
         clean = self.predict_start(noisy, time, epsilon, clip_x0=clip_x0)
         mean = self.q_posterior(clean, noisy, time)[0]
-        active = (time > 0)[:, None, None, None]
-        return mean + active * (
-            0.5 * self.log_variance(head, time, noisy)
-        ).exp() * torch.randn_like(noisy)
+        variance = self.log_variance(variance_head, time, noisy).exp()
+        return mean, variance
