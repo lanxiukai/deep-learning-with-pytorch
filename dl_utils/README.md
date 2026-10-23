@@ -52,8 +52,11 @@ environment or dependency workflow.
   accuracy and loss evaluation. [training/history.py](training/history.py)
   aligns metric histories and writes CSV records without running models.
 - [plot/curves.py](plot/curves.py) and [plot/images.py](plot/images.py) render
-  prepared data. [training/artifacts.py](training/artifacts.py) composes
-  history records, inference, and plotting for training outputs, including
+  prepared data, including numeric metric comparisons with caller-supplied axis
+  limits. [training/artifacts.py](training/artifacts.py) owns `TrainingMetrics`,
+  which tracks a separate observation count for each metric and writes history
+  CSVs and panels. It also composes history records, inference, and plotting
+  for training outputs, including
   conditional sample grids and optional metric curves. GAN-specific loss
   layouts and BF16 sample grids belong to [gan/artifacts.py](gan/artifacts.py).
   Existing D2L and EBM imports through `training.metrics` and `plot.figures`
@@ -92,6 +95,10 @@ environment or dependency workflow.
   consistency distillation and DMD2 helpers.
   [flow_matching.py](diffusion/flow_matching.py) groups CFM/SiT integration and
   iMF without merging their algorithm definitions. Both series share the RGB distribution metrics and data.
+  Diffusion time-bin aggregation, schedule plots, noisy-classifier panels and
+  evaluation axis-limit policy stay in [reporting.py](diffusion/reporting.py).
+  Generic recorders and numeric plot renderers live in `training/artifacts.py`
+  and `plot/curves.py`; these public modules do not import diffusion code.
   The metric protocol remains distinct from existing GAN/VAE protocols.
 - GANs use one module per algorithm. [progan.py](gan/progan.py),
   [stylegan.py](gan/stylegan.py), and [stylegan2.py](gan/stylegan2.py) keep their

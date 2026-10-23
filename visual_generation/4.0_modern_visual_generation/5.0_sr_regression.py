@@ -8,10 +8,10 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import low_resolution, make_loader, upsample
-from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 # Paths and data

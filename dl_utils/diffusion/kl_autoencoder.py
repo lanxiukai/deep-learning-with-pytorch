@@ -7,8 +7,9 @@ from torch import nn
 from torchvision.utils import save_image
 from tqdm import tqdm
 
-from dl_utils.diffusion.reporting import save_metric_summary
+from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.filesystem.directories import reset_dir
+from dl_utils.plot.curves import save_metric_summary
 
 
 def groups(channels):
@@ -212,5 +213,7 @@ def evaluate_reconstruction(model, loader, output_dir, *, seed=123, num_preview=
         metrics = {name: value / count for name, value in totals.items()}
         metrics["examples"] = count
         (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
-        save_metric_summary(metrics, output_dir)
+        save_metric_summary(
+            metrics, output_dir, limits=evaluation_metric_limits(metrics)
+        )
         return metrics

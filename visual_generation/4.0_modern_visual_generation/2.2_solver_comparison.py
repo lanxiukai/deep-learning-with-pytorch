@@ -7,9 +7,10 @@ from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.edm import sample_dpmpp, sample_edm
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.reporting import save_metric_comparison
+from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.plot.curves import save_metric_comparison
 
 CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
 CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
@@ -81,7 +82,13 @@ def main():
                 num_preview=NUM_PREVIEW,
                 progress=progress,
             )
-        save_metric_comparison(records, output / "metrics.png")
+        save_metric_comparison(
+            records,
+            output / "metrics.png",
+            limits=evaluation_metric_limits(
+                name for record in records.values() for name in record
+            ),
+        )
 
 
 if __name__ == "__main__":

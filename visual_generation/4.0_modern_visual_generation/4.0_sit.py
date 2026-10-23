@@ -8,10 +8,11 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
-from dl_utils.diffusion.reporting import TrainingMetrics
+from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.transformer import DiffusionTransformer
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 # Paths and data
@@ -91,7 +92,8 @@ def main():
                 optimizer.step()
                 update_ema(ema, model, EMA_DECAY)
                 metrics.update(len(images), mse=loss)
-                metrics.update_bins(
+                update_time_bins(
+                    metrics,
                     (velocity - (noise - clean)).square().flatten(1).mean(1),
                     time,
                     "mse",

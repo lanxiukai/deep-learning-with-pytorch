@@ -14,9 +14,9 @@ from dl_utils.diffusion.kl_autoencoder import (
     PerceptualLoss,
     latent_statistics,
 )
-from dl_utils.diffusion.reporting import TrainingMetrics
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 # Paths and data

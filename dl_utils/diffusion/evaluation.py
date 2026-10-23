@@ -9,9 +9,10 @@ from torchvision.utils import save_image
 from tqdm import tqdm
 
 from dl_utils.diffusion.data import low_resolution, upsample
-from dl_utils.diffusion.reporting import save_metric_summary
+from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.evaluation.distribution_metrics import feature_precision_recall
 from dl_utils.filesystem.directories import reset_dir
+from dl_utils.plot.curves import save_metric_summary
 
 
 class CleanFeatures:
@@ -169,7 +170,9 @@ def evaluate_generation(
             value_range=(-1, 1),
         )
         (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
-        save_metric_summary(metrics, output_dir)
+        save_metric_summary(
+            metrics, output_dir, limits=evaluation_metric_limits(metrics)
+        )
         bar.update(1)
         return metrics
 
@@ -275,6 +278,8 @@ def evaluate_super_resolution(
                 class_preservation_from_low=preserved / count,
             )
         (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
-        save_metric_summary(metrics, output_dir)
+        save_metric_summary(
+            metrics, output_dir, limits=evaluation_metric_limits(metrics)
+        )
         progress.update(1)
         return metrics
