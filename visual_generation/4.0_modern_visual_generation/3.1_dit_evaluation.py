@@ -20,6 +20,7 @@ NUM_PREVIEW = 64
 SPLIT = "validation"
 STEPS = 50
 METHOD = "ddim"
+ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 GUIDANCE = 1.0
 
 
@@ -46,6 +47,7 @@ def main():
             noise,
             steps=STEPS,
             method=METHOD,
+            eta=ETA,
             labels=labels,
             guidance=GUIDANCE,
             clip_x0=None,

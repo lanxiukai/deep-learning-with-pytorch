@@ -20,6 +20,7 @@ NUM_PREVIEW = 16
 SPLIT = "validation"
 LOW_STEPS = 50
 LOW_METHOD = "ddim"
+LOW_ETA = 0.0  # Low-resolution DDIM only: 0 is deterministic; (0, 1] adds noise.
 LOW_GUIDANCE = 1.0
 
 
@@ -45,6 +46,7 @@ def main():
                 labels=labels,
                 steps=LOW_STEPS,
                 method=LOW_METHOD,
+                eta=LOW_ETA,
                 guidance=LOW_GUIDANCE,
             )
 

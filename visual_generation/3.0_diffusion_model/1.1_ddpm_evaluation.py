@@ -1,4 +1,4 @@
-"""Sample a trained DDPM with ancestral DDPM or deterministic DDIM."""
+"""Sample a trained DDPM with ancestral DDPM or DDIM with optional noise."""
 
 import torch
 
@@ -18,6 +18,7 @@ NUM_PREVIEW = 64
 SPLIT = "validation"
 METHOD = "ddim"
 STEPS = 50
+ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 
 
 def main():
@@ -29,7 +30,7 @@ def main():
         noise = torch.randn(
             count, 3, model.sample_size, model.sample_size, device=device
         )
-        return diffusion.sample(model, noise, method=METHOD, steps=STEPS)
+        return diffusion.sample(model, noise, method=METHOD, steps=STEPS, eta=ETA)
 
     loader = make_loader(
         root=evaluation_data_root(state, DATA_DIR),

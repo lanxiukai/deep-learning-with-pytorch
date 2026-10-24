@@ -1,4 +1,4 @@
-"""Epsilon-prediction DDPM and deterministic DDIM.
+"""Epsilon-prediction DDPM and DDIM with optional sampling noise.
 
 Index t=0 is the first noising step; t=-1 is the clean endpoint.
 DDPM visits adjacent steps. DDIM may skip steps while keeping the same x0
@@ -155,11 +155,14 @@ class GaussianDiffusion(nn.Module):
         time,
         previous_time,
         *,
+        eta=0.0,
         labels=None,
         guidance=1.0,
         clip_x0=(-1, 1),
     ):
-        """Take a deterministic DDIM step, possibly skipping timesteps."""
+        """Take a DDIM step; eta in [0, 1] controls fresh noise (0 disables it)."""
+        if not 0 <= eta <= 1:
+            raise ValueError("eta must be between 0 and 1.")
         epsilon = self._guided_output(model, noisy, time, labels, guidance)
         signal, sigma = self._scales(time, noisy)
         clean = (noisy - sigma * epsilon) / signal
@@ -168,8 +171,27 @@ class GaussianDiffusion(nn.Module):
             # Keep the DDIM noise direction consistent with the clipped image.
             epsilon = (noisy - signal * clean) / sigma
         # previous_time=-1 selects alpha_bar=1, the exact clean endpoint.
-        alpha_bar = _extract(self.alpha_bars_with_clean, previous_time + 1, noisy)
-        return alpha_bar.sqrt() * clean + (1 - alpha_bar).sqrt() * epsilon
+        previous_alpha_bar = _extract(
+            self.alpha_bars_with_clean, previous_time + 1, noisy
+        )
+        if eta == 0:
+            return (
+                previous_alpha_bar.sqrt() * clean
+                + (1 - previous_alpha_bar).sqrt() * epsilon
+            )
+        alpha_bar = _extract(self.alpha_bars, time, noisy)
+        variance = (
+            eta**2
+            * (1 - previous_alpha_bar)
+            / (1 - alpha_bar)
+            * (1 - alpha_bar / previous_alpha_bar)
+        )
+        direction_scale = (1 - previous_alpha_bar - variance).clamp_min(0).sqrt()
+        state = previous_alpha_bar.sqrt() * clean + direction_scale * epsilon
+        # The clean endpoint has zero variance, regardless of eta.
+        if torch.any(variance > 0):
+            state = state + variance.sqrt() * torch.randn_like(noisy)
+        return state
 
     def inference_timesteps(self, steps):
         if (
@@ -194,11 +216,12 @@ class GaussianDiffusion(nn.Module):
         *,
         steps=50,
         method="ddim",
+        eta=0.0,
         labels=None,
         guidance=1.0,
         clip_x0=(-1, 1),
     ):
-        """Start from supplied Gaussian noise; return the generated tensor."""
+        """Start from supplied Gaussian noise; eta controls DDIM noise only."""
         if method not in ("ddpm", "ddim"):
             raise ValueError("Sampling method must be ddpm or ddim.")
         times = (
@@ -222,6 +245,7 @@ class GaussianDiffusion(nn.Module):
                     state,
                     t,
                     previous_t,
+                    eta=eta,
                     labels=labels,
                     guidance=guidance,
                     clip_x0=clip_x0,

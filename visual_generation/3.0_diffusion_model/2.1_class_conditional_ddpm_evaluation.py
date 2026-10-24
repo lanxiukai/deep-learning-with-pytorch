@@ -18,6 +18,7 @@ NUM_PREVIEW = 64
 SPLIT = "validation"
 METHOD = "ddim"
 STEPS = 50
+ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 GUIDANCE = 3.0
 CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
 
@@ -33,7 +34,13 @@ def main():
             count, 3, model.sample_size, model.sample_size, device=device
         )
         return diffusion.sample(
-            model, noise, method=METHOD, steps=STEPS, labels=labels, guidance=GUIDANCE
+            model,
+            noise,
+            method=METHOD,
+            steps=STEPS,
+            eta=ETA,
+            labels=labels,
+            guidance=GUIDANCE,
         )
 
     loader = make_loader(
