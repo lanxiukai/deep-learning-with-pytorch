@@ -51,15 +51,16 @@ class TimeEmbedding(nn.Sequential):
     """Project sinusoidal time features into the U-Net's conditioning width."""
 
     def __init__(self, dim):
+        # time_steps (B,) or (B, 1) -> time_embedding (e_t) (B, 4 * dim)
         super().__init__(
             SinusoidalTimeEmbedding(dim),
             nn.Linear(dim, 4 * dim),
             nn.SiLU(),
             nn.Linear(4 * dim, 4 * dim),
-        )  # time_steps (B,) or (B, 1) -> e_t (B, 4 * dim)
+        )
 
 
-class ResidualBlock(nn.Module):
+class TimeResidualBlock(nn.Module):
     """Residual image block: inputs [B,C,H,W], time_embedding [B,D].
 
     Project the time vector into channels and broadcast it over spatial axes.
@@ -132,8 +133,12 @@ class UNetBlock(nn.Module):
 
     def __init__(self, in_channels, channels, time_dim, *, attention=False, scale=1.0):
         super().__init__()
-        self.block1 = ResidualBlock(in_channels, channels, time_dim, output_scale=scale)
-        self.block2 = ResidualBlock(channels, channels, time_dim, output_scale=scale)
+        self.block1 = TimeResidualBlock(
+            in_channels, channels, time_dim, output_scale=scale
+        )
+        self.block2 = TimeResidualBlock(
+            channels, channels, time_dim, output_scale=scale
+        )
         self.attention = SelfAttention2d(channels) if attention else nn.Identity()
 
     def forward(self, inputs, time_embedding):
@@ -309,7 +314,7 @@ class DiffusionUNet(nn.Module):
                     attention=level in self.attention_levels,
                     scale=self.residual_scale,
                 )
-            )
+            )  # (B, C[level], R, R) -> (B, C[level], R, R)
             self.downsample.append(
                 Resample(
                     channels,
@@ -318,19 +323,20 @@ class DiffusionUNet(nn.Module):
                     direction="down" if has_next else None,
                     residual=self.residual_resampling,
                 )
-            )
+            )  # (B, C[level], R, R) -> (B, C[level+1], R/2, R/2) if has_next
+               # else (B, C[level], R, R)
 
     def _build_middle(self, time_dim):
         # Shared core: preserve resolution; middle attention is always enabled.
         bottleneck_channels = self.hidden_dims[-1]
-        self.middle_block1 = ResidualBlock(
+        self.middle_block1 = TimeResidualBlock(
             bottleneck_channels,
             bottleneck_channels,
             time_dim,
             output_scale=self.residual_scale,
         )
         self.middle_attention = SelfAttention2d(bottleneck_channels)
-        self.middle_block2 = ResidualBlock(
+        self.middle_block2 = TimeResidualBlock(
             bottleneck_channels,
             bottleneck_channels,
             time_dim,

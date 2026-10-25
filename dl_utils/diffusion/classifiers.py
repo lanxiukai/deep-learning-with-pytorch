@@ -11,7 +11,7 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import load_model, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.reporting import save_classifier_panels
-from dl_utils.diffusion.unet import ResidualBlock, SinusoidalTimeEmbedding
+from dl_utils.diffusion.unet import SinusoidalTimeEmbedding, TimeResidualBlock
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.artifacts import TrainingMetrics
@@ -30,7 +30,7 @@ class ImageClassifier(nn.Module):
         widths = [width, width * 2, width * 4, width * 4]
         self.blocks = nn.ModuleList(
             [
-                ResidualBlock(a, b, 4 * width)
+                TimeResidualBlock(a, b, 4 * width)
                 for a, b in zip([width] + widths[:-1], widths)
             ]
         )
