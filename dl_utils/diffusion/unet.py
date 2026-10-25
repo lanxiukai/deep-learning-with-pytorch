@@ -34,15 +34,15 @@ class SinusoidalTimeEmbedding(nn.Module):
             raise ValueError("Time embedding dimension must be even and at least 4.")
         self.dim = dim
 
-    def forward(self, time: Tensor) -> Tensor:
-        time = time.reshape(-1).float()
+    def forward(self, time_steps: Tensor) -> Tensor:
+        time_steps = time_steps.reshape(-1).float()
         half = self.dim // 2
         frequencies = torch.exp(
             -math.log(10_000.0)
-            * torch.arange(half, device=time.device, dtype=time.dtype)
+            * torch.arange(half, device=time_steps.device, dtype=time_steps.dtype)
             / (half - 1)
         )
-        angles = time[:, None] * frequencies[None, :]
+        angles = time_steps[:, None] * frequencies[None, :]
         return torch.cat((angles.sin(), angles.cos()), dim=-1)
 
 
@@ -359,8 +359,8 @@ class DiffusionUNet(nn.Module):
             "residual_scale": self.residual_scale,
         }
 
-    def _embed_conditions(self, images, timesteps, labels, extra_time):
-        embedding = self.time_embedding(timesteps)
+    def _embed_conditions(self, images, time_steps, labels, extra_time):
+        embedding = self.time_embedding(time_steps)
         context = None
         if self.class_embedding is not None:
             if labels is None:
@@ -384,14 +384,14 @@ class DiffusionUNet(nn.Module):
     def forward(
         self,
         noisy_images: Tensor,
-        timesteps: Tensor,
+        time_steps: Tensor,
         labels: Tensor | None = None,
         *,
         extra_time=None,
         return_features=False,
     ) -> Tensor | tuple[Tensor, Tensor]:
         time_embedding, class_context = self._embed_conditions(
-            noisy_images, timesteps, labels, extra_time
+            noisy_images, time_steps, labels, extra_time
         )
         # Each encoder stage contributes one skip before downsampling.
         hidden = self.input_projection(noisy_images)

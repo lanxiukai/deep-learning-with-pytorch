@@ -90,10 +90,12 @@ def main():
             band_counts = torch.zeros(3, device=device, dtype=torch.long)
             for images, _ in loader:
                 images = images.to(device)
-                time = torch.randint(diffusion.num_steps, (len(images),), device=device)
+                time_steps = torch.randint(
+                    diffusion.num_steps, (len(images),), device=device
+                )
                 noise = torch.randn_like(images)
-                noisy = diffusion.q_sample(images, time, noise)
-                prediction = model(noisy, time)
+                noisy = diffusion.q_sample(images, time_steps, noise)
+                prediction = model(noisy, time_steps)
                 per_image_mse = (
                     F.mse_loss(prediction, noise, reduction="none").flatten(1).mean(1)
                 )
@@ -103,7 +105,7 @@ def main():
                 optimizer.step()
                 update_ema(ema, model, EMA_DECAY)
                 # Group by thirds of t / T, averaging over actual sampled images.
-                band = time * 3 // diffusion.num_steps
+                band = time_steps * 3 // diffusion.num_steps
                 band_sums.scatter_add_(0, band, per_image_mse.detach())
                 band_counts += torch.bincount(band, minlength=3)
                 total_loss += loss.item() * len(images)
