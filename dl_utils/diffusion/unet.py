@@ -35,15 +35,16 @@ class SinusoidalTimeEmbedding(nn.Module):
         self.dim = dim
 
     def forward(self, time_steps: Tensor) -> Tensor:
-        time_steps = time_steps.reshape(-1).float()
+        # time_steps shape: (B,) or (B, 1)
+        time_steps = time_steps.reshape(-1).float()  # (B,)
         half = self.dim // 2
         frequencies = torch.exp(
             -math.log(10_000.0)
             * torch.arange(half, device=time_steps.device, dtype=time_steps.dtype)
             / (half - 1)
-        )
-        angles = time_steps[:, None] * frequencies[None, :]
-        return torch.cat((angles.sin(), angles.cos()), dim=-1)
+        )  # (half,)
+        angles = time_steps[:, None] * frequencies[None, :]  # (B, half)
+        return torch.cat((angles.sin(), angles.cos()), dim=-1)  # gamma_t (B, dim)
 
 
 class TimeEmbedding(nn.Sequential):
@@ -55,7 +56,7 @@ class TimeEmbedding(nn.Sequential):
             nn.Linear(dim, 4 * dim),
             nn.SiLU(),
             nn.Linear(4 * dim, 4 * dim),
-        )
+        )  # time_steps (B,) or (B, 1) -> e_t (B, 4 * dim)
 
 
 class ResidualBlock(nn.Module):
@@ -78,7 +79,7 @@ class ResidualBlock(nn.Module):
         self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
         self.time_projection = nn.Sequential(
             nn.SiLU(), nn.Linear(time_dim, out_channels)
-        )
+        )  # e_t (B, time_dim) -> (B, C_out)
         self.norm2 = nn.GroupNorm(group_count(out_channels), out_channels)
         self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
         self.skip = (
@@ -88,10 +89,11 @@ class ResidualBlock(nn.Module):
         )
 
     def forward(self, inputs: Tensor, time_embedding: Tensor) -> Tensor:
-        hidden = self.conv1(F.silu(self.norm1(inputs)))
+        # inputs: (B, C_in, R, R), time_embedding (e_t): (B, time_dim)
+        hidden = self.conv1(F.silu(self.norm1(inputs)))  # (B, C_out, R, R)
         hidden = hidden + self.time_projection(time_embedding)[:, :, None, None]
-        hidden = self.conv2(F.silu(self.norm2(hidden)))
-        return (hidden + self.skip(inputs)) * self.output_scale
+        hidden = self.conv2(F.silu(self.norm2(hidden)))  # (B, C_out, R, R)
+        return (hidden + self.skip(inputs)) * self.output_scale  # (B, C_out, R, R)
 
 
 # U-Net stages and complete encoder-decoder.
@@ -112,16 +114,84 @@ class SelfAttention2d(nn.Module):
         self.projection = nn.Conv2d(channels, channels, 1)
 
     def forward(self, inputs: Tensor) -> Tensor:
+        # inputs: (B, C, R, R)
         batch, channels, height, width = inputs.shape
         qkv = self.to_qkv(self.norm(inputs)).reshape(
             batch, 3, self.num_heads, self.head_dim, height * width
-        )
-        query, key, value = qkv.unbind(dim=1)
-        attention = torch.einsum("bhdn,bhdm->bhnm", query, key) * self.scale
+        )  # (B, 3C, R, R) -> (B, 3, n_h, d_h, R*R)
+        query, key, value = qkv.unbind(dim=1)  # Q, K, V: (B, n_h, d_h, n), n = R*R
+        attention = (query.transpose(-2, -1) @ key) * self.scale  # (B, n_h, n, n)
         attention = attention.softmax(dim=-1)
-        attended = torch.einsum("bhnm,bhdm->bhdn", attention, value)
+        attended = value @ attention.transpose(-2, -1)  # (B, n_h, d_h, n)
         attended = attended.reshape(batch, channels, height, width)
-        return inputs + self.projection(attended)
+        return inputs + self.projection(attended)  # (B, C, R, R)
+
+
+class UNetBlock(nn.Module):
+    """Two time-conditioned residual blocks, followed by optional attention."""
+
+    def __init__(self, in_channels, channels, time_dim, *, attention=False, scale=1.0):
+        super().__init__()
+        self.block1 = ResidualBlock(in_channels, channels, time_dim, output_scale=scale)
+        self.block2 = ResidualBlock(channels, channels, time_dim, output_scale=scale)
+        self.attention = SelfAttention2d(channels) if attention else nn.Identity()
+
+    def forward(self, inputs, time_embedding):
+        # inputs: (B, C_in, R, R), time_embedding (e_t): (B, time_dim)
+        inputs = self.block1(inputs, time_embedding)
+        inputs = self.block2(inputs, time_embedding)
+        return self.attention(inputs)  # (B, C_out, R, R)
+
+
+class Resample(nn.Module):
+    """Change resolution with ordinary convolutions or SR3 residual branches."""
+
+    def __init__(
+        self, in_channels, out_channels, time_dim, *, direction=None, residual=False
+    ):
+        super().__init__()
+        if direction not in (None, "up", "down"):
+            raise ValueError("Resampling direction must be up, down, or None.")
+        self.up = direction == "up"
+        self.residual = residual and (direction is not None)
+        if direction is None:  # direction == None
+            self.operation = nn.Identity()
+        elif self.residual:  # direction is not None, residual == True
+            self.norm = nn.GroupNorm(group_count(in_channels), in_channels)
+            self.main = nn.Conv2d(in_channels, out_channels, 3, padding=1)
+            self.time_projection = nn.Linear(time_dim, out_channels)
+            self.last = nn.Conv2d(out_channels, out_channels, 3, padding=1)
+            self.skip = nn.Conv2d(in_channels, out_channels, 1)
+        elif self.up:  # direction == 'up'
+            self.operation = nn.Sequential(
+                nn.Upsample(scale_factor=2.0, mode="nearest"),
+                nn.Conv2d(in_channels, out_channels, 3, padding=1),
+            )  # (B, C_in, R, R) -> (B, C_out, 2R, 2R)
+        else:  # direction == 'down'
+            self.operation = nn.Conv2d(
+                in_channels, out_channels, 4, stride=2, padding=1
+            )  # (B, C_in, R, R) -> (B, C_out, R/2, R/2)
+
+    def forward(self, inputs, time_embedding):
+        # Ordinary resampling changes resolution without time conditioning.
+        # inputs: (B, C_in, R, R), time_embedding (e_t): (B, time_dim)
+        if not self.residual:  # direction in (None, "up", "down"), residual == False
+            return self.operation(inputs)
+
+        # direction in ("up", "down"), residual == True
+
+        def _resize(y):
+            return (
+                F.interpolate(y, scale_factor=2, mode="nearest")
+                if self.up
+                else F.avg_pool2d(y, 2)
+            )  # (B, C_in, 2R, 2R) if self.up else (B, C_in, R/2, R/2)
+
+        hidden = self.main(_resize(F.silu(self.norm(inputs))))
+        hidden = self.last(
+            F.silu(hidden + self.time_projection(time_embedding)[:, :, None, None])
+        )  # (B, C_out, R_sample, R_sample)
+        return (hidden + self.skip(_resize(inputs))) / math.sqrt(2)
 
 
 class SingleTokenClassConditioning(nn.Module):
@@ -140,69 +210,6 @@ class SingleTokenClassConditioning(nn.Module):
             self.norm(tokens), context, context, need_weights=False
         )
         return images + update.transpose(1, 2).reshape_as(images)
-
-
-class UNetBlock(nn.Module):
-    """Two time-conditioned residual blocks, followed by optional attention."""
-
-    def __init__(self, in_channels, channels, time_dim, *, attention=False, scale=1.0):
-        super().__init__()
-        self.block1 = ResidualBlock(in_channels, channels, time_dim, output_scale=scale)
-        self.block2 = ResidualBlock(channels, channels, time_dim, output_scale=scale)
-        self.attention = SelfAttention2d(channels) if attention else nn.Identity()
-
-    def forward(self, x, time_embedding):
-        x = self.block1(x, time_embedding)
-        x = self.block2(x, time_embedding)
-        return self.attention(x)
-
-
-class Resample(nn.Module):
-    """Change resolution with ordinary convolutions or SR3 residual branches."""
-
-    def __init__(
-        self, in_channels, out_channels, time_dim, *, direction=None, residual=False
-    ):
-        super().__init__()
-        if direction not in (None, "up", "down"):
-            raise ValueError("Resampling direction must be up, down, or None.")
-        self.up = direction == "up"
-        self.residual = residual and direction is not None
-        if direction is None:
-            self.operation = nn.Identity()
-        elif self.residual:
-            self.norm = nn.GroupNorm(group_count(in_channels), in_channels)
-            self.main = nn.Conv2d(in_channels, out_channels, 3, padding=1)
-            self.time_projection = nn.Linear(time_dim, out_channels)
-            self.last = nn.Conv2d(out_channels, out_channels, 3, padding=1)
-            self.skip = nn.Conv2d(in_channels, out_channels, 1)
-        elif self.up:
-            self.operation = nn.Sequential(
-                nn.Upsample(scale_factor=2.0, mode="nearest"),
-                nn.Conv2d(in_channels, out_channels, 3, padding=1),
-            )
-        else:
-            self.operation = nn.Conv2d(
-                in_channels, out_channels, 4, stride=2, padding=1
-            )
-
-    def forward(self, x, time_embedding):
-        # Ordinary resampling changes resolution without time conditioning.
-        if not self.residual:
-            return self.operation(x)
-
-        def resize(y):
-            return (
-                F.interpolate(y, scale_factor=2, mode="nearest")
-                if self.up
-                else F.avg_pool2d(y, 2)
-            )
-
-        h = self.main(resize(F.silu(self.norm(x))))
-        h = self.last(
-            F.silu(h + self.time_projection(time_embedding)[:, :, None, None])
-        )
-        return (h + self.skip(resize(x))) / math.sqrt(2)
 
 
 class DiffusionUNet(nn.Module):
