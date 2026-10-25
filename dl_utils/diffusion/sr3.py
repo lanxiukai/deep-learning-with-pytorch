@@ -38,6 +38,8 @@ class SR3(nn.Module):
         return self._config
 
     def forward(self, noisy, power, low, labels=None, augmentation_level=None):
+        if self.augmentation and augmentation_level is None:
+            raise ValueError("augmentation_level is required for condition augmentation.")
         observation = upsample(low, noisy.shape[-2:])
         return self.network(
             torch.cat((noisy, observation), 1),

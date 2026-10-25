@@ -85,10 +85,17 @@ environment or dependency workflow.
   transformer, super-resolution and distillation objectives directly. Shared
   [checkpoint I/O](diffusion/checkpoints.py) takes an explicit model `kind`;
   foundation entries also pass `task` to preserve their nested algorithm and
-  dataset metadata. Existing checkpoint layouts remain readable. Constructors
+  dataset metadata. The `unet` kind reconstructs one configurable `DiffusionUNet`
+  for both unconditional and class-conditional models; EDM and consistency
+  models store that same inner network configuration. Constructors
   are imported on demand, so shared data, classifier and evaluation imports do
   not load advanced models. [unet.py](diffusion/unet.py) keeps shared time
-  embeddings and residual blocks beside the U-Net. [ddpm.py](diffusion/ddpm.py)
+  embeddings and residual blocks beside `DiffusionUNet`. Its sections distinguish
+  shared time conditioning, optional categories and CDM's extra condition-noise
+  embedding, then show encoder/middle/decoder dataflow explicitly. The optional
+  `SingleTokenClassConditioning` helper appears last in the file.
+  [sr3.py](diffusion/sr3.py) supplies the image condition and augmentation level
+  through that shared U-Net interface. [ddpm.py](diffusion/ddpm.py)
   owns discrete schedules, Gaussian updates, CFG and DiT's learned variance; [kl_autoencoder.py](diffusion/kl_autoencoder.py) includes codec
   calibration and reconstruction evaluation;
   [edm.py](diffusion/edm.py) groups EDM preconditioning, sigma-space solvers,

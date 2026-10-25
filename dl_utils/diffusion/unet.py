@@ -194,27 +194,10 @@ class Resample(nn.Module):
         return (hidden + self.skip(_resize(inputs))) / math.sqrt(2)
 
 
-class SingleTokenClassConditioning(nn.Module):
-    """One semantic token: softmax is 1; the class value is broadcast spatially."""
-
-    def __init__(self, channels, context_dim):
-        super().__init__()
-        self.norm = nn.LayerNorm(channels)
-        self.context = nn.Linear(context_dim, channels)
-        self.attention = nn.MultiheadAttention(channels, 4, batch_first=True)
-
-    def forward(self, images, context):
-        tokens = images.flatten(2).transpose(1, 2)
-        context = self.context(context)[:, None]
-        update, _ = self.attention(
-            self.norm(tokens), context, context, need_weights=False
-        )
-        return images + update.transpose(1, 2).reshape_as(images)
-
-
 class DiffusionUNet(nn.Module):
     """Time-conditioned U-Net with explicit skips and optional class conditioning.
 
+    All lessons share this interface; num_classes=None gives an unconditional model.
     A class-conditional network reserves one embedding for labels=None (CFG).
     Attention uses four heads; residual blocks use no dropout.
     attention_levels selects encoder/decoder levels; the middle always has attention.
@@ -249,6 +232,7 @@ class DiffusionUNet(nn.Module):
             level not in range(len(hidden_dims)) for level in attention_levels
         ):
             raise ValueError("attention_levels must index an encoder/decoder level.")
+        # Image geometry, feature widths and attention placement.
         self.sample_size = image_size
         self.in_channels = in_channels
         self.out_channels = in_channels if out_channels is None else out_channels
@@ -258,6 +242,8 @@ class DiffusionUNet(nn.Module):
             if attention_levels is None
             else tuple(attention_levels)
         )
+
+        # Optional class, resampling and auxiliary-noise settings.
         self.num_classes = num_classes
         self.null_class = num_classes if num_classes is not None else 0
         self.class_conditioning = class_conditioning
@@ -266,18 +252,28 @@ class DiffusionUNet(nn.Module):
         self.residual_scale = residual_scale
         base_channels, bottleneck_channels = hidden_dims[0], hidden_dims[-1]
         time_dim = 4 * base_channels
+
+        # Time conditioning is shared by every model.
         self.time_embedding = TimeEmbedding(base_channels)
+
+        # Optional category embedding; labels=None uses the CFG null class.
         self.class_embedding = (
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
         )
+
+        # Optional noise-level condition for CDM condition augmentation.
         self.aux_time_embedding = (
             TimeEmbedding(base_channels) if extra_noise_condition else None
         )
+
+        # Optional one-token category condition at the bottleneck.
         self.class_cross_attention = (
             SingleTokenClassConditioning(bottleneck_channels, time_dim)
             if class_conditioning == "cross_attention" and num_classes is not None
             else None
         )
+
+        # Input projection, encoder, middle, decoder and output projection.
         self.input_projection = nn.Conv2d(in_channels, base_channels, 3, padding=1)
 
         self._build_encoder(time_dim)
@@ -353,6 +349,7 @@ class DiffusionUNet(nn.Module):
             )
 
     def config(self) -> dict[str, object]:
+        """Record architecture and condition settings for model reconstruction."""
         return {
             "image_size": self.sample_size,
             "in_channels": self.in_channels,
@@ -367,7 +364,11 @@ class DiffusionUNet(nn.Module):
         }
 
     def _embed_conditions(self, images, time_steps, labels, extra_time):
+        """Build the shared time vector, then add enabled optional conditions."""
+        # 1. Diffusion time or noise level: used by every model.
         embedding = self.time_embedding(time_steps)
+
+        # 2. Category condition: additive or retained as cross-attention context.
         context = None
         if self.class_embedding is not None:
             if labels is None:
@@ -380,6 +381,8 @@ class DiffusionUNet(nn.Module):
             context = self.class_embedding(labels)
             if self.class_conditioning == "additive":
                 embedding = embedding + context
+
+        # 3. CDM condition-noise level: independent of the diffusion time.
         if self.aux_time_embedding is not None:
             if extra_time is None:
                 raise ValueError(
@@ -397,10 +400,12 @@ class DiffusionUNet(nn.Module):
         extra_time=None,
         return_features=False,
     ) -> Tensor | tuple[Tensor, Tensor]:
+        # 1. Prepare time and any optional category/condition-noise inputs.
         time_embedding, class_context = self._embed_conditions(
             noisy_images, time_steps, labels, extra_time
         )
-        # Each encoder stage contributes one skip before downsampling.
+
+        # 2. Encoder: retain one skip before each downsampling operation.
         hidden = self.input_projection(noisy_images)
         skips = []
         for block, down in zip(self.encoder, self.downsample):
@@ -408,7 +413,7 @@ class DiffusionUNet(nn.Module):
             skips.append(hidden)
             hidden = down(hidden, time_embedding)
 
-        # The bottleneck always has attention, followed by optional class context.
+        # 3. Middle: spatial attention, then the optional category context.
         hidden = self.middle_block1(hidden, time_embedding)
         hidden = self.middle_attention(hidden)
         hidden = self.middle_block2(hidden, time_embedding)
@@ -416,9 +421,32 @@ class DiffusionUNet(nn.Module):
             hidden = self.class_cross_attention(hidden, class_context)
         features = hidden.mean(dim=(-2, -1))
 
-        # Consume skips from low to high resolution.
+        # 4. Decoder: concatenate skips from low to high resolution.
         for block, up in zip(self.decoder, self.upsample):
             hidden = block(torch.cat((hidden, skips.pop()), dim=1), time_embedding)
             hidden = up(hidden, time_embedding)
+
+        # 5. Project image features to the prediction channels.
         output = self.output_projection(F.silu(self.output_norm(hidden)))
         return (output, features) if return_features else output
+
+
+# Auxiliary category-conditioning module; read after the complete U-Net.
+
+
+class SingleTokenClassConditioning(nn.Module):
+    """One semantic token: softmax is 1; the class value is broadcast spatially."""
+
+    def __init__(self, channels, context_dim):
+        super().__init__()
+        self.norm = nn.LayerNorm(channels)
+        self.context = nn.Linear(context_dim, channels)
+        self.attention = nn.MultiheadAttention(channels, 4, batch_first=True)
+
+    def forward(self, images, context):
+        tokens = images.flatten(2).transpose(1, 2)
+        context = self.context(context)[:, None]
+        update, _ = self.attention(
+            self.norm(tokens), context, context, need_weights=False
+        )
+        return images + update.transpose(1, 2).reshape_as(images)
