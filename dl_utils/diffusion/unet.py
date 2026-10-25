@@ -203,8 +203,9 @@ class DiffusionUNet(nn.Module):
     attention_levels selects encoder/decoder levels; the middle always has attention.
     extra_time supplies the auxiliary noise-level condition used by CDM.
 
-    Reading guide: follow "DDPM/DDIM core" sections first. "Optional" sections
-    can be skipped when learning unconditional DDPM/DDIM with default settings.
+    Reading guide: "Shared core" sections apply to every DiffusionUNet configuration.
+    "Optional" sections can be skipped when learning unconditional DDPM/DDIM
+    with default settings.
     """
 
     def __init__(
@@ -221,11 +222,11 @@ class DiffusionUNet(nn.Module):
         residual_scale: float = 1.0,
     ) -> None:
         super().__init__()
-        # Optional: validate the class-conditioning mode; skip for DDPM/DDIM.
+        # Optional: validate class conditioning; skip for unconditional DDPM/DDIM.
         if class_conditioning not in ("additive", "cross_attention"):
             raise ValueError("class_conditioning must be additive or cross_attention.")
 
-        # DDPM/DDIM core: validate channel widths, image size and attention levels.
+        # Shared core: validate channel widths, image size and attention levels.
         if not hidden_dims or any(channels < 1 for channels in hidden_dims):
             raise ValueError("hidden_dims must contain positive channel counts.")
         if image_size < 2 ** (len(hidden_dims) - 1) or image_size % 2 ** (
@@ -238,7 +239,7 @@ class DiffusionUNet(nn.Module):
             level not in range(len(hidden_dims)) for level in attention_levels
         ):
             raise ValueError("attention_levels must index an encoder/decoder level.")
-        # DDPM/DDIM core: image geometry, feature widths and attention placement.
+        # Shared core: image geometry, feature widths and attention placement.
         self.sample_size = image_size
         self.in_channels = in_channels
         self.out_channels = in_channels if out_channels is None else out_channels
@@ -251,7 +252,7 @@ class DiffusionUNet(nn.Module):
         base_channels = hidden_dims[0]
         time_dim = 4 * base_channels
 
-        # DDPM/DDIM core: embed the diffusion time step, even without class labels.
+        # Shared core: embed the time or noise level, even without class labels.
         self.time_embedding = TimeEmbedding(base_channels)
 
         # Optional: skip these settings for unconditional DDPM/DDIM.
@@ -282,7 +283,7 @@ class DiffusionUNet(nn.Module):
             else None
         )
 
-        # DDPM/DDIM core: input, encoder, middle, decoder and output projections.
+        # Shared core: input, encoder, middle, decoder and output projections.
         self.input_projection = nn.Conv2d(in_channels, base_channels, 3, padding=1)
 
         self._build_encoder(time_dim)
@@ -295,7 +296,7 @@ class DiffusionUNet(nn.Module):
         )
 
     def _build_encoder(self, time_dim):
-        # DDPM/DDIM core: one block and one resampling operation per level.
+        # Shared core: one block and one resampling operation per level.
         # For unconditional DDPM/DDIM, scale=1 and residual=False.
         self.encoder, self.downsample = nn.ModuleList(), nn.ModuleList()
         for level, channels in enumerate(self.hidden_dims):
@@ -320,7 +321,7 @@ class DiffusionUNet(nn.Module):
             )
 
     def _build_middle(self, time_dim):
-        # DDPM/DDIM core: preserve resolution; middle attention is always enabled.
+        # Shared core: preserve resolution; middle attention is always enabled.
         bottleneck_channels = self.hidden_dims[-1]
         self.middle_block1 = ResidualBlock(
             bottleneck_channels,
@@ -337,7 +338,7 @@ class DiffusionUNet(nn.Module):
         )
 
     def _build_decoder(self, time_dim):
-        # DDPM/DDIM core: traverse levels in reverse and merge encoder skips.
+        # Shared core: traverse levels in reverse and merge encoder skips.
         # For unconditional DDPM/DDIM, scale=1 and residual=False.
         self.decoder, self.upsample = nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(self.hidden_dims))):
@@ -380,7 +381,7 @@ class DiffusionUNet(nn.Module):
 
     def _embed_conditions(self, images, time_steps, labels, extra_time):
         """Build the shared time vector, then add enabled optional conditions."""
-        # DDPM/DDIM core: the diffusion time step supplies the condition vector.
+        # Shared core: embed the time or noise level as the condition vector.
         embedding = self.time_embedding(time_steps)
         context = None  # Remains None for unconditional DDPM/DDIM.
 
@@ -416,12 +417,12 @@ class DiffusionUNet(nn.Module):
         extra_time=None,
         return_features=False,
     ) -> Tensor | tuple[Tensor, Tensor]:
-        # DDPM/DDIM core 1: prepare time embedding; labels/extra_time stay None.
+        # Shared core 1: prepare the time embedding and any enabled optional conditions.
         time_embedding, class_context = self._embed_conditions(
             noisy_images, time_steps, labels, extra_time
         )
 
-        # DDPM/DDIM core 2: encode and retain skips before resampling.
+        # Shared core 2: encode and retain skips before resampling.
         hidden = self.input_projection(noisy_images)
         skips = []
         for block, down in zip(self.encoder, self.downsample):
@@ -429,22 +430,22 @@ class DiffusionUNet(nn.Module):
             skips.append(hidden)
             hidden = down(hidden, time_embedding)
 
-        # DDPM/DDIM core 3: process the lowest-resolution features.
+        # Shared core 3: process the lowest-resolution features.
         hidden = self.middle_block1(hidden, time_embedding)
         hidden = self.middle_attention(hidden)
         hidden = self.middle_block2(hidden, time_embedding)
 
-        # Optional: category context and feature readout; skip for DDPM/DDIM.
+        # Optional: category context and features; skip for unconditional DDPM/DDIM.
         if self.class_cross_attention is not None:
             hidden = self.class_cross_attention(hidden, class_context)
         features = hidden.mean(dim=(-2, -1))
 
-        # DDPM/DDIM core 4: decode with skips from low to high resolution.
+        # Shared core 4: decode with skips from low to high resolution.
         for block, up in zip(self.decoder, self.upsample):
             hidden = block(torch.cat((hidden, skips.pop()), dim=1), time_embedding)
             hidden = up(hidden, time_embedding)
 
-        # DDPM/DDIM core 5: project to prediction channels; return output by default.
+        # Shared core 5: project to prediction channels; return output by default.
         output = self.output_projection(F.silu(self.output_norm(hidden)))
         # Optional: return pooled features as well when return_features=True.
         return (output, features) if return_features else output
