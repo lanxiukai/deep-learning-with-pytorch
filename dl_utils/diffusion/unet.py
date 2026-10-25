@@ -155,35 +155,40 @@ class Resample(nn.Module):
         self, in_channels, out_channels, time_dim, *, direction=None, residual=False
     ):
         super().__init__()
+        # Shared core: select the direction; endpoints preserve resolution.
         if direction not in (None, "up", "down"):
             raise ValueError("Resampling direction must be up, down, or None.")
         self.up = direction == "up"
         self.residual = residual and (direction is not None)
-        if direction is None:  # direction == None
-            self.operation = nn.Identity()
-        elif self.residual:  # Optional SR3 branch; skip for unconditional DDPM/DDIM.
+
+        # Shared core: identity or ordinary up/downsampling (self.residual=False).
+        if not self.residual:  # residual == False
+            if direction is None:
+                self.operation = nn.Identity()
+            elif self.up:  # direction == "up"
+                self.operation = nn.Sequential(
+                    nn.Upsample(scale_factor=2.0, mode="nearest"),
+                    nn.Conv2d(in_channels, out_channels, 3, padding=1),
+                )  # (B, C_in, R, R) -> (B, C_out, 2R, 2R)
+            else:  # direction == "down"
+                self.operation = nn.Conv2d(
+                    in_channels, out_channels, 4, stride=2, padding=1
+                )  # (B, C_in, R, R) -> (B, C_out, R/2, R/2)
+        else:  # direction is not None, residual == True
+            # Optional: SR3 residual resampling; skip for unconditional DDPM/DDIM.
             self.norm = nn.GroupNorm(group_count(in_channels), in_channels)
             self.main = nn.Conv2d(in_channels, out_channels, 3, padding=1)
             self.time_projection = nn.Linear(time_dim, out_channels)
             self.last = nn.Conv2d(out_channels, out_channels, 3, padding=1)
             self.skip = nn.Conv2d(in_channels, out_channels, 1)
-        elif self.up:  # direction == 'up'
-            self.operation = nn.Sequential(
-                nn.Upsample(scale_factor=2.0, mode="nearest"),
-                nn.Conv2d(in_channels, out_channels, 3, padding=1),
-            )  # (B, C_in, R, R) -> (B, C_out, 2R, 2R)
-        else:  # direction == 'down'
-            self.operation = nn.Conv2d(
-                in_channels, out_channels, 4, stride=2, padding=1
-            )  # (B, C_in, R, R) -> (B, C_out, R/2, R/2)
 
     def forward(self, inputs, time_embedding):
-        # Ordinary resampling changes resolution without time conditioning.
         # inputs: (B, C_in, R, R), time_embedding (e_t): (B, time_dim)
-        if not self.residual:  # direction in (None, "up", "down"), residual == False
+        # Shared core: identity or ordinary resampling without time conditioning.
+        if not self.residual:
             return self.operation(inputs)
 
-        # Optional SR3 branch: direction in ("up", "down"), residual == True.
+        # Optional: SR3 residual resampling uses the time embedding.
 
         def _resize(y):
             return (
@@ -202,7 +207,7 @@ class Resample(nn.Module):
 class DiffusionUNet(nn.Module):
     """Time-conditioned U-Net with explicit skips and optional class conditioning.
 
-    All lessons share this interface; num_classes=None gives an unconditional model.
+    Multiple U-Net lessons share this interface; num_classes=None disables class conditioning.
     A class-conditional network reserves one embedding for labels=None (CFG).
     Attention uses four heads; residual blocks use no dropout.
     attention_levels selects encoder/decoder levels; the middle always has attention.
@@ -328,6 +333,7 @@ class DiffusionUNet(nn.Module):
 
     def _build_middle(self, time_dim):
         # Shared core: preserve resolution; middle attention is always enabled.
+        # (B, C, R, R) -> (B, C, R, R)
         bottleneck_channels = self.hidden_dims[-1]
         self.middle_block1 = TimeResidualBlock(
             bottleneck_channels,
@@ -349,7 +355,7 @@ class DiffusionUNet(nn.Module):
         self.decoder, self.upsample = nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(self.hidden_dims))):
             channels = self.hidden_dims[level]
-            has_previous = level > 0
+            has_next = level > 0
             self.decoder.append(
                 UNetBlock(
                     2 * channels,
@@ -358,16 +364,19 @@ class DiffusionUNet(nn.Module):
                     attention=level in self.attention_levels,
                     scale=self.residual_scale,
                 )
-            )
+            )  # decoder_input[level] = cat(up[level + 1], skip[level])
+               # Here up[len(hidden_dims)] denotes the middle output.
+               # (B, 2*C[level], R, R) -> (B, C[level], R, R)
             self.upsample.append(
                 Resample(
                     channels,
-                    self.hidden_dims[level - 1] if has_previous else channels,
+                    self.hidden_dims[level - 1] if has_next else channels,
                     time_dim,
-                    direction="up" if has_previous else None,
+                    direction="up" if has_next else None,
                     residual=self.residual_resampling,
                 )
-            )
+            )  # (B, C[level], R, R) -> (B, C[level-1], 2R, 2R) if has_next
+               # else (B, C[level], R, R)
 
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
@@ -388,7 +397,7 @@ class DiffusionUNet(nn.Module):
     def _embed_conditions(self, images, time_steps, labels, extra_time):
         """Build the shared time vector, then add enabled optional conditions."""
         # Shared core: embed the time or noise level as the condition vector.
-        embedding = self.time_embedding(time_steps)
+        time_embedding = self.time_embedding(time_steps)
         context = None  # Remains None for unconditional DDPM/DDIM.
 
         # Optional: skip both condition branches for unconditional DDPM/DDIM.
@@ -403,7 +412,7 @@ class DiffusionUNet(nn.Module):
                 )
             context = self.class_embedding(labels)
             if self.class_conditioning == "additive":
-                embedding = embedding + context
+                time_embedding = time_embedding + context
 
         # CDM condition-noise level: independent of the diffusion time.
         if self.aux_time_embedding is not None:
@@ -411,8 +420,8 @@ class DiffusionUNet(nn.Module):
                 raise ValueError(
                     "extra_time is required for auxiliary noise conditioning."
                 )
-            embedding = embedding + self.aux_time_embedding(extra_time)
-        return embedding, context
+            time_embedding = time_embedding + self.aux_time_embedding(extra_time)
+        return time_embedding, context
 
     def forward(
         self,
@@ -423,13 +432,14 @@ class DiffusionUNet(nn.Module):
         extra_time=None,
         return_features=False,
     ) -> Tensor | tuple[Tensor, Tensor]:
+        # noisy_images: (B, C_in, H, W), time_steps: (B,) or (B, 1)
         # Shared core 1: prepare the time embedding and any enabled optional conditions.
         time_embedding, class_context = self._embed_conditions(
             noisy_images, time_steps, labels, extra_time
         )
 
         # Shared core 2: encode and retain skips before resampling.
-        hidden = self.input_projection(noisy_images)
+        hidden = self.input_projection(noisy_images)  # (B, C, H, W)
         skips = []
         for block, down in zip(self.encoder, self.downsample):
             hidden = block(hidden, time_embedding)
