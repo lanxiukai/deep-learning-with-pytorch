@@ -11,6 +11,7 @@ from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_metric_comparison
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
 CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
@@ -28,7 +29,7 @@ STEPS = 25
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     evaluator, _ = load_model(CLASS_EVALUATOR, device)
     size = model.network.sample_size

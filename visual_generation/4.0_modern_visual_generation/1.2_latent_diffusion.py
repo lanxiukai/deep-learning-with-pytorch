@@ -13,6 +13,7 @@ from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
@@ -42,7 +43,7 @@ def main():
     torch.manual_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     reset_dir(training_dir)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     codec, scale = load_codec(CODEC_CHECKPOINT, device)
     model = DiffusionUNet(
         image_size=codec.latent_size,

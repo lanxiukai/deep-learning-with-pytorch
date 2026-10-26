@@ -13,6 +13,7 @@ from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.sr3 import SR3, augment_condition
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
@@ -41,7 +42,7 @@ def main():
     torch.manual_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     reset_dir(training_dir)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model = SR3(augmentation=True, class_conditional=True).to(device)
     diffusion = GaussianDiffusion(
         num_steps=NUM_DIFFUSION_STEPS, beta_start=BETA_START, beta_end=BETA_END

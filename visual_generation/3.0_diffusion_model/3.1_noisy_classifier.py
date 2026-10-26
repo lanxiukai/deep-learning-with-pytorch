@@ -12,6 +12,7 @@ from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.score_sde import VPSDE
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
@@ -39,7 +40,7 @@ def main():
     torch.manual_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     reset_dir(training_dir)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model = ImageClassifier(noisy=True).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(

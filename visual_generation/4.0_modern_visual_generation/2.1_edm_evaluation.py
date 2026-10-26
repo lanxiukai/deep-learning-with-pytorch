@@ -7,6 +7,7 @@ from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.edm import sample_edm
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/edm/latest.pth"
 CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
@@ -25,7 +26,7 @@ SOLVER = "heun"
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     evaluator, _ = load_model(CLASS_EVALUATOR, device)
 

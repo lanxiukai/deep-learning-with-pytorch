@@ -8,6 +8,7 @@ from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_super_resolution
 from dl_utils.diffusion.sr3 import sample_sr3
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sr3_cdm/latest.pth"
 LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.
@@ -28,7 +29,7 @@ AUGMENTATION_LEVEL = 0.0
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     diffusion = GaussianDiffusion(
         **state.get("diffusion", {"num_steps": state["diffusion_steps"]})

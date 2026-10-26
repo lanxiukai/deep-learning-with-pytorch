@@ -7,6 +7,7 @@ from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.diffusion.flow_matching import sample_imf
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/imf/latest.pth"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
@@ -25,7 +26,7 @@ GUIDANCE_UPPER = 1.0
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     codec, _ = load_codec(CODEC_CHECKPOINT, device)
     scale = state["latent_scale"]

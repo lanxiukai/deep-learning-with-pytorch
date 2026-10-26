@@ -7,6 +7,7 @@ from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/ddpm/latest.pth"
 # Evaluation configuration; None reuses the training dataset path.
@@ -22,7 +23,7 @@ ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     diffusion = GaussianDiffusion(**state["algorithm"]["diffusion"]).to(device)
 

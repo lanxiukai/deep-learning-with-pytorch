@@ -7,6 +7,7 @@ from dl_utils.diffusion.data import evaluation_data_root, make_loader, upsample
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_super_resolution
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sr_regression/latest.pth"
 LOW_CHECKPOINT = None  # Set to the separately trained 64px conditional DDPM checkpoint.
@@ -25,7 +26,7 @@ LOW_GUIDANCE = 1.0
 
 
 def main():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     evaluator = None
     if CLASS_EVALUATOR is not None:
