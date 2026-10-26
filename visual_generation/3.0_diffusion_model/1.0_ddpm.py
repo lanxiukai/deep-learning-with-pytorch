@@ -1,14 +1,18 @@
 """Learn epsilon prediction for DDPM with a fixed linear variance schedule.
 
 Each epoch updates training/metrics.png (overall and timestep-binned MSE),
-training/metrics.csv, and latest.pth. One progress bar tracks all optimizer updates.
+training/metrics.csv, and ema.pth. One progress bar tracks all optimizer updates.
 Before training, training/noise_schedule.png shows the actual diffusion coefficients.
+EMA DDIM previews in training/ reuse fixed noise at the first/last epoch
+and every PREVIEW_EVERY_EPOCHS epochs. Each epoch also saves full training state
+to training_checkpoint.pth in the model root; RESUME_FROM resumes at the next epoch.
 """
 
 import copy
 
 import torch
 import torch.nn.functional as F
+from torchvision.utils import save_image
 from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
@@ -16,12 +20,13 @@ from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.reporting import save_noise_schedule
 from dl_utils.diffusion.unet import DiffusionUNet
-from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_loss_panels
 from dl_utils.runtime.devices import try_gpu
+from dl_utils.runtime.randomness import set_seed
 from dl_utils.training.ema import update_ema
 from dl_utils.training.metrics import MetricAccumulator, save_metrics_csv
+from dl_utils.training.session import TrainingSession
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
@@ -39,6 +44,8 @@ EPOCHS = 100
 LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
+# Optional: resume from OUTPUT_DIR / "training_checkpoint.pth".
+RESUME_FROM = None
 
 # Fixed linear noise schedule; tune the endpoints together with the step count.
 # These are training diffusion steps, separate from DDIM sampling steps.
@@ -46,11 +53,41 @@ NUM_DIFFUSION_STEPS = 1000
 BETA_START = 1e-4
 BETA_END = 0.02
 
+# Low-cost image previews, separate from full generation evaluation.
+PREVIEW_EVERY_EPOCHS = 5
+NUM_PREVIEW = 4
+PREVIEW_STEPS = 20
+PREVIEW_SEED = 123
+
+
+def _training_config(model, diffusion_config):
+    """Record the recipe that must match when resuming training.
+
+    The total epoch budget is saved separately by TrainingSession and may grow.
+    """
+    return {
+        "task": "ddpm",
+        "model_config": model.config(),
+        "data_root": str(DATA_DIR),
+        "image_size": IMAGE_SIZE,
+        "batch_size": BATCH_SIZE,
+        "num_workers": NUM_WORKERS,
+        "horizontal_flip": HORIZONTAL_FLIP,
+        "seed": SEED,
+        "learning_rate": LEARNING_RATE,
+        "weight_decay": WEIGHT_DECAY,
+        "ema_decay": EMA_DECAY,
+        "diffusion": diffusion_config,
+        "preview_every_epochs": PREVIEW_EVERY_EPOCHS,
+        "num_preview": NUM_PREVIEW,
+        "preview_steps": PREVIEW_STEPS,
+        "preview_seed": PREVIEW_SEED,
+    }
+
 
 def main():
-    torch.manual_seed(SEED)
+    set_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
-    reset_dir(training_dir)
     device = try_gpu()
     model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -63,7 +100,6 @@ def main():
         "beta_end": BETA_END,
     }
     diffusion = GaussianDiffusion(**diffusion_config).to(device)
-    save_noise_schedule(diffusion, training_dir / "noise_schedule.png")
     loader = make_loader(
         root=DATA_DIR,
         image_size=IMAGE_SIZE,
@@ -71,18 +107,52 @@ def main():
         num_workers=NUM_WORKERS,
         augment=HORIZONTAL_FLIP,
     )
+    # An independent generator keeps preview setup off the training RNG.
+    preview_generator = torch.Generator(device=device).manual_seed(PREVIEW_SEED)
+    fixed_noise = torch.randn(
+        NUM_PREVIEW,
+        3,
+        IMAGE_SIZE,
+        IMAGE_SIZE,
+        device=device,
+        generator=preview_generator,
+    )
     bands = ("early", "middle", "late")
     history = {"epoch": [], "mse": []}
     for band in bands:
         history[f"mse_{band}"] = []
         history[f"examples_{band}"] = []
+
+    # Full epoch-boundary recovery, separate from the ema.pth export.
+    session = TrainingSession(
+        training_dir,
+        total_epochs=EPOCHS,
+        models={"model": model, "ema": ema},
+        optimizers={"optimizer": optimizer},
+        checkpoint_every_epochs=1,
+        checkpoint_dir=OUTPUT_DIR,
+        checkpoint_name="training_checkpoint.pth",
+        metadata=_training_config(model, diffusion_config),
+    )
+    start_epoch, state = session.start(
+        RESUME_FROM,
+        initial_state={
+            "history": history,
+            "fixed_noise": fixed_noise.cpu(),
+            "global_step": 0,
+        },
+    )
+    history = state["history"]
+    fixed_noise = state["fixed_noise"].to(device)
+    save_noise_schedule(diffusion, training_dir / "noise_schedule.png")
     with tqdm(
         total=EPOCHS * len(loader),
-        desc=f"Epoch 1/{EPOCHS}",
+        initial=state["global_step"],
+        desc=f"Epoch {min(start_epoch, EPOCHS)}/{EPOCHS}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for epoch in range(1, EPOCHS + 1):
+        for epoch in range(start_epoch, EPOCHS + 1):
             model.train()
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
             metrics = MetricAccumulator(("mse",), device=device)
@@ -112,6 +182,7 @@ def main():
                 progress.set_postfix(
                     mse=f"{metrics.compute_weighted_means()['mse']:.4f}", refresh=False
                 )
+                state["global_step"] += 1
                 progress.update(1)
             history["epoch"].append(epoch)
             history["mse"].append(metrics.compute_weighted_means()["mse"])
@@ -122,7 +193,7 @@ def main():
                 history[f"mse_{band}"].append(total / count if count else float("nan"))
                 history[f"examples_{band}"].append(count)
             save_model(
-                OUTPUT_DIR / "latest.pth",
+                OUTPUT_DIR / "ema.pth",
                 ema,
                 "unet",
                 task="ddpm",
@@ -145,6 +216,19 @@ def main():
                 ylabel="Noise MSE",
                 marker="o",
             )
+            # Deterministic EMA previews without gradient computation.
+            if epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS:
+                generated = diffusion.sample(
+                    ema, fixed_noise, method="ddim", steps=PREVIEW_STEPS, eta=0.0
+                )
+                save_image(
+                    generated,
+                    training_dir / f"epoch_{epoch:04d}.png",
+                    nrow=NUM_PREVIEW,
+                    normalize=True,
+                    value_range=(-1, 1),
+                )
+            session.checkpoint(epoch, state)
 
 
 if __name__ == "__main__":
