@@ -96,6 +96,7 @@ class GaussianDiffusion(nn.Module):
             num_steps, beta_start=beta_start, beta_end=beta_end
         )
         buffers = build_diffusion_coefficients(betas)
+        # dict_items (items view, i.e. key-value pairs view)
         for name, value in buffers.items():
             self.register_buffer(name, value)
 
@@ -106,9 +107,10 @@ class GaussianDiffusion(nn.Module):
         sigma = _extract(self.sqrt_one_minus_alpha_bars, time_steps, sample)
         return signal, sigma
 
-    def _ddim_scales(self, time_steps, previous_time_steps, sample, eta=0.0):
+    def _ddim_scales(self, time_steps, target_time_steps, sample, eta=0.0):
         """Return clean, retained-direction and fresh-noise scales for t -> s.
 
+        time_steps indexes current t; target_time_steps indexes the destination s.
         The dictionary values have shape (B, 1, 1, 1) for image/latent samples.
         They correspond to a_s, r_(t->s) and sigma_(t->s), respectively.
         """
@@ -116,11 +118,11 @@ class GaussianDiffusion(nn.Module):
             raise ValueError("eta must be between 0 and 1.")
 
         # Shared core (DDIM): s may skip steps; s=-1 is the clean endpoint.
-        previous_alpha_bar = _extract(
-            self.alpha_bars_with_clean, previous_time_steps + 1, sample
+        target_alpha_bar = _extract(
+            self.alpha_bars_with_clean, target_time_steps + 1, sample
         )
-        clean_scale = previous_alpha_bar.sqrt()
-        direction_variance = 1 - previous_alpha_bar
+        clean_scale = target_alpha_bar.sqrt()
+        direction_variance = 1 - target_alpha_bar
         noise_scale = torch.zeros_like(clean_scale)
 
         # Optional: eta>0 allocates some target noise variance to fresh noise.
@@ -129,9 +131,9 @@ class GaussianDiffusion(nn.Module):
             alpha_bar = _extract(self.alpha_bars, time_steps, sample)
             variance = (
                 eta**2
-                * (1 - previous_alpha_bar)
+                * (1 - target_alpha_bar)
                 / (1 - alpha_bar)
-                * (1 - alpha_bar / previous_alpha_bar)
+                * (1 - alpha_bar / target_alpha_bar)
             )
             direction_variance = (direction_variance - variance).clamp_min(0)
             noise_scale = variance.sqrt()
@@ -148,7 +150,7 @@ class GaussianDiffusion(nn.Module):
         signal, sigma = self._scales(time_steps, clean)
         return signal * clean + sigma * noise
 
-    def predict_start(self, noisy, time_steps, epsilon, clip_x0=(-1, 1)):
+    def predict_clean(self, noisy, time_steps, epsilon, clip_x0=(-1, 1)):
         """Estimate the clean endpoint from x_t and the predicted epsilon."""
         # Shared core: invert forward noising; all image tensors are (B, C, H, W).
         signal, sigma = self._scales(time_steps, noisy)
@@ -172,7 +174,7 @@ class GaussianDiffusion(nn.Module):
         # Shared core: predict epsilon -> estimate clean -> reverse mean/variance.
         # With labels=None, _guided_output is one model call; CFG is optional.
         epsilon = self._guided_output(model, noisy, time_steps, labels, guidance)
-        clean = self.predict_start(noisy, time_steps, epsilon, clip_x0)
+        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0)
         return self.q_posterior(clean, noisy, time_steps)
 
     def ddpm_step(
@@ -195,7 +197,7 @@ class GaussianDiffusion(nn.Module):
         model,
         noisy,
         time_steps,
-        previous_time_steps,
+        target_time_steps,
         *,
         eta=0.0,
         labels=None,
@@ -204,15 +206,14 @@ class GaussianDiffusion(nn.Module):
     ):
         """Take a DDIM step; eta in [0, 1] controls fresh noise (0 disables it)."""
         # Shared core (DDIM): compute the coefficients for the chosen time pair.
-        scales = self._ddim_scales(time_steps, previous_time_steps, noisy, eta)
+        scales = self._ddim_scales(time_steps, target_time_steps, noisy, eta)
 
         # Shared core (DDIM): predict epsilon and estimate the clean image.
         epsilon = self._guided_output(model, noisy, time_steps, labels, guidance)
-        signal, sigma = self._scales(time_steps, noisy)
-        clean = (noisy - sigma * epsilon) / signal
+        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0)
         if clip_x0 is not None:
-            clean = clean.clamp(*clip_x0)
             # Keep the DDIM noise direction consistent with the clipped image.
+            signal, sigma = self._scales(time_steps, noisy)
             epsilon = (noisy - signal * clean) / sigma
 
         # Shared core (DDIM): combine the clean estimate and retained noise direction.
@@ -238,7 +239,7 @@ class GaussianDiffusion(nn.Module):
             torch.linspace(self.num_steps - 1, 0, steps, device=self.betas.device)
             .round()
             .long()
-        )
+        )  # (steps,)
 
     @torch.no_grad()
     def sample(
@@ -268,11 +269,14 @@ class GaussianDiffusion(nn.Module):
         )
         # Shared core 2: initialize (B, C, H, W) state and append clean endpoint -1.
         state = noise
-        for current_time_step, previous_time_step in itertools.pairwise(
+        for current_time_step, target_time_step in itertools.pairwise(
             [*sampling_time_steps, -1]
         ):
             time_steps = torch.full(
-                (len(state),), current_time_step, device=state.device, dtype=torch.long
+                (len(state),),
+                current_time_step,
+                device=state.device,
+                dtype=torch.long,
             )
             # Shared core 3: update the batch while preserving its tensor shape.
             if method == "ddpm":
@@ -285,12 +289,12 @@ class GaussianDiffusion(nn.Module):
                     clip_x0=clip_x0,
                 )
             else:
-                previous_time_steps = torch.full_like(time_steps, previous_time_step)
+                target_time_steps = torch.full_like(time_steps, target_time_step)
                 state = self.ddim_step(
                     model,
                     state,
                     time_steps,
-                    previous_time_steps,
+                    target_time_steps,
                     eta=eta,
                     labels=labels,
                     guidance=guidance,
@@ -375,7 +379,7 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
         epsilon, head = model(noisy, time_steps, labels).float().chunk(2, 1)
         epsilon_mse = (epsilon - noise).square().flatten(1).mean(1)
         # Train the variance head through the variational term, stopping epsilon.
-        clean = self.predict_start(noisy, time_steps, epsilon.detach(), clip_x0=None)
+        clean = self.predict_clean(noisy, time_steps, epsilon.detach(), clip_x0=None)
         mean = self.q_posterior(clean, noisy, time_steps)[0]
         true_mean = self.q_posterior(x0, noisy, time_steps)[0]
         logvar = self.log_variance(head, time_steps, noisy)
@@ -407,7 +411,7 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
         epsilon, variance_head = self._predict_heads(
             model, noisy, time_steps, labels, guidance
         )
-        clean = self.predict_start(noisy, time_steps, epsilon, clip_x0=clip_x0)
+        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0=clip_x0)
         mean = self.q_posterior(clean, noisy, time_steps)[0]
         variance = self.log_variance(variance_head, time_steps, noisy).exp()
         return mean, variance
