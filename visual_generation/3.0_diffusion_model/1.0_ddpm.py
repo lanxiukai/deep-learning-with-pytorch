@@ -21,7 +21,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_loss_panels
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.ema import update_ema
-from dl_utils.training.metrics import save_metrics_csv
+from dl_utils.training.metrics import MetricAccumulator, save_metrics_csv
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
@@ -85,21 +85,20 @@ def main():
         for epoch in range(1, EPOCHS + 1):
             model.train()
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
-            total_loss = 0.0
-            total_examples = 0
+            metrics = MetricAccumulator(("mse",), device=device)
             band_sums = torch.zeros(3, device=device)
             band_counts = torch.zeros(3, device=device, dtype=torch.long)
             for images, _ in loader:
-                images = images.to(device)
+                images = images.to(device)  # X_0 (B, C, H, W)
                 time_steps = torch.randint(
                     diffusion.num_steps, (len(images),), device=device
-                )
-                noise = torch.randn_like(images)
-                noisy = diffusion.q_sample(images, time_steps, noise)
-                prediction = model(noisy, time_steps)
+                )  # (B,), t ~ Unif[0, T)
+                noise = torch.randn_like(images)  # epsilon ~ N(0,I) (B, C, H, W)
+                noisy = diffusion.q_sample(images, time_steps, noise)  # X_t (B, C, H, W)
+                prediction = model(noisy, time_steps)  # prediction_epsilon (B, C, H, W)
                 per_image_mse = (
                     F.mse_loss(prediction, noise, reduction="none").flatten(1).mean(1)
-                )
+                )  # (B,)
                 loss = per_image_mse.mean()
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -109,14 +108,13 @@ def main():
                 band = time_steps * 3 // diffusion.num_steps
                 band_sums.scatter_add_(0, band, per_image_mse.detach())
                 band_counts += torch.bincount(band, minlength=3)
-                total_loss += loss.item() * len(images)
-                total_examples += len(images)
+                metrics.add_batch_means((loss,), num_examples=len(images))
                 progress.set_postfix(
-                    mse=f"{total_loss / total_examples:.4f}", refresh=False
+                    mse=f"{metrics.compute_weighted_means()['mse']:.4f}", refresh=False
                 )
                 progress.update(1)
             history["epoch"].append(epoch)
-            history["mse"].append(total_loss / total_examples)
+            history["mse"].append(metrics.compute_weighted_means()["mse"])
             for band, total, count in zip(
                 bands, band_sums.tolist(), band_counts.tolist(), strict=True
             ):
