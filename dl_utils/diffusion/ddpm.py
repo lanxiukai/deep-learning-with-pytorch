@@ -27,7 +27,7 @@ def linear_beta_schedule(num_steps=1000, *, beta_start=1e-4, beta_end=0.02):
         raise ValueError("num_steps must be a positive integer.")
     if not 0 < beta_start <= beta_end < 1:
         raise ValueError("Expected 0 < beta_start <= beta_end < 1.")
-    return torch.linspace(beta_start, beta_end, num_steps)
+    return torch.linspace(beta_start, beta_end, num_steps)  # (T,), T = num_steps
 
 
 def build_diffusion_coefficients(betas):
@@ -65,6 +65,7 @@ def _extract(values, time_steps, sample):
     """Select one coefficient per image and broadcast over its pixels."""
     # Shared core: time_steps (B,) selects coefficients shaped (B, 1, 1, 1)
     # for an image/latent sample shaped (B, C, H, W).
+    # values: (T,), return: (B, 1, 1, 1)
     return values[time_steps].reshape(len(sample), *([1] * (sample.ndim - 1)))
 
 
@@ -104,6 +105,42 @@ class GaussianDiffusion(nn.Module):
         signal = _extract(self.sqrt_alpha_bars, time_steps, sample)
         sigma = _extract(self.sqrt_one_minus_alpha_bars, time_steps, sample)
         return signal, sigma
+
+    def _ddim_scales(self, time_steps, previous_time_steps, sample, eta=0.0):
+        """Return clean, retained-direction and fresh-noise scales for t -> s.
+
+        The dictionary values have shape (B, 1, 1, 1) for image/latent samples.
+        They correspond to a_s, r_(t->s) and sigma_(t->s), respectively.
+        """
+        if not 0 <= eta <= 1:
+            raise ValueError("eta must be between 0 and 1.")
+
+        # Shared core (DDIM): s may skip steps; s=-1 is the clean endpoint.
+        previous_alpha_bar = _extract(
+            self.alpha_bars_with_clean, previous_time_steps + 1, sample
+        )
+        clean_scale = previous_alpha_bar.sqrt()
+        direction_variance = 1 - previous_alpha_bar
+        noise_scale = torch.zeros_like(clean_scale)
+
+        # Optional: eta>0 allocates some target noise variance to fresh noise.
+        # With eta=0, retain the entire noise direction and add no fresh noise.
+        if eta > 0:
+            alpha_bar = _extract(self.alpha_bars, time_steps, sample)
+            variance = (
+                eta**2
+                * (1 - previous_alpha_bar)
+                / (1 - alpha_bar)
+                * (1 - alpha_bar / previous_alpha_bar)
+            )
+            direction_variance = (direction_variance - variance).clamp_min(0)
+            noise_scale = variance.sqrt()
+
+        return {
+            "clean_scale": clean_scale,
+            "direction_scale": direction_variance.sqrt(),
+            "noise_scale": noise_scale,
+        }
 
     def q_sample(self, clean, time_steps, noise):
         """q(x_t | x_clean): scale the clean image and add Gaussian noise."""
@@ -166,8 +203,9 @@ class GaussianDiffusion(nn.Module):
         clip_x0=(-1, 1),
     ):
         """Take a DDIM step; eta in [0, 1] controls fresh noise (0 disables it)."""
-        if not 0 <= eta <= 1:
-            raise ValueError("eta must be between 0 and 1.")
+        # Shared core (DDIM): compute the coefficients for the chosen time pair.
+        scales = self._ddim_scales(time_steps, previous_time_steps, noisy, eta)
+
         # Shared core (DDIM): predict epsilon and estimate the clean image.
         epsilon = self._guided_output(model, noisy, time_steps, labels, guidance)
         signal, sigma = self._scales(time_steps, noisy)
@@ -176,30 +214,13 @@ class GaussianDiffusion(nn.Module):
             clean = clean.clamp(*clip_x0)
             # Keep the DDIM noise direction consistent with the clipped image.
             epsilon = (noisy - signal * clean) / sigma
-        # previous_time_steps=-1 selects alpha_bar=1, the exact clean endpoint.
-        previous_alpha_bar = _extract(
-            self.alpha_bars_with_clean, previous_time_steps + 1, noisy
-        )
-        # Shared core (DDIM): eta=0 adds no fresh noise, even when skipping steps.
-        if eta == 0:
-            return (
-                previous_alpha_bar.sqrt() * clean
-                + (1 - previous_alpha_bar).sqrt() * epsilon
-            )
 
-        # Optional: stochastic DDIM (eta > 0); skip on the first reading pass.
-        alpha_bar = _extract(self.alpha_bars, time_steps, noisy)
-        variance = (
-            eta**2
-            * (1 - previous_alpha_bar)
-            / (1 - alpha_bar)
-            * (1 - alpha_bar / previous_alpha_bar)
-        )
-        direction_scale = (1 - previous_alpha_bar - variance).clamp_min(0).sqrt()
-        state = previous_alpha_bar.sqrt() * clean + direction_scale * epsilon
-        # The clean endpoint has zero variance, regardless of eta.
-        if torch.any(variance > 0):
-            state = state + variance.sqrt() * torch.randn_like(noisy)
+        # Shared core (DDIM): combine the clean estimate and retained noise direction.
+        state = scales["clean_scale"] * clean + scales["direction_scale"] * epsilon
+
+        # Optional: add fresh noise only when needed; eta=0 and s=-1 consume none.
+        if eta > 0 and torch.any(scales["noise_scale"] > 0):
+            state = state + scales["noise_scale"] * torch.randn_like(noisy)
         return state
 
     def inference_timesteps(self, steps):
