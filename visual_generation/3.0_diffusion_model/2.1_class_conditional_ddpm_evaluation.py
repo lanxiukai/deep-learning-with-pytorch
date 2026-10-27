@@ -1,4 +1,4 @@
-"""Sample a trained conditional DDPM with CFG."""
+"""Generate images with the conditional DDPM EMA model and CFG."""
 
 import torch
 
@@ -9,7 +9,7 @@ from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
-CHECKPOINT = infer_project_root() / "output/diffusion/class_conditional_ddpm/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/class_conditional_ddpm/ema.pth"
 # Evaluation configuration; None reuses the training dataset path.
 DATA_DIR = None
 BATCH_SIZE = 16
