@@ -12,6 +12,7 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
+from dl_utils.diffusion.ddpm import drop_class_labels
 from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.transformer import DiffusionTransformer
 from dl_utils.filesystem.directories import reset_dir
@@ -81,10 +82,8 @@ def main():
                 images, labels = images.to(device), labels.to(device)
                 with torch.no_grad():
                     clean = codec.encode_latent(images, latent_scale=scale)
-                labels = torch.where(
-                    torch.rand(len(labels), device=device) < LABEL_DROPOUT,
-                    NUM_CLASSES,
-                    labels,
+                labels = drop_class_labels(
+                    labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
                 time = torch.rand(len(clean), device=device)
                 noise = torch.randn_like(clean)

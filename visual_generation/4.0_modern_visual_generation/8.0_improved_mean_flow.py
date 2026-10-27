@@ -86,6 +86,7 @@ def main():
                 images, labels = images.to(device), labels.to(device)
                 with torch.no_grad():
                     clean = codec.encode_latent(images, latent_scale=scale)
+                # imf_loss shares CFG label dropout and uses its mask in the target.
                 per_image, main_error, auxiliary_error = imf_loss(
                     model,
                     clean,

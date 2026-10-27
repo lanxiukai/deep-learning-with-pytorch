@@ -19,7 +19,7 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import CLASSES, NUM_CLASSES, make_loader
-from dl_utils.diffusion.ddpm import GaussianDiffusion
+from dl_utils.diffusion.ddpm import GaussianDiffusion, drop_class_labels
 from dl_utils.diffusion.reporting import save_noise_schedule, update_time_bins
 from dl_utils.diffusion.unet import DiffusionUNet
 from dl_utils.filesystem.project_root import infer_project_root
@@ -224,8 +224,9 @@ def main():
                 images = images.to(device)
                 labels = labels.to(device)
                 # Dropping labels teaches the same network its unconditional branch.
-                drop_labels = torch.rand(len(labels), device=device) < LABEL_DROPOUT
-                condition_labels = labels.masked_fill(drop_labels, NUM_CLASSES)
+                condition_labels = drop_class_labels(
+                    labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
+                )
                 time = torch.randint(diffusion.num_steps, (len(images),), device=device)
                 noise = torch.randn_like(images)
                 noisy = diffusion.q_sample(images, time, noise)
