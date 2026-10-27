@@ -1,4 +1,8 @@
-"""Train DiT epsilon prediction and learned-range variance in the frozen latent space."""
+"""Train DiT epsilon prediction and learned-range variance in the frozen latent space.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default codec): 32.531 M total parameters (DiT only).
+"""
 
 import copy
 

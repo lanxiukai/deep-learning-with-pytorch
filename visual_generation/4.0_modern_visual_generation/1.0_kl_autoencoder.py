@@ -1,4 +1,9 @@
-"""Train the f=8 KL codec with L1, LPIPS, KL and delayed PatchGAN losses."""
+"""Train the f=8 KL codec with L1, LPIPS, KL and delayed PatchGAN losses.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 3.617 M total parameters (autoencoder).
+Auxiliary discriminator: 0.661 M parameters.
+"""
 
 import copy
 

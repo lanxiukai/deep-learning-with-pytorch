@@ -1,4 +1,8 @@
-"""Learn a class-conditional DDPM and its null branch for classifier-free guidance."""
+"""Learn a class-conditional DDPM and its null branch for classifier-free guidance.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 31.109 M total parameters.
+"""
 
 import copy
 

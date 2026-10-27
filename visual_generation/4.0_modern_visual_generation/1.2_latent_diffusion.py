@@ -1,4 +1,8 @@
-"""Train class-conditional latent epsilon prediction with a frozen KL codec."""
+"""Train class-conditional latent epsilon prediction with a frozen KL codec.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default codec): 31.801 M total parameters (denoiser only).
+"""
 
 import copy
 

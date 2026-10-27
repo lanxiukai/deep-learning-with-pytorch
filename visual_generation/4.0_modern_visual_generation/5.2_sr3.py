@@ -1,4 +1,8 @@
-"""Train SR3 continuous-power denoising with low-resolution observations."""
+"""Train SR3 continuous-power denoising with low-resolution observations.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 33.569 M total parameters.
+"""
 
 import copy
 

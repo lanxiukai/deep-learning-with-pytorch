@@ -1,4 +1,8 @@
-"""Train CDM with spatial observations, condition noise and class labels."""
+"""Train CDM with spatial observations, condition noise and class labels.
+
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 33.653 M total parameters.
+"""
 
 import copy
 

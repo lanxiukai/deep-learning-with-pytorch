@@ -1,5 +1,8 @@
 """Learn epsilon prediction for DDPM with a fixed linear variance schedule.
 
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 31.108 M total parameters.
+
 Each epoch updates training/metrics.png (overall and timestep-binned MSE),
 training/metrics.csv, and ema.pth. One progress bar tracks all optimizer updates.
 Before training, training/noise_schedule.png shows the actual diffusion coefficients.
