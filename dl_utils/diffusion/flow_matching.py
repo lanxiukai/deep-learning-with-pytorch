@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
-from dl_utils.diffusion.ddpm import guided_prediction
+from dl_utils.diffusion.ddpm import drop_class_labels, guided_prediction
 from dl_utils.diffusion.transformer import Attention, position_embedding, unpatchify
 from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
 
@@ -237,8 +237,12 @@ def imf_loss(
     noise = torch.randn_like(clean)
     state = (1 - t[:, None, None, None]) * clean + t[:, None, None, None] * noise
     target = noise - clean
-    dropped = torch.rand_like(t) < label_dropout
-    labels = torch.where(dropped, model.null_class, labels)
+    labels, dropped = drop_class_labels(
+        labels,
+        num_classes=model.num_classes,
+        probability=label_dropout,
+        return_mask=True,
+    )
     omega = torch.where(dropped, 1, 1 + (max_guidance - 1) * torch.rand_like(t))
     lower, upper = (
         guidance_lower_max * torch.rand_like(t),
