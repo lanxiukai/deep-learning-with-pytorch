@@ -128,7 +128,6 @@ class ImprovedMeanFlow(nn.Module):
             out_channels,
         )
         self.patch_size, self.dim, self.num_classes = patch_size, dim, num_classes
-        self.null_class = num_classes
         self.patch = nn.Conv2d(in_channels, dim, patch_size, patch_size)
         self.time = nn.Sequential(
             SinusoidalTimeEmbedding(dim),
@@ -136,6 +135,7 @@ class ImprovedMeanFlow(nn.Module):
             nn.SiLU(),
             nn.Linear(dim, dim),
         )
+        # The extra entry at index num_classes represents the null condition.
         self.classes = nn.Embedding(num_classes + 1, dim)
         self.slots = nn.Parameter(torch.randn(6, dim) * 0.02)
         self.blocks = nn.ModuleList([ContextBlock(dim, heads) for _ in range(depth)])
@@ -163,7 +163,7 @@ class ImprovedMeanFlow(nn.Module):
     ):
         if labels is None:
             labels = torch.full(
-                (len(state),), self.null_class, device=state.device, dtype=torch.long
+                (len(state),), self.num_classes, device=state.device, dtype=torch.long
             )
         omega = torch.ones_like(t) if omega is None else omega
         lower = torch.zeros_like(t) if lower is None else lower

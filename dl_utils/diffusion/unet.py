@@ -408,7 +408,7 @@ class DiffusionUNet(nn.Module):
                     self.num_classes,
                     device=images.device,
                     dtype=torch.long,
-                )
+                )  # (B,)
             context = self.class_embedding(labels)
             if self.class_conditioning == "additive":
                 time_embedding = time_embedding + context

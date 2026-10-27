@@ -109,7 +109,6 @@ class DiffusionTransformer(nn.Module):
             out_channels,
         )
         self.patch_size, self.dim, self.num_classes = patch_size, dim, num_classes
-        self.null_class = num_classes
         self.patch = nn.Conv2d(in_channels, dim, patch_size, patch_size)
         self.time = nn.Sequential(
             SinusoidalTimeEmbedding(dim),
@@ -117,6 +116,7 @@ class DiffusionTransformer(nn.Module):
             nn.SiLU(),
             nn.Linear(dim, dim),
         )
+        # The extra entry at index num_classes represents the null condition.
         self.classes = nn.Embedding(num_classes + 1, dim)
         self.blocks = nn.ModuleList([DiTBlock(dim, heads) for _ in range(depth)])
         self.norm = nn.LayerNorm(dim, elementwise_affine=False)
@@ -138,7 +138,7 @@ class DiffusionTransformer(nn.Module):
         )
         if labels is None:
             labels = torch.full(
-                (len(images),), self.null_class, device=images.device, dtype=torch.long
+                (len(images),), self.num_classes, device=images.device, dtype=torch.long
             )
         condition = self.time(time) + self.classes(labels)
         intermediate = None
