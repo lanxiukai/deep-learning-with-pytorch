@@ -268,14 +268,13 @@ class DiffusionUNet(nn.Module):
         # Optional: skip these settings for unconditional DDPM/DDIM.
         # Defaults: no class/extra-noise condition, ordinary resampling, scale 1.
         self.num_classes = num_classes
-        self.null_class = num_classes if num_classes is not None else 0
         self.class_conditioning = class_conditioning
         self.residual_resampling = residual_resampling
         self.extra_noise_condition = extra_noise_condition
         self.residual_scale = residual_scale
 
         # Optional conditions: skip this group for unconditional DDPM/DDIM.
-        # Category embedding: labels=None uses the CFG null class.
+        # Category embedding: labels=None uses the extra entry at index num_classes.
         self.class_embedding = (
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
         )
@@ -406,7 +405,7 @@ class DiffusionUNet(nn.Module):
             if labels is None:
                 labels = torch.full(
                     (len(images),),
-                    self.null_class,
+                    self.num_classes,
                     device=images.device,
                     dtype=torch.long,
                 )
