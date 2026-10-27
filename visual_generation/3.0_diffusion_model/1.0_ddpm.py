@@ -6,9 +6,10 @@ Model size (default): 31.108 M total parameters.
 Each epoch updates training/metrics.png (overall and timestep-binned MSE),
 training/metrics.csv, and ema.pth. One progress bar tracks all optimizer updates.
 Before training, training/noise_schedule.png shows the actual diffusion coefficients.
-EMA DDIM previews in training/ reuse fixed noise at the first/last epoch
-and every PREVIEW_EVERY_EPOCHS epochs. Each epoch also saves full training state
-to training_checkpoint.pth in the model root; RESUME_FROM resumes at the next epoch.
+EMA DDIM training previews are disabled by default. A positive preview interval
+enables fixed-noise previews at the first/last epoch and that interval.
+Each epoch also saves full training state
+to training.pth in the model root; RESUME_FROM resumes at the next epoch.
 """
 
 import copy
@@ -45,19 +46,23 @@ SEED = 42
 # Training configuration
 EPOCHS = 100
 LEARNING_RATE = 2e-4
+# Keep 2e-4 through epoch 90; apply the factor from epoch 91 onward.
+LR_DECAY_EPOCH = 90
+LR_DECAY_FACTOR = 0.25
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
-# Optional: resume from OUTPUT_DIR / "training_checkpoint.pth".
+# Optional: resume from OUTPUT_DIR / "training.pth".
 RESUME_FROM = None
 
 # Fixed linear noise schedule; tune the endpoints together with the step count.
 # These are training diffusion steps, separate from DDIM sampling steps.
-NUM_DIFFUSION_STEPS = 1000
+NUM_DIFFUSION_STEPS = 850
 BETA_START = 1e-4
-BETA_END = 0.02
+BETA_END = 0.017
 
-# Low-cost image previews, separate from full generation evaluation.
-PREVIEW_EVERY_EPOCHS = 5
+# Set 0 to disable all training image previews, including the first/last epoch.
+# A positive interval enables previews, separate from full generation evaluation.
+PREVIEW_EVERY_EPOCHS = 0
 NUM_PREVIEW = 4
 PREVIEW_STEPS = 20
 PREVIEW_SEED = 123
@@ -78,6 +83,9 @@ def _training_config(model, diffusion_config):
         "horizontal_flip": HORIZONTAL_FLIP,
         "seed": SEED,
         "learning_rate": LEARNING_RATE,
+        "lr_decay_epoch": LR_DECAY_EPOCH,
+        "lr_decay_factor": LR_DECAY_FACTOR,
+        "lr_schedule": "constant" if LR_DECAY_FACTOR == 1.0 else "step",
         "weight_decay": WEIGHT_DECAY,
         "ema_decay": EMA_DECAY,
         "diffusion": diffusion_config,
@@ -134,7 +142,7 @@ def main():
         optimizers={"optimizer": optimizer},
         checkpoint_every_epochs=1,
         checkpoint_dir=OUTPUT_DIR,
-        checkpoint_name="training_checkpoint.pth",
+        checkpoint_name="training.pth",
         metadata=_training_config(model, diffusion_config),
     )
     start_epoch, state = session.start(
@@ -157,6 +165,11 @@ def main():
     ) as progress:
         for epoch in range(start_epoch, EPOCHS + 1):
             model.train()
+            learning_rate = LEARNING_RATE * (
+                LR_DECAY_FACTOR if epoch > LR_DECAY_EPOCH else 1.0
+            )
+            for group in optimizer.param_groups:
+                group["lr"] = learning_rate
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
             metrics = MetricAccumulator(("mse",), device=device)
             band_sums = torch.zeros(3, device=device)
@@ -167,7 +180,9 @@ def main():
                     diffusion.num_steps, (len(images),), device=device
                 )  # (B,), t ~ Unif[0, T)
                 noise = torch.randn_like(images)  # epsilon ~ N(0,I) (B, C, H, W)
-                noisy = diffusion.q_sample(images, time_steps, noise)  # X_t (B, C, H, W)
+                noisy = diffusion.q_sample(
+                    images, time_steps, noise
+                )  # X_t (B, C, H, W)
                 prediction = model(noisy, time_steps)  # prediction_epsilon (B, C, H, W)
                 per_image_mse = (
                     F.mse_loss(prediction, noise, reduction="none").flatten(1).mean(1)
@@ -220,7 +235,9 @@ def main():
                 marker="o",
             )
             # Deterministic EMA previews without gradient computation.
-            if epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS:
+            if PREVIEW_EVERY_EPOCHS > 0 and (
+                epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS
+            ):
                 generated = diffusion.sample(
                     ema, fixed_noise, method="ddim", steps=PREVIEW_STEPS, eta=0.0
                 )
