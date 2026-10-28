@@ -6,6 +6,15 @@ from dl_utils.plot._backend import pyplot as plt
 from dl_utils.plot.curves import save_loss_panels
 
 
+def ddim_trajectory_timesteps(diffusion, steps, frames):
+    """Select descending DDIM grid points, including initial noise and clean end."""
+    if frames < 2:
+        raise ValueError("A DDIM trajectory needs at least two frames.")
+    grid = diffusion.inference_timesteps(steps).tolist()
+    indices = torch.linspace(0, len(grid) - 1, min(frames - 1, len(grid))).round().long()
+    return [grid[index] for index in indices.tolist()] + [-1]
+
+
 def save_noise_schedule(diffusion, path):
     """Plot the actual DDPM buffers; index zero is the first noising step.
 

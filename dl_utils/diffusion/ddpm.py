@@ -253,11 +253,14 @@ class GaussianDiffusion(nn.Module):
         labels=None,
         guidance=1.0,
         clip_x0=(-1, 1),
+        on_step=None,
     ):
         """Start from supplied Gaussian noise; eta controls DDIM noise only.
 
         DDPM uses all num_steps; steps chooses the DDIM grid length.
         Unconditional sampling uses labels=None and guidance=1.
+        on_step(time_step, state) observes the initial noise and each update;
+        time_step=-1 identifies the final clean endpoint.
         """
         if method not in ("ddpm", "ddim"):
             raise ValueError("Sampling method must be ddpm or ddim.")
@@ -269,6 +272,8 @@ class GaussianDiffusion(nn.Module):
         )
         # Shared core 2: initialize (B, C, H, W) state and append clean endpoint -1.
         state = noise
+        if on_step is not None:
+            on_step(sampling_time_steps[0], state)
         for current_time_step, target_time_step in itertools.pairwise(
             [*sampling_time_steps, -1]
         ):
@@ -300,6 +305,8 @@ class GaussianDiffusion(nn.Module):
                     guidance=guidance,
                     clip_x0=clip_x0,
                 )
+            if on_step is not None:
+                on_step(target_time_step, state)
         # Shared core 4: return the final clean-image/latent estimate.
         return state
 
