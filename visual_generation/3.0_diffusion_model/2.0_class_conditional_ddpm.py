@@ -6,9 +6,8 @@ Model size (default): 31.109 M total parameters.
 Each epoch saves ema.pth, training.pth and training/metrics.{csv,png}.
 Before training, training/noise_schedule.png records the diffusion coefficients.
 Training MSE is grouped by timestep, conditioning branch and retained class.
-EMA previews and fixed-batch validation are disabled by default. A positive
-PREVIEW_EVERY_EPOCHS enables both at the first/last epoch and that interval.
-Class-row previews share fixed noise; validation measures conditional noise MSE.
+EMA previews are disabled by default. A positive PREVIEW_EVERY_EPOCHS enables
+them at the first/last epoch and that interval, with fixed noise across class rows.
 RESUME_FROM restores full state and resumes from the next epoch.
 """
 
@@ -61,17 +60,12 @@ BETA_END = 0.017
 # Classifier-free guidance training configuration.
 LABEL_DROPOUT = 0.1
 
-# Set 0 to disable image previews and fixed-batch validation, including endpoints.
-# A positive interval enables both diagnostics on the same epochs.
+# Set 0 to disable image previews, including the first and last epochs.
 PREVIEW_EVERY_EPOCHS = 0
 PREVIEW_SAMPLES_PER_CLASS = 2
 PREVIEW_STEPS = 20
 PREVIEW_GUIDANCE = 3.0
 PREVIEW_SEED = 123
-
-# One fixed validation batch, enabled by the shared preview interval above.
-VALIDATION_BATCH_SIZE = 16
-VALIDATION_SEED = 456
 
 
 def _training_config(model, diffusion_config):
@@ -99,32 +93,6 @@ def _training_config(model, diffusion_config):
         "preview_steps": PREVIEW_STEPS,
         "preview_guidance": PREVIEW_GUIDANCE,
         "preview_seed": PREVIEW_SEED,
-        "validation_batch_size": VALIDATION_BATCH_SIZE,
-        "validation_seed": VALIDATION_SEED,
-    }
-
-
-def _fixed_validation_batch(num_steps):
-    """Read one balanced, unaugmented batch without advancing the training RNG."""
-    loader = make_loader(
-        root=DATA_DIR,
-        split="validation",
-        image_size=IMAGE_SIZE,
-        batch_size=VALIDATION_BATCH_SIZE,
-        num_workers=0,
-        augment=False,
-        shuffle=False,
-        limit=VALIDATION_BATCH_SIZE,
-    )
-    generator = torch.Generator().manual_seed(VALIDATION_SEED)
-    # DataLoader also draws its iterator seed from this independent generator.
-    loader.generator = generator
-    images, labels = next(iter(loader))
-    return {
-        "images": images,
-        "labels": labels,
-        "time_steps": torch.randint(num_steps, (len(images),), generator=generator),
-        "noise": torch.randn(images.shape, generator=generator),
     }
 
 
@@ -141,7 +109,6 @@ def _update_condition_metrics(metrics, per_image_mse, condition_labels):
     ):
         metrics.add_totals(f"mse_{name}", total, count)
     metrics.add_totals("mse_conditional", sum(sums[:-1]), sum(counts[:-1]))
-    metrics.add_totals("label_dropout_rate", counts[-1], len(per_image_mse))
 
 
 def main():
@@ -186,8 +153,6 @@ def main():
             "Noise MSE by timestep": ["mse_early", "mse_middle", "mse_late"],
             "Noise MSE by conditioning": ["mse_conditional", "mse_unconditional"],
             "Conditional noise MSE by class": [f"mse_{name}" for name in CLASSES],
-            "Actual label dropout": ["label_dropout_rate"],
-            "Fixed-batch EMA conditional noise MSE": ["validation_mse"],
         },
     )
     session = TrainingSession(
@@ -207,23 +172,11 @@ def main():
             "global_step": 0,
             "preview_noise": preview_noise.cpu(),
             "preview_labels": preview_labels.cpu(),
-            "validation_batch": (
-                _fixed_validation_batch(diffusion.num_steps)
-                if PREVIEW_EVERY_EPOCHS > 0
-                else None
-            ),
         },
     )
     metrics.history = state["history"]
     preview_noise = state["preview_noise"].to(device)
     preview_labels = state["preview_labels"].to(device)
-    validation = state["validation_batch"]
-    validation_noisy = None
-    if validation is not None:
-        validation = {name: tensor.to(device) for name, tensor in validation.items()}
-        validation_noisy = diffusion.q_sample(
-            validation["images"], validation["time_steps"], validation["noise"]
-        )
     save_noise_schedule(diffusion, training_dir / "noise_schedule.png")
     with tqdm(
         total=EPOCHS * len(loader),
@@ -288,15 +241,6 @@ def main():
             if PREVIEW_EVERY_EPOCHS > 0 and (
                 epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS
             ):
-                # One EMA forward on fixed true labels, with no CFG or backprop.
-                with torch.no_grad():
-                    validation_prediction = ema(
-                        validation_noisy, validation["time_steps"], validation["labels"]
-                    )
-                    validation_loss = F.mse_loss(
-                        validation_prediction, validation["noise"]
-                    )
-                metrics.update(len(validation_noisy), validation_mse=validation_loss)
                 generated = diffusion.sample(
                     ema,
                     preview_noise,
