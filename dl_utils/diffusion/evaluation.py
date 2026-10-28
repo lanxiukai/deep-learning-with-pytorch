@@ -125,6 +125,7 @@ def evaluate_generation(
     num_preview=64,
     progress=None,
 ):
+    """Evaluate the full loader; num_preview=0 disables the default sample grid."""
     reset_dir(output_dir)
     torch.manual_seed(seed)
     device = next(model.parameters()).device
@@ -163,12 +164,13 @@ def evaluate_generation(
         metrics["examples"] = total
         if class_evaluator is not None:
             metrics["class_accuracy"] = correct / total
-        save_image(
-            torch.cat(pictures).float(),
-            output_dir / "samples.png",
-            normalize=True,
-            value_range=(-1, 1),
-        )
+        if pictures:
+            save_image(
+                torch.cat(pictures).float(),
+                output_dir / "samples.png",
+                normalize=True,
+                value_range=(-1, 1),
+            )
         (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
         save_metric_summary(
             metrics, output_dir, limits=evaluation_metric_limits(metrics)
