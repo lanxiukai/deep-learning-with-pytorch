@@ -62,9 +62,9 @@ environment or dependency workflow.
   Existing D2L and EBM imports through `training.metrics` and `plot.figures`
   remain available; new callers use the focused modules above.
 
-- The [foundation roadmap](../visual_generation/3.0_diffusion_model/0.0-ROADMAP.md) covers
+- The [foundation lessons](../visual_generation/3.0_diffusion_model/) cover
   DDPM/CFG, VP score with classifier guidance and linear CFM/RF. The sibling
-  [modern roadmap](../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) covers
+  [modern lessons](../visual_generation/4.0_modern_visual_generation/) cover
   LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, DMD2 and iMF. Both series use
   [diffusion/](diffusion/) and retain separate numbered training and evaluation
   entries.
