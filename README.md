@@ -24,7 +24,7 @@ by [`pyproject.toml`](pyproject.toml), and exact resolution by
 | Goal | Authoritative entry point |
 |---|---|
 | Follow the core deep-learning lessons | [`deep_learning/`](deep_learning/) |
-| Follow the generative-model lessons | [`visual_generation/`](visual_generation/), then the [GAN](visual_generation/1.0_generative_adversarial_network/0.0-ROADMAP.md), [VAE](visual_generation/2.0_variational_autoencoder/0.0-ROADMAP.md), [diffusion/flow foundations](visual_generation/3.0_diffusion_model/0.0-ROADMAP.md), or [modern visual generation](visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) roadmap |
+| Follow the generative-model lessons | [GAN](visual_generation/1.0_generative_adversarial_network/), [VAE](visual_generation/2.0_variational_autoencoder/), [diffusion/flow foundations](visual_generation/3.0_diffusion_model/), or [modern visual generation](visual_generation/4.0_modern_visual_generation/) |
 | Find or modify shared utilities | [`dl_utils/README.md`](dl_utils/README.md) |
 | Prepare datasets or run repository tools | [`tool_scripts/README.md`](tool_scripts/README.md) |
 | Check supported GPUs and prepare a cloud host | [`tool_scripts/cloud_gpu/README.md`](tool_scripts/cloud_gpu/README.md) |
@@ -32,6 +32,9 @@ by [`pyproject.toml`](pyproject.toml), and exact resolution by
 
 Lesson directories and files are numbered in suggested reading order; their
 numbers do not correspond directly to book chapters.
+Consult each script's module docstring and configuration for its required data
+and prerequisite checkpoints. Diffusion quality evaluation requires the optional
+dependencies installed by `uv sync --locked --extra diffusion`.
 
 ## Development checks
 

@@ -31,6 +31,10 @@ Default image sizes:
 Model size:
     Generator:               4.06 M parameters (plus one EMA copy)
     Discriminator:           4.59 M parameters
+
+For fixed-resolution continuation, use --refine-from CHECKPOINT with a
+separate --refine-output DIRECTORY. Resume an interrupted refinement with
+--refine-resume CHECKPOINT.
 """
 
 import argparse

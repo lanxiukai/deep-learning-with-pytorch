@@ -1,4 +1,9 @@
-"""Compare fixed Heun and DPM-Solver++ settings on the same conditional EDM."""
+"""Compare fixed Heun and DPM-Solver++ settings on the same conditional EDM.
+
+Run 2.0_edm.py first to create CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
+"""
 
 import torch
 from tqdm import tqdm

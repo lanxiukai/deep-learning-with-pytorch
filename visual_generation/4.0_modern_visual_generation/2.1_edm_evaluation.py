@@ -1,4 +1,9 @@
-"""Generate and evaluate class-conditional edm images."""
+"""Generate and evaluate class-conditional edm images.
+
+Run 2.0_edm.py first to create CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
+"""
 
 import torch
 

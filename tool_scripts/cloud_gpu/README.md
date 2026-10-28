@@ -91,11 +91,12 @@ reconnect with `tmux attach -t training`. The terminal session survives an SSH
 disconnect, but training still depends on the instance remaining alive.
 
 Use the corresponding independent evaluation entry after training. The
-[foundation roadmap](../../visual_generation/3.0_diffusion_model/0.0-ROADMAP.md) and
-[modern roadmap](../../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) describe
-metrics, validation/test usage, and codec/teacher prerequisites. Both series
-save trained EMA weights for evaluation and start a fresh optimizer loop on
-each invocation.
+[foundation](../../visual_generation/3.0_diffusion_model/) and
+[modern](../../visual_generation/4.0_modern_visual_generation/) scripts describe
+codec, evaluator and teacher prerequisites in their module docstrings. Both
+series save trained EMA weights for evaluation; entries with `RESUME_FROM`
+can restore full training state. Evaluation defaults to validation; use the
+test split for a final report.
 A short smoke checkpoint is only a runtime check.
 
 ## 4. Preserve the run

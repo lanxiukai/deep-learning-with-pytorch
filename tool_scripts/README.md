@@ -44,8 +44,8 @@ optional dependencies, prepared datasets, short validation runs, training,
 checkpoint recovery, and result transfer. Model-specific training and evaluation
 remain in the numbered lesson directories; shared category evaluator tools live
 in [classifiers.py](../dl_utils/diffusion/classifiers.py). The
-[GAN roadmap](../visual_generation/1.0_generative_adversarial_network/0.0-ROADMAP.md)
-describes direct refinement of the style-based GAN lessons.
+[style-based GAN lessons](../visual_generation/1.0_generative_adversarial_network/)
+describe fixed-resolution refinement in their module docstrings and `--help`.
 
 ## Safety boundaries
 
@@ -119,8 +119,8 @@ published atomically. The data follows the upstream CC BY-NC 4.0 license.
 class mapping cat=0, dog=1, wild=2. The 1,467 official test images stay held out.
 Split seed 42 reserves 10% of each official training class, rounded down, for
 validation: 12,904 training and 1,432 validation images. All training and evaluation
-entries in the [foundation](../visual_generation/3.0_diffusion_model/0.0-ROADMAP.md) and
-[modern](../visual_generation/4.0_modern_visual_generation/0.0-ROADMAP.md) series default to
+entries in the [foundation](../visual_generation/3.0_diffusion_model/) and
+[modern](../visual_generation/4.0_modern_visual_generation/) series default to
 this prepared directory. They read cached 128x128 images directly and normalize
 to `[-1,1]`; only training adds horizontal flips. SR conditions and upstream
 64px generation use antialiased bicubic tensor downsampling of the same cache.

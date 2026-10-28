@@ -1,4 +1,10 @@
-"""Sample imf in the frozen codec space and evaluate decoded RGB images."""
+"""Sample imf in the frozen codec space and evaluate decoded RGB images.
+
+Run 8.0_improved_mean_flow.py first. CODEC_CHECKPOINT must select the exact
+codec used to train that generator; latent_scale comes from CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
+"""
 
 import torch
 

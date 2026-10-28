@@ -1,4 +1,8 @@
-"""Evaluate held-out reconstructions from the frozen KL codec."""
+"""Evaluate held-out reconstructions from the frozen KL codec.
+
+Run 1.0_kl_autoencoder.py first to create CHECKPOINT. Reconstruction LPIPS
+requires pretrained weights.
+"""
 
 
 from dl_utils.diffusion.checkpoints import load_model

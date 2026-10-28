@@ -3,6 +3,10 @@
 Model geometry and the training noise schedule come from ema.pth. Class-row
 previews and descending-time DDIM trajectories reuse evaluation samples without
 additional model predictions. Row labels identify requested classes.
+
+Run 2.0_class_conditional_ddpm.py before this entry to create CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
 """
 
 import torch

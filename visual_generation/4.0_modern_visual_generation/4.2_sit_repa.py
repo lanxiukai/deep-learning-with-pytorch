@@ -3,6 +3,10 @@
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 32.525 M total parameters (SiT only).
 Auxiliary alignment projector: 0.296 M parameters.
+
+First train 1.0_kl_autoencoder.py, then set CODEC_CHECKPOINT to a named copy
+of its trained weights. Keep that exact codec for the generator's evaluation.
+The frozen DINOv2 teacher also requires pretrained weights during training.
 """
 
 import copy

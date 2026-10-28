@@ -2,6 +2,9 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default EDM teacher): 31.109 M total parameters (student only).
+
+First train 2.0_edm.py, then set TEACHER_CHECKPOINT to its trained conditional
+EDM weights. The teacher remains frozen during distillation.
 """
 
 import copy

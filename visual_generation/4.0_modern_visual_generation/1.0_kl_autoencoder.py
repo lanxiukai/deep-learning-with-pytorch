@@ -3,6 +3,10 @@
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 3.617 M total parameters (autoencoder).
 Auxiliary discriminator: 0.661 M parameters.
+
+Prepare the AFHQv2 cache with tool_scripts/download_dataset.py --dataset afhqv2.
+LPIPS requires pretrained weights. Preserve a named copy of the trained codec
+before training a latent generator so its evaluation can reuse the same codec.
 """
 
 import copy

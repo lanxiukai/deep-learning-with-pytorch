@@ -1,4 +1,9 @@
-"""Generate and evaluate class-conditional consistency_distillation images."""
+"""Generate and evaluate class-conditional consistency_distillation images.
+
+Run 6.0_consistency_distillation.py first to create CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
+"""
 
 import torch
 

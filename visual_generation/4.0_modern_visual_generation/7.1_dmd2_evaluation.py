@@ -1,4 +1,9 @@
-"""Generate and evaluate class-conditional dmd2 images."""
+"""Generate and evaluate class-conditional dmd2 images.
+
+Run 7.0_dmd2.py first to create CHECKPOINT.
+Train CLASS_EVALUATOR first with:
+    python -m dl_utils.diffusion.classifiers
+"""
 
 import torch
 
