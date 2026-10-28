@@ -5,8 +5,9 @@ previews and descending-time DDIM trajectories reuse evaluation samples without
 additional model predictions. Row labels identify requested classes.
 
 Run 2.0_class_conditional_ddpm.py before this entry to create CHECKPOINT.
-Train CLASS_EVALUATOR first with:
-    python -m dl_utils.diffusion.classifiers
+Category accuracy is disabled by default. To enable it, train the independent
+evaluator with python -m dl_utils.diffusion.classifiers, then set CLASS_EVALUATOR
+to output/diffusion/class_evaluator/latest.pth.
 """
 
 import torch
@@ -36,7 +37,9 @@ METHOD = "ddim"
 STEPS = 50
 ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 GUIDANCE = 3.0
-CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
+# Optional category accuracy: set to output/diffusion/class_evaluator/latest.pth
+# after training the independent evaluator.
+CLASS_EVALUATOR = None
 
 
 def _select_class_samples(labels, counts, limit):
@@ -55,7 +58,9 @@ def main():
     device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
     diffusion = GaussianDiffusion(**state["algorithm"]["diffusion"]).to(device)
-    evaluator, _ = load_model(CLASS_EVALUATOR, device)
+    evaluator = None
+    if CLASS_EVALUATOR is not None:
+        evaluator, _ = load_model(CLASS_EVALUATOR, device)
     output_dir = CHECKPOINT.parent / f"evaluation_{SPLIT}"
     class_names = state["data_config"].get("classes", CLASSES)
     previews = [[] for _ in class_names]
