@@ -3,11 +3,12 @@
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 31.109 M total parameters.
 
-Each epoch saves ema.pth, training_checkpoint.pth and training/metrics.{csv,png}.
+Each epoch saves ema.pth, training.pth and training/metrics.{csv,png}.
 Before training, training/noise_schedule.png records the diffusion coefficients.
 Training MSE is grouped by timestep, conditioning branch and retained class.
-Periodic EMA previews share fixed noise across classes; a fixed validation batch
-measures conditional noise MSE. Both diagnostics also run at the first/last epoch.
+EMA previews and fixed-batch validation are disabled by default. A positive
+PREVIEW_EVERY_EPOCHS enables both at the first/last epoch and that interval.
+Class-row previews share fixed noise; validation measures conditional noise MSE.
 RESUME_FROM restores full state and resumes from the next epoch.
 """
 
@@ -30,9 +31,11 @@ from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 from dl_utils.training.session import TrainingSession
 
-# Paths and data
-DATA_DIR = infer_project_root() / "data/afhqv2-128"
-OUTPUT_DIR = infer_project_root() / "output/diffusion/class_conditional_ddpm"
+PROJECT_ROOT = infer_project_root()
+DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
+OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/class_conditional_ddpm"
+
+# Data configuration
 IMAGE_SIZE = 128
 BATCH_SIZE = 16
 NUM_WORKERS = 4
@@ -42,26 +45,31 @@ SEED = 42
 # Training configuration
 EPOCHS = 100
 LEARNING_RATE = 2e-4
+# Keep 2e-4 through epoch 90; apply the factor from epoch 91 onward.
+LR_DECAY_EPOCH = 90
+LR_DECAY_FACTOR = 0.25
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
-# Optional: resume from OUTPUT_DIR / "training_checkpoint.pth".
+# Optional: resume from OUTPUT_DIR / "training.pth".
 RESUME_FROM = None
 
-# Algorithm configuration
-LABEL_DROPOUT = 0.1
-NUM_DIFFUSION_STEPS = 1000
+# Fixed linear noise schedule, matching the unconditional DDPM lesson.
+NUM_DIFFUSION_STEPS = 850
 BETA_START = 1e-4
-BETA_END = 0.02
+BETA_END = 0.017
 
-# Fixed-noise EMA previews; each row is a class and each column reuses its noise.
-PREVIEW_EVERY_EPOCHS = 5
+# Classifier-free guidance training configuration.
+LABEL_DROPOUT = 0.1
+
+# Set 0 to disable image previews and fixed-batch validation, including endpoints.
+# A positive interval enables both diagnostics on the same epochs.
+PREVIEW_EVERY_EPOCHS = 0
 PREVIEW_SAMPLES_PER_CLASS = 2
 PREVIEW_STEPS = 20
 PREVIEW_GUIDANCE = 3.0
 PREVIEW_SEED = 123
 
-# One fixed validation batch; this is a diagnostic, not a full validation score.
-VALIDATION_EVERY_EPOCHS = 5
+# One fixed validation batch, enabled by the shared preview interval above.
 VALIDATION_BATCH_SIZE = 16
 VALIDATION_SEED = 456
 
@@ -78,6 +86,9 @@ def _training_config(model, diffusion_config):
         "horizontal_flip": HORIZONTAL_FLIP,
         "seed": SEED,
         "learning_rate": LEARNING_RATE,
+        "lr_decay_epoch": LR_DECAY_EPOCH,
+        "lr_decay_factor": LR_DECAY_FACTOR,
+        "lr_schedule": "constant" if LR_DECAY_FACTOR == 1.0 else "step",
         "weight_decay": WEIGHT_DECAY,
         "ema_decay": EMA_DECAY,
         "label_dropout": LABEL_DROPOUT,
@@ -88,7 +99,6 @@ def _training_config(model, diffusion_config):
         "preview_steps": PREVIEW_STEPS,
         "preview_guidance": PREVIEW_GUIDANCE,
         "preview_seed": PREVIEW_SEED,
-        "validation_every_epochs": VALIDATION_EVERY_EPOCHS,
         "validation_batch_size": VALIDATION_BATCH_SIZE,
         "validation_seed": VALIDATION_SEED,
     }
@@ -157,15 +167,16 @@ def main():
         batch_size=BATCH_SIZE,
     )
     # Each column starts from the same noise in every class row.
-    preview_generator = torch.Generator().manual_seed(PREVIEW_SEED)
+    preview_generator = torch.Generator(device=device).manual_seed(PREVIEW_SEED)
     preview_noise = torch.randn(
         PREVIEW_SAMPLES_PER_CLASS,
         3,
         IMAGE_SIZE,
         IMAGE_SIZE,
+        device=device,
         generator=preview_generator,
     ).repeat(NUM_CLASSES, 1, 1, 1)
-    preview_labels = torch.arange(NUM_CLASSES).repeat_interleave(
+    preview_labels = torch.arange(NUM_CLASSES, device=device).repeat_interleave(
         PREVIEW_SAMPLES_PER_CLASS
     )
     metrics = TrainingMetrics(
@@ -186,7 +197,7 @@ def main():
         optimizers={"optimizer": optimizer},
         checkpoint_every_epochs=1,
         checkpoint_dir=OUTPUT_DIR,
-        checkpoint_name="training_checkpoint.pth",
+        checkpoint_name="training.pth",
         metadata=_training_config(model, diffusion_config),
     )
     start_epoch, state = session.start(
@@ -194,20 +205,25 @@ def main():
         initial_state={
             "history": metrics.history,
             "global_step": 0,
-            "preview_noise": preview_noise,
-            "preview_labels": preview_labels,
-            "validation_batch": _fixed_validation_batch(diffusion.num_steps),
+            "preview_noise": preview_noise.cpu(),
+            "preview_labels": preview_labels.cpu(),
+            "validation_batch": (
+                _fixed_validation_batch(diffusion.num_steps)
+                if PREVIEW_EVERY_EPOCHS > 0
+                else None
+            ),
         },
     )
     metrics.history = state["history"]
     preview_noise = state["preview_noise"].to(device)
     preview_labels = state["preview_labels"].to(device)
-    validation = {
-        name: tensor.to(device) for name, tensor in state["validation_batch"].items()
-    }
-    validation_noisy = diffusion.q_sample(
-        validation["images"], validation["time_steps"], validation["noise"]
-    )
+    validation = state["validation_batch"]
+    validation_noisy = None
+    if validation is not None:
+        validation = {name: tensor.to(device) for name, tensor in validation.items()}
+        validation_noisy = diffusion.q_sample(
+            validation["images"], validation["time_steps"], validation["noise"]
+        )
     save_noise_schedule(diffusion, training_dir / "noise_schedule.png")
     with tqdm(
         total=EPOCHS * len(loader),
@@ -218,6 +234,11 @@ def main():
     ) as progress:
         for epoch in range(start_epoch, EPOCHS + 1):
             model.train()
+            learning_rate = LEARNING_RATE * (
+                LR_DECAY_FACTOR if epoch > LR_DECAY_EPOCH else 1.0
+            )
+            for group in optimizer.param_groups:
+                group["lr"] = learning_rate
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
             metrics.reset()
             for images, labels in loader:
@@ -227,10 +248,12 @@ def main():
                 condition_labels = drop_class_labels(
                     labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
-                time = torch.randint(diffusion.num_steps, (len(images),), device=device)
+                time_steps = torch.randint(
+                    diffusion.num_steps, (len(images),), device=device
+                )
                 noise = torch.randn_like(images)
-                noisy = diffusion.q_sample(images, time, noise)
-                prediction = model(noisy, time, condition_labels)
+                noisy = diffusion.q_sample(images, time_steps, noise)
+                prediction = model(noisy, time_steps, condition_labels)
                 per_image_mse = (
                     F.mse_loss(prediction, noise, reduction="none").flatten(1).mean(1)
                 )
@@ -243,12 +266,12 @@ def main():
                 update_time_bins(
                     metrics,
                     per_image_mse,
-                    time / diffusion.num_steps,
+                    time_steps / diffusion.num_steps,
                     "mse",
                 )
                 _update_condition_metrics(metrics, per_image_mse, condition_labels)
                 progress.set_postfix(
-                    metrics.postfix("mse", "label_dropout_rate"), refresh=False
+                    metrics.postfix("mse"), refresh=False
                 )
                 state["global_step"] += 1
                 progress.update(1)
@@ -262,7 +285,9 @@ def main():
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
             )
-            if epoch == 1 or epoch % VALIDATION_EVERY_EPOCHS == 0 or epoch == EPOCHS:
+            if PREVIEW_EVERY_EPOCHS > 0 and (
+                epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS
+            ):
                 # One EMA forward on fixed true labels, with no CFG or backprop.
                 with torch.no_grad():
                     validation_prediction = ema(
@@ -272,8 +297,6 @@ def main():
                         validation_prediction, validation["noise"]
                     )
                 metrics.update(len(validation_noisy), validation_mse=validation_loss)
-            metrics.save(epoch)
-            if epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS:
                 generated = diffusion.sample(
                     ema,
                     preview_noise,
@@ -294,6 +317,7 @@ def main():
                     ],
                     dpi=120,
                 )
+            metrics.save(epoch)
             session.checkpoint(epoch, state)
 
 
