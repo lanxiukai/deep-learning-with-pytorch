@@ -2,8 +2,8 @@
 
 Run 4.0_sit.py first. CODEC_CHECKPOINT must select the exact
 codec used to train that generator; latent_scale comes from CHECKPOINT.
-Train CLASS_EVALUATOR first with:
-    python -m dl_utils.diffusion.classifiers
+Train CLASS_EVALUATOR first with classifiers.train_evaluator(),
+passing the training configuration from the caller.
 """
 
 import torch

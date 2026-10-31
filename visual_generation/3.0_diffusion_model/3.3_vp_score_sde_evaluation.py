@@ -2,7 +2,7 @@
 
 Run 3.0_vp_score_sde.py first. For positive GUIDANCE, also train
 3.1_noisy_classifier.py for CLASSIFIER_CHECKPOINT and the independent clean
-CLASS_EVALUATOR with python -m dl_utils.diffusion.classifiers.
+CLASS_EVALUATOR through classifiers.train_evaluator() with caller-owned settings.
 """
 
 import torch

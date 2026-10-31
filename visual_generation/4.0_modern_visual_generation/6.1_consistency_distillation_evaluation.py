@@ -1,8 +1,8 @@
 """Generate and evaluate class-conditional consistency_distillation images.
 
 Run 6.0_consistency_distillation.py first to create CHECKPOINT.
-Train CLASS_EVALUATOR first with:
-    python -m dl_utils.diffusion.classifiers
+Train CLASS_EVALUATOR first with classifiers.train_evaluator(),
+passing the training configuration from the caller.
 """
 
 import torch

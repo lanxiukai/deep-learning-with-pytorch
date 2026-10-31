@@ -8,8 +8,8 @@ Metrics use real-class evaluation samples, excluding the null-label preview.
 
 Run 2.0_class_conditional_ddpm.py before this entry to create CHECKPOINT.
 Category accuracy is disabled by default. To enable it, train the independent
-evaluator with python -m dl_utils.diffusion.classifiers, then set CLASS_EVALUATOR
-to output/diffusion/class_evaluator/latest.pth.
+evaluator through classifiers.train_evaluator() with caller-owned settings,
+then set CLASS_EVALUATOR to its checkpoint.
 """
 
 import torch

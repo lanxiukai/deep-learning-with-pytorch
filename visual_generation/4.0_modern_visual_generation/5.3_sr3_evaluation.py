@@ -4,7 +4,7 @@ Run 5.2_sr3.py first. LOW_CHECKPOINT=None uses real downsampled
 observations. For a generated-condition cascade, train the foundation lesson
 2.0_class_conditional_ddpm.py with IMAGE_SIZE=64 and a separate OUTPUT_DIR,
 then set LOW_CHECKPOINT to its ema.pth. When CLASS_EVALUATOR is set, train it
-first with python -m dl_utils.diffusion.classifiers.
+first with classifiers.train_evaluator() using caller-owned settings.
 """
 
 import torch
