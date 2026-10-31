@@ -1,7 +1,8 @@
-"""Clean/noisy image classifiers, shared evaluator training and held-out metrics."""
+"""Classifier models and reusable routines configured explicitly by callers."""
 
 import copy
 import json
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F
@@ -9,11 +10,10 @@ from torch import nn
 from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_model, save_model
-from dl_utils.diffusion.data import NUM_CLASSES, make_loader
+from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.reporting import save_classifier_panels
 from dl_utils.diffusion.unet import SinusoidalTimeEmbedding, TimeResidualBlock
 from dl_utils.filesystem.directories import reset_dir
-from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
@@ -49,16 +49,9 @@ class ImageClassifier(nn.Module):
         return self.output(x.mean((-2, -1)))
 
 
-EPOCHS = 100
-LEARNING_RATE = 2e-4
-OUTPUT_DIR = infer_project_root() / "output/diffusion/class_evaluator"
-SPLIT = "validation"
-
-
 @torch.no_grad()
-def classifier_metrics(
-    model, loader, device, sde=None, *, noise_times=(0.001, 0.2, 0.5, 0.9), seed=123
-):
+def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
+    """Measure held-out classification using the caller's noise times and seed."""
     torch.manual_seed(seed)
     was_training = model.training
     model.eval()
@@ -105,29 +98,48 @@ def classifier_metrics(
     return results
 
 
-def train_evaluator():
-    """Train the independent clean-image classifier and save its EMA weights."""
-    torch.manual_seed(42)
-    training_dir = OUTPUT_DIR / "training"
+def train_evaluator(
+    model,
+    loader,
+    device,
+    *,
+    epochs,
+    learning_rate,
+    weight_decay,
+    ema_decay,
+    seed,
+    output_dir,
+    data_root,
+    augment,
+):
+    """Train a clean-image evaluator using caller-owned objects and configuration.
+
+    The caller constructs the model and training loader, and supplies every run
+    setting. Return the saved EMA checkpoint path, which other callers may reuse.
+    """
+    torch.manual_seed(seed)
+    output_dir = Path(output_dir)
+    training_dir = output_dir / "training"
     reset_dir(training_dir)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = ImageClassifier(noisy=False).to(device)
+    model = model.to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
-    loader = make_loader()
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=learning_rate, weight_decay=weight_decay
+    )
     metrics = TrainingMetrics(
         training_dir, {"Cross entropy": ["cross_entropy"], "Accuracy": ["accuracy"]}
     )
+    checkpoint = output_dir / "latest.pth"
     with tqdm(
-        total=EPOCHS * len(loader),
-        desc=f"Epoch 1/{EPOCHS}",
+        total=epochs * len(loader),
+        desc=f"Epoch 1/{epochs}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for epoch in range(1, EPOCHS + 1):
+        for epoch in range(1, epochs + 1):
             model.train()
             metrics.reset()
-            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            progress.set_description(f"Epoch {epoch}/{epochs}", refresh=False)
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
                 logits = model(images)
@@ -135,7 +147,7 @@ def train_evaluator():
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
-                update_ema(ema, model, 0.999)
+                update_ema(ema, model, ema_decay)
                 metrics.update(
                     len(images),
                     cross_entropy=loss,
@@ -147,28 +159,36 @@ def train_evaluator():
                 progress.update(1)
             metrics.save(epoch)
             save_model(
-                OUTPUT_DIR / "latest.pth", ema, "classifier", task="class_evaluator"
+                checkpoint,
+                ema,
+                "classifier",
+                task="class_evaluator",
+                data_root=data_root,
+                augment=augment,
             )
+    return checkpoint
 
 
-def evaluate_evaluator():
-    """Check the saved evaluator on held-out images and write its metrics."""
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model, _ = load_model(OUTPUT_DIR / "latest.pth", device)
-    output = OUTPUT_DIR / f"evaluation_{SPLIT}"
+def evaluate_evaluator(
+    checkpoint,
+    loader,
+    device,
+    *,
+    output_dir,
+    split,
+    noise_times,
+    seed,
+    sde=None,
+):
+    """Evaluate saved classifier weights using the caller's loader and settings."""
+    model, _ = load_model(checkpoint, device)
+    output = Path(output_dir)
     reset_dir(output)
-    metrics = classifier_metrics(model, make_loader(split=SPLIT), device)
+    metrics = classifier_metrics(
+        model, loader, device, sde, noise_times=noise_times, seed=seed
+    )
     (output / "metrics.json").write_text(
-        json.dumps({"split": SPLIT, "metrics": metrics}, indent=2) + "\n"
+        json.dumps({"split": split, "metrics": metrics}, indent=2) + "\n"
     )
     save_classifier_panels(metrics, output)
     return metrics
-
-
-def main():
-    train_evaluator()
-    evaluate_evaluator()
-
-
-if __name__ == "__main__":
-    main()

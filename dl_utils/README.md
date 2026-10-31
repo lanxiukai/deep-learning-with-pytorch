@@ -77,9 +77,11 @@ environment or dependency workflow.
   [evaluation.py](diffusion/evaluation.py) supplies Clean-FID features,
   distribution metrics, held-out generation reports and super-resolution
   evaluation. [classifiers.py](diffusion/classifiers.py) owns the clean/noisy
-  classifier definitions, shared category evaluator training and held-out
-  classifier metrics. Run `python -m dl_utils.diffusion.classifiers`
-  to train and validate it; importing the module does not start training.
+  classifier definitions, reusable evaluator training and held-out classifier
+  metrics. Callers supply their own model, data loaders, device, training
+  hyperparameters, output paths, split, noise times and seed. The module has no
+  standalone training entry or shared run configuration; evaluator weights may
+  still be reused across generation lessons.
   Foundation lessons use script constants and direct training/sampling
   calls. Modern lessons follow the same approach: their entries expose codec,
   transformer, super-resolution and distillation objectives directly. Shared
