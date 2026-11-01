@@ -10,7 +10,7 @@ import torch
 from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.evaluation import evaluate_generation
-from dl_utils.diffusion.score_sde import VPSDE, sample_score_model
+from dl_utils.diffusion.score_sde import VPSDE
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
@@ -47,9 +47,8 @@ def main():
         noise = torch.randn(
             count, 3, model.sample_size, model.sample_size, device=device
         )
-        return sample_score_model(
+        return sde.sample(
             model,
-            sde,
             noise,
             steps=STEPS,
             solver=SOLVER,
@@ -57,6 +56,7 @@ def main():
             labels=labels,
             guidance=GUIDANCE,
             time_min=state["algorithm"].get("time_min", 1e-3),
+            time_embedding_scale=state["algorithm"]["time_embedding_scale"],
         )
 
     evaluate_generation(

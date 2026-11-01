@@ -40,6 +40,8 @@ EMA_DECAY = 0.999
 BETA_MIN = 0.1
 BETA_MAX = 20.0
 TIME_MIN = 1e-3
+# Scale continuous time for the U-Net embedding without changing the VP process.
+TIME_EMBEDDING_SCALE = 1000.0
 
 
 def main():
@@ -85,7 +87,7 @@ def main():
                 )
                 noise = torch.randn_like(images)
                 noisy, _, sigma = sde.marginal_sample(images, time, noise)
-                score = model(noisy, time * 1000)
+                score = model(noisy, time * TIME_EMBEDDING_SCALE)
                 loss = F.mse_loss(sigma * score, -noise)
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -107,6 +109,7 @@ def main():
                 task="vp",
                 sde={"beta_min": BETA_MIN, "beta_max": BETA_MAX},
                 time_min=TIME_MIN,
+                time_embedding_scale=TIME_EMBEDDING_SCALE,
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
             )
