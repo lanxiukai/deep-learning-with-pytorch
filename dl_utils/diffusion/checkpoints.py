@@ -1,12 +1,15 @@
 """Shared EMA checkpoints and on-demand construction of diffusion/flow models."""
 
+import math
 import uuid
 from importlib import import_module
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from dl_utils.diffusion.data import DATA_DIR, data_config
+from dl_utils.training.checkpoints import atomic_torch_save
 
 if TYPE_CHECKING:
     from dl_utils.diffusion.kl_autoencoder import KLPerceptualAutoencoder
@@ -33,7 +36,7 @@ def build_model(kind, config):
 
         return constructor(
             DiffusionUNet(**config["network_config"]),
-            sigma_data=config.get("sigma_data", 0.5),
+            sigma_data=config["sigma_data"],
         )
     return constructor(**config)
 
@@ -43,12 +46,12 @@ def save_model(
 ):
     """Save EMA weights using an explicit model kind.
 
-    Foundation tasks keep algorithm settings nested with their dataset metadata;
-    latent, super-resolution and distillation entries keep extra fields at the
-    top level. Both existing checkpoint layouts remain readable unchanged.
+    Foundation task settings are stored under algorithm. Modern lessons pass
+    their explicit recipe and dependency records as top-level metadata.
     """
     config = model.config()
     state = {
+        "checkpoint_id": uuid.uuid4().hex,
         "kind": kind,
         "model_config": config,
         "ema": model.state_dict(),
@@ -60,7 +63,6 @@ def save_model(
     }
     if task is not None:
         state.update(
-            checkpoint_id=uuid.uuid4().hex,
             algorithm={
                 "task": task,
                 "conditional": config.get("num_classes") is not None,
@@ -69,7 +71,7 @@ def save_model(
         )
     else:
         state.update(metadata)
-    torch.save(state, path)
+    atomic_torch_save(state, path)
 
 
 def load_model(path, device: str | torch.device = "cpu") -> tuple[Any, dict[str, Any]]:
@@ -80,6 +82,57 @@ def load_model(path, device: str | torch.device = "cpu") -> tuple[Any, dict[str,
     return model.to(device).eval().requires_grad_(False), state
 
 
-def load_codec(path, device) -> tuple[KLPerceptualAutoencoder, float]:
+def checkpoint_reference(path, state=None):
+    """Identify a saved dependency snapshot independently of its file location."""
+    if state is None:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    identity = state["checkpoint_id"]
+    if not isinstance(identity, str) or not identity:
+        raise ValueError("checkpoint_id must be a nonempty snapshot identifier.")
+    return {
+        "checkpoint_id": identity,
+        "kind": state["kind"],
+        "model_config": state["model_config"],
+    }
+
+
+def validate_latent_codec(model, codec):
+    """Check the spatial and channel contract before latent generation."""
+    if (model.in_channels, model.sample_size) != (
+        codec.latent_channels,
+        codec.latent_size,
+    ):
+        raise ValueError("Generator channels or spatial size do not match the codec.")
+
+
+def snapshot_checkpoint(source, destination, *, expected=None):
+    """Preserve a frozen dependency alongside the model that uses its coordinates."""
+    state = torch.load(source, map_location="cpu", weights_only=True)
+    reference = checkpoint_reference(source, state)
+    if expected is not None and reference != expected:
+        raise ValueError("Dependency changed after it was loaded.")
+    destination = Path(destination)
+    if destination.exists():
+        if checkpoint_reference(destination) != reference:
+            raise ValueError(
+                "Run directory contains another dependency; use a separate OUTPUT_DIR."
+            )
+    else:
+        atomic_torch_save(state, destination)
+    return reference
+
+
+def load_codec(path, device, *, expected=None) -> tuple[KLPerceptualAutoencoder, float]:
     codec, state = load_model(path, device)
-    return codec, state["latent_scale"]
+    if state["kind"] != "autoencoder":
+        raise ValueError("A latent generator requires an autoencoder checkpoint.")
+    reference = checkpoint_reference(path, state)
+    if expected is not None and reference != expected:
+        raise ValueError(
+            "Codec checkpoint does not match the generator's training codec."
+        )
+    scale = float(state["latent_scale"])
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("The calibrated latent scale must be finite and positive.")
+    codec.checkpoint_reference = reference
+    return codec, scale

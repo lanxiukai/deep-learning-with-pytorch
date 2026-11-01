@@ -7,8 +7,8 @@ from torch import nn
 from torchvision.utils import save_image
 from tqdm import tqdm
 
+from dl_utils.diffusion.evaluation import prepare_evaluation_dir
 from dl_utils.diffusion.reporting import evaluation_metric_limits
-from dl_utils.filesystem.directories import reset_dir
 from dl_utils.plot.curves import save_metric_summary
 
 
@@ -42,6 +42,10 @@ class KLPerceptualAutoencoder(nn.Module):
         image_size=128,
     ):
         super().__init__()
+        if downsample_steps < 0 or image_size % 2**downsample_steps:
+            raise ValueError(
+                "image_size must be divisible by the codec downsampling factor."
+            )
         self.latent_channels, self.image_size = latent_channels, image_size
         self.latent_size = image_size // 2**downsample_steps
         self._config = {
@@ -50,7 +54,7 @@ class KLPerceptualAutoencoder(nn.Module):
             "downsample_steps": downsample_steps,
             "image_size": image_size,
         }
-        encoder = [nn.Conv2d(3, hidden_channels, 3, padding=1)]
+        encoder: list[nn.Module] = [nn.Conv2d(3, hidden_channels, 3, padding=1)]
         for _ in range(downsample_steps):
             encoder.extend(
                 [
@@ -67,7 +71,9 @@ class KLPerceptualAutoencoder(nn.Module):
             ]
         )
         self.encoder = nn.Sequential(*encoder)
-        decoder = [nn.Conv2d(latent_channels, hidden_channels, 3, padding=1)]
+        decoder: list[nn.Module] = [
+            nn.Conv2d(latent_channels, hidden_channels, 3, padding=1)
+        ]
         for _ in range(downsample_steps):
             decoder.extend(
                 [
@@ -113,6 +119,7 @@ class KLPerceptualAutoencoder(nn.Module):
 class PatchDiscriminator(nn.Module):
     def __init__(self, width=64):
         super().__init__()
+        self._config = {"width": width}
         self.net = nn.Sequential(
             nn.Conv2d(3, width, 4, 2, 1),
             nn.LeakyReLU(0.2),
@@ -122,6 +129,9 @@ class PatchDiscriminator(nn.Module):
             nn.LeakyReLU(0.2),
             nn.Conv2d(4 * width, 1, 3, padding=1),
         )
+
+    def config(self):
+        return dict(self._config)
 
     def forward(self, x):
         return self.net(x)
@@ -164,8 +174,16 @@ def latent_statistics(model, loader, device):
 
 
 @torch.no_grad()
-def evaluate_reconstruction(model, loader, output_dir, *, seed=123, num_preview=16):
-    reset_dir(output_dir)
+def evaluate_reconstruction(
+    model,
+    loader,
+    output_dir,
+    *,
+    seed=123,
+    num_preview=16,
+    metadata=None,
+):
+    output_dir = prepare_evaluation_dir(output_dir)
     torch.manual_seed(seed)
     device = next(model.parameters()).device
     perceptual = PerceptualLoss().to(device)
@@ -213,6 +231,18 @@ def evaluate_reconstruction(model, loader, output_dir, *, seed=123, num_preview=
         metrics = {name: value / count for name, value in totals.items()}
         metrics["examples"] = count
         (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+        (output_dir / "protocol.json").write_text(
+            json.dumps(
+                {
+                    "seed": seed,
+                    "posterior": "mean and random sample",
+                    "range": [-1, 1],
+                    **(metadata or {}),
+                },
+                indent=2,
+            )
+            + "\n"
+        )
         save_metric_summary(
             metrics, output_dir, limits=evaluation_metric_limits(metrics)
         )

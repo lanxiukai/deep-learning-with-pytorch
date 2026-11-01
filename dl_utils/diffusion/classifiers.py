@@ -71,6 +71,10 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
                 images, labels = images.to(device), labels.to(device)
                 t = torch.full((len(images),), time, device=device)
                 if model.noisy:
+                    if sde is None:
+                        raise ValueError(
+                            "An SDE is required to evaluate a noisy classifier."
+                        )
                     images = sde.marginal_sample(images, t)[0]
                 logits = model(images, t * 1000).float()
                 loss_sum += F.cross_entropy(logits, labels, reduction="sum").item()

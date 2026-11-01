@@ -3,6 +3,7 @@
 import json
 from itertools import zip_longest
 from pathlib import Path
+from typing import cast
 
 import torch
 import torch.nn.functional as F
@@ -67,7 +68,7 @@ class AFHQImages(Dataset):
         ) as image:
             if image.size != (128, 128) or image.mode != "RGB":
                 raise ValueError("Expected a prepared 128x128 RGB image.")
-            tensor = self.transform(image)
+            tensor = cast(torch.Tensor, self.transform(image))
         if self.image_size == 64:
             tensor = low_resolution(tensor.unsqueeze(0)).squeeze(0)
         return tensor, label

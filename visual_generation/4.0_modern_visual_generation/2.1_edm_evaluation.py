@@ -7,7 +7,7 @@ passing the training configuration from the caller.
 
 import torch
 
-from dl_utils.diffusion.checkpoints import load_model
+from dl_utils.diffusion.checkpoints import checkpoint_reference, load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.edm import sample_edm
 from dl_utils.diffusion.evaluation import evaluate_generation
@@ -33,6 +33,7 @@ SOLVER = "heun"
 def main():
     device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
+    recipe = state["algorithm"]
     evaluator, _ = load_model(CLASS_EVALUATOR, device)
 
     def sample(count, labels):
@@ -62,6 +63,21 @@ def main():
         evaluator,
         seed=SEED,
         num_preview=NUM_PREVIEW,
+        metadata={
+            "algorithm": "edm",
+            "checkpoint": checkpoint_reference(CHECKPOINT, state),
+            "training_algorithm": recipe,
+            "split": SPLIT,
+            "sampler": {
+                "name": SOLVER,
+                "steps": STEPS,
+                "sigma_min": SIGMA_MIN,
+                "sigma_max": SIGMA_MAX,
+                "rho": RHO,
+            },
+        },
+        counted_models={"generator": model},
+        conditional=True,
     )
 
 

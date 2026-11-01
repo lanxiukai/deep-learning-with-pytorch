@@ -4,8 +4,7 @@ Run 1.0_kl_autoencoder.py first to create CHECKPOINT. Reconstruction LPIPS
 requires pretrained weights.
 """
 
-
-from dl_utils.diffusion.checkpoints import load_model
+from dl_utils.diffusion.checkpoints import checkpoint_reference, load_model
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.kl_autoencoder import evaluate_reconstruction
 from dl_utils.filesystem.project_root import infer_project_root
@@ -24,6 +23,7 @@ SPLIT = "validation"
 def main():
     device = try_gpu()
     model, state = load_model(CHECKPOINT, device)
+    recipe = state["algorithm"]
     evaluate_reconstruction(
         model,
         make_loader(
@@ -35,6 +35,11 @@ def main():
         CHECKPOINT.parent / f"evaluation_{SPLIT}",
         seed=SEED,
         num_preview=NUM_PREVIEW,
+        metadata={
+            "split": SPLIT,
+            "checkpoint": checkpoint_reference(CHECKPOINT, state),
+            "training_algorithm": recipe,
+        },
     )
 
 

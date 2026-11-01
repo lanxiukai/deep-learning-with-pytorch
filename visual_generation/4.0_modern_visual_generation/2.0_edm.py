@@ -9,11 +9,12 @@ import copy
 import torch
 from tqdm import tqdm
 
+from dl_utils.diffusion import checkpoints
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.edm import EDMPreconditioner
+from dl_utils.diffusion.training import TrainingRun
 from dl_utils.diffusion.unet import DiffusionUNet
-from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -22,6 +23,7 @@ from dl_utils.training.ema import update_ema
 # Paths and data
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/edm"
+RESUME_FROM = None  # Set to a training.pth file to resume an epoch boundary.
 BATCH_SIZE = 16
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
@@ -41,8 +43,6 @@ SIGMA_DATA = 0.5
 
 def main():
     torch.manual_seed(SEED)
-    training_dir = OUTPUT_DIR / "training"
-    reset_dir(training_dir)
     device = try_gpu()
     model = EDMPreconditioner(
         DiffusionUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
@@ -57,17 +57,51 @@ def main():
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
+    recipe = {
+        "task": "edm",
+        "data": checkpoints.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
+        "conditional": True,
+        "model_config": model.config(),
+        "seed": SEED,
+        "batch_size": BATCH_SIZE,
+        "num_workers": NUM_WORKERS,
+        "horizontal_flip": HORIZONTAL_FLIP,
+        "optimizer": {
+            "name": "AdamW",
+            "lr": LEARNING_RATE,
+            "weight_decay": WEIGHT_DECAY,
+        },
+        "ema_decay": EMA_DECAY,
+        "noise_distribution": {
+            "name": "log_normal",
+            "mean": LOG_SIGMA_MEAN,
+            "std": LOG_SIGMA_STD,
+        },
+        "sigma_data": SIGMA_DATA,
+        "noise_embedding": "250 * log(sigma), before U-Net's division by 1000",
+        "objective": "EDM weighted pixel MSE",
+        "classifier_free_guidance": False,
+    }
+    run = TrainingRun(
+        OUTPUT_DIR,
+        models={"model": model, "ema": ema},
+        optimizers={"optimizer": optimizer},
+        recipe=recipe,
+        resume_from=RESUME_FROM,
+    )
     metrics = TrainingMetrics(
-        training_dir,
+        run.training_dir,
         {"Weighted denoising objective": ["loss"], "Unweighted denoising MSE": ["mse"]},
     )
+    run.restore_metrics(metrics)
+    step = run.state.get("step", 0)
     with tqdm(
-        total=EPOCHS * len(loader),
+        total=max(0, EPOCHS - run.start_epoch) * len(loader),
         desc=f"Epoch 1/{EPOCHS}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for epoch in range(1, EPOCHS + 1):
+        for epoch in range(run.start_epoch + 1, EPOCHS + 1):
             model.train()
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
             metrics.reset()
@@ -87,6 +121,7 @@ def main():
                 loss.backward()
                 optimizer.step()
                 update_ema(ema, model, EMA_DECAY)
+                step += 1
                 metrics.update(
                     len(images), loss=loss, mse=(denoised - images).square().mean()
                 )
@@ -98,8 +133,10 @@ def main():
                 "edm",
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
+                algorithm=recipe,
             )
             metrics.save(epoch)
+            run.save(epoch, metrics=metrics, step=step)
 
 
 if __name__ == "__main__":

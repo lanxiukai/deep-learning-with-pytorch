@@ -328,7 +328,7 @@ class DiffusionUNet(nn.Module):
                     residual=self.residual_resampling,
                 )
             )  # (B, C[level], R, R) -> (B, C[level+1], R/2, R/2) if has_next
-               # else (B, C[level], R, R)
+            # else (B, C[level], R, R)
 
     def _build_middle(self, time_dim):
         # Shared core: preserve resolution; middle attention is always enabled.
@@ -364,8 +364,8 @@ class DiffusionUNet(nn.Module):
                     scale=self.residual_scale,
                 )
             )  # decoder_input[level] = cat(up[level + 1], skip[level])
-               # Here up[len(hidden_dims)] denotes the middle output.
-               # (B, 2*C[level], R, R) -> (B, C[level], R, R)
+            # Here up[len(hidden_dims)] denotes the middle output.
+            # (B, 2*C[level], R, R) -> (B, C[level], R, R)
             self.upsample.append(
                 Resample(
                     channels,
@@ -375,7 +375,7 @@ class DiffusionUNet(nn.Module):
                     residual=self.residual_resampling,
                 )
             )  # (B, C[level], R, R) -> (B, C[level-1], 2R, 2R) if has_next
-               # else (B, C[level], R, R)
+            # else (B, C[level], R, R)
 
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
@@ -402,6 +402,7 @@ class DiffusionUNet(nn.Module):
         # Optional: skip both condition branches for unconditional DDPM/DDIM.
         # Category condition: additive or retained as cross-attention context.
         if self.class_embedding is not None:
+            assert self.num_classes is not None
             if labels is None:
                 labels = torch.full(
                     (len(images),),

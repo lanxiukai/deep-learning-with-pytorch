@@ -3,8 +3,6 @@
 This README is the operating index for repository-level tools: dataset
 preparation, cloud GPU entry points, environment inspection, and standalone
 visualizations. Dataset and cloud commands describe their options with `--help`.
-The shared category evaluator lives in
-[classifiers.py](../dl_utils/diffusion/classifiers.py).
 
 ## Running tools
 
@@ -25,7 +23,6 @@ bash tool_scripts/cloud_gpu/setup_cloud_gpu.sh --help
 |---|---|---|
 | Inspect the local PyTorch/CUDA runtime | `pytorch_test.py` | Read-only |
 | Download or prepare a lesson dataset | `download_dataset.py` | Downloads data and may build derived caches |
-| Train and validate the shared category evaluator | [Classifier module](../dl_utils/diffusion/classifiers.py) | Writes evaluator checkpoints and held-out classification reports |
 | Create a local visualization | `sgd_animation.py` or `word_frequency.py` | Downloads data when needed and writes under `output/` |
 | Prepare an existing cloud RTX 5080/5090 host | [Cloud GPU tools](cloud_gpu/README.md) | Installs host prerequisites and synchronizes selected project dependencies |
 
@@ -42,8 +39,7 @@ Cloud-specific setup and future cloud utilities belong in
 [cloud_gpu/](cloud_gpu/README.md). Its guide covers environment installation,
 optional dependencies, prepared datasets, short validation runs, training,
 checkpoint recovery, and result transfer. Model-specific training and evaluation
-remain in the numbered lesson directories; shared category evaluator tools live
-in [classifiers.py](../dl_utils/diffusion/classifiers.py). The
+remain in the numbered lesson directories. The
 [style-based GAN lessons](../visual_generation/1.0_generative_adversarial_network/)
 describe fixed-resolution refinement in their module docstrings and `--help`.
 
@@ -133,27 +129,5 @@ host. Both lesson series use `DATA_DIR` in
 source/cache paths or worker counts remains available
 through [prepare_afhqv2_cache](../dl_utils/data/datasets/afhq.py).
 
-## Shared category evaluator
-
-The shared [classifier module](../dl_utils/diffusion/classifiers.py)
-trains one independent clean-image classifier for both generation series,
-then checks its accuracy, per-class accuracy and confusion matrix on held-out
-real images. Its checkpoint measures whether generated images match the
-requested cat, dog, or wild category.
-
-```bash
-uv run --locked --no-sync python -m dl_utils.diffusion.classifiers
-```
-
-The default checkpoint is `output/diffusion/class_evaluator/latest.pth`.
-Both evaluation series select it through their `CLASS_EVALUATOR` constant.
-Edit `EPOCHS`, `LEARNING_RATE`, `OUTPUT_DIR` and `SPLIT` in the module.
-Reports are written under `evaluation_<split>/` beside the checkpoint.
-Importing the module exposes `train_evaluator()`, `evaluate_evaluator()` and
-`classifier_metrics()` without starting training. Call `evaluate_evaluator()`
-directly to check existing weights without training again.
-
-The evaluator defaults to validation images; set `SPLIT = "test"` only for the
-final report. This clean evaluator has
-independent parameters from the VP guidance classifier, which stays in the
-foundation lessons.
+The [modern generation series](../README.md#modern-visual-generation)
+owns the category-evaluator prerequisite and model training entries.

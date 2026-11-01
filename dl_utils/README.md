@@ -81,7 +81,9 @@ environment or dependency workflow.
   metrics. Callers supply their own model, data loaders, device, training
   hyperparameters, output paths, split, noise times and seed. The module has no
   standalone training entry or shared run configuration; evaluator weights may
-  still be reused across generation lessons.
+  still be reused across generation lessons. The explicit caller
+  [0.0_train_diffusion_evaluator.py](../visual_generation/4.0_modern_visual_generation/0.0_train_diffusion_evaluator.py)
+  owns the modern series' runnable evaluator prerequisite configuration.
   Foundation lessons use script constants and direct training/sampling
   calls. Modern lessons follow the same approach: their entries expose codec,
   transformer, super-resolution and distillation objectives directly. Shared
@@ -96,6 +98,13 @@ environment or dependency workflow.
   shared time conditioning, optional categories and CDM's extra condition-noise
   embedding, then show encoder/middle/decoder dataflow explicitly. The optional
   `SingleTokenClassConditioning` helper appears last in the file.
+  [training.py](diffusion/training.py) wraps the generic epoch checkpoint helpers
+  to restore named models, optimizers, RNG and histories after validating each
+  lesson's full recipe. Training loops and optimizer updates remain in the
+  entries. Modern inference exports require the current algorithm recipe and
+  snapshot/dependency identities; evaluation reads their saved settings directly.
+  Latent generators keep an exact local codec copy and validate it before decoding.
+  Inference exports and complete recovery state use separate files.
   [sr3.py](diffusion/sr3.py) supplies the image condition and augmentation level
   through that shared U-Net interface. [ddpm.py](diffusion/ddpm.py)
   owns discrete schedules, Gaussian updates, CFG and DiT's learned variance; [kl_autoencoder.py](diffusion/kl_autoencoder.py) includes codec
@@ -104,6 +113,15 @@ environment or dependency workflow.
   consistency distillation and DMD2 helpers.
   [flow_matching.py](diffusion/flow_matching.py) groups CFM/SiT integration and
   iMF without merging their algorithm definitions. Both series share the RGB distribution metrics and data.
+  SiT exposes actual-time sampling density and SDE settings. iMF exposes true
+  boundary reuse, an optional supervised velocity head, adaptive weighting and
+  guidance, plus token/adaLN controls. The shared Transformer also supports
+  optional two-dimensional RoPE and Q/K normalization. SR condition ablations
+  and class/augmentation controls are selected by callers and stored in recipes.
+  Generation evaluation records per-image forward counts, sampling-only timing,
+  conditional class metrics and protocol metadata; prior completed runs are
+  archived. Cascade evaluation compares the actual observation and only reports
+  paired reconstruction metrics when a valid aligned target exists.
   Diffusion time-bin aggregation, schedule plots, noisy-classifier panels and
   evaluation axis-limit policy stay in [reporting.py](diffusion/reporting.py).
   Generic recorders and numeric plot renderers live in `training/artifacts.py`

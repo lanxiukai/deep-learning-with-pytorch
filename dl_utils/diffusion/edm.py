@@ -17,6 +17,8 @@ class EDMPreconditioner(nn.Module):
 
     def __init__(self, network, sigma_data=0.5):
         super().__init__()
+        if not math.isfinite(sigma_data) or sigma_data <= 0:
+            raise ValueError("sigma_data must be finite and positive.")
         self.network = network
         self.sigma_data = sigma_data
 
@@ -41,8 +43,40 @@ class EDMPreconditioner(nn.Module):
         return c_skip * noisy + c_out * residual
 
 
+def _validate_noise_schedule(steps, sigma_min, sigma_max, rho=7.0):
+    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
+        raise ValueError("steps must be a positive integer.")
+    if not all(math.isfinite(value) for value in (sigma_min, sigma_max, rho)):
+        raise ValueError("Noise schedule parameters must be finite.")
+    if not 0 < sigma_min < sigma_max or rho <= 0:
+        raise ValueError("Require 0 < sigma_min < sigma_max and rho > 0.")
+
+
+def validate_edm_teacher(teacher, state, *, num_classes, classes=None):
+    """Reject incompatible teachers before a distillation run changes its outputs."""
+    if not isinstance(teacher, EDMPreconditioner) or state["kind"] != "edm":
+        raise ValueError("Distillation requires an EDM denoiser checkpoint.")
+    if state["algorithm"]["task"] != "edm":
+        raise ValueError("The teacher must be a trained EDM denoiser, not a student.")
+    network = teacher.network
+    if network.num_classes != num_classes:
+        raise ValueError("The teacher must use the training dataset's class count.")
+    if network.in_channels != 3 or network.out_channels != 3:
+        raise ValueError("The image distillation lessons require an RGB teacher.")
+    if network.extra_noise_condition:
+        raise ValueError("The teacher cannot require an extra noise condition.")
+    data = state["data_config"]
+    teacher_classes = data["classes"]
+    if classes is not None and tuple(teacher_classes) != tuple(classes):
+        raise ValueError("Teacher and training class mappings must match.")
+    if data["image_size"] != network.sample_size:
+        raise ValueError("Teacher model and dataset image sizes must match.")
+    teacher.eval().requires_grad_(False)
+
+
 def edm_noise_grid(steps, device, *, sigma_min=0.002, sigma_max=80.0, rho=7.0):
     """Power-law sigma schedule followed by the clean endpoint."""
+    _validate_noise_schedule(steps, sigma_min, sigma_max, rho)
     ramp = torch.linspace(0, 1, steps, device=device)
     sigmas = (
         sigma_max ** (1 / rho)
@@ -63,6 +97,8 @@ def sample_edm(
     sigma_max=80.0,
     rho=7.0,
 ):
+    if solver not in ("euler", "heun"):
+        raise ValueError("solver must be euler or heun.")
     sigmas = edm_noise_grid(
         steps, noise.device, sigma_min=sigma_min, sigma_max=sigma_max, rho=rho
     )
@@ -88,6 +124,7 @@ def sample_dpmpp(
     model, noise, *, labels=None, steps=25, sigma_min=0.002, sigma_max=80.0
 ):
     """DPM-Solver++(2M) for the additive-noise EDM denoiser."""
+    _validate_noise_schedule(steps, sigma_min, sigma_max)
     grid = torch.linspace(
         -math.log(sigma_max), -math.log(sigma_min), steps + 1, device=noise.device
     )
@@ -97,11 +134,11 @@ def sample_dpmpp(
         sigma, next_sigma = (-source).exp(), (-target).exp()
         dt = target - source
         clean = model(state, sigma.expand(len(state)), labels)
-        estimate = (
-            clean
-            if previous is None
-            else clean + 0.5 * dt / previous_dt * (clean - previous)
-        )
+        if previous is None:
+            estimate = clean
+        else:
+            assert previous_dt is not None
+            estimate = clean + 0.5 * dt / previous_dt * (clean - previous)
         state = next_sigma / sigma * state - torch.expm1(-dt) * estimate
         previous, previous_dt = clean, dt
     return model(state, (-grid[-1]).exp().expand(len(state)), labels)
@@ -118,6 +155,9 @@ class ConsistencyModel(nn.Module):
         self, network_config, sigma_min=0.002, sigma_max=80.0, rho=7.0, sigma_data=0.5
     ):
         super().__init__()
+        _validate_noise_schedule(1, sigma_min, sigma_max, rho)
+        if not math.isfinite(sigma_data) or sigma_data <= 0:
+            raise ValueError("sigma_data must be finite and positive.")
         self.network = DiffusionUNet(**network_config)
         self.sigma_min, self.sigma_max, self.rho, self.sigma_data = (
             sigma_min,
@@ -149,7 +189,22 @@ class ConsistencyModel(nn.Module):
         return skip * state + out * residual
 
 
-def consistency_loss(student, target, teacher, clean, labels, *, intervals=80):
+def consistency_loss(
+    student,
+    target,
+    teacher,
+    clean,
+    labels,
+    *,
+    intervals=80,
+    solver="heun",
+    return_details=False,
+):
+    if solver not in ("euler", "heun"):
+        raise ValueError("Consistency pair solver must be euler or heun.")
+    _validate_noise_schedule(
+        intervals, student.sigma_min, student.sigma_max, student.rho
+    )
     grid = edm_noise_grid(
         intervals + 1,
         clean.device,
@@ -160,22 +215,31 @@ def consistency_loss(student, target, teacher, clean, labels, *, intervals=80):
     index = torch.randint(intervals, (len(clean),), device=clean.device)
     low, high = grid[index], grid[index + 1]
     noisy = clean + high[:, None, None, None] * torch.randn_like(clean)
-    # Teacher Heun integration and the EMA endpoint are both stopped.
+    # Teacher integration and the EMA endpoint are both stopped.
     with torch.no_grad():
         derivative = (noisy - teacher(noisy, high, labels)) / high[:, None, None, None]
         dt = (low - high)[:, None, None, None]
         proposal = noisy + dt * derivative
-        endpoint = (proposal - teacher(proposal, low, labels)) / low[
-            :, None, None, None
-        ]
-        paired = noisy + dt * (derivative + endpoint) / 2
+        paired = proposal
+        if solver == "heun":
+            endpoint = (proposal - teacher(proposal, low, labels)) / low[
+                :, None, None, None
+            ]
+            paired = noisy + dt * (derivative + endpoint) / 2
         expected = target(paired, low, labels)
     prediction = student(noisy, high, labels)
-    return (prediction - expected).square().flatten(1).mean(1)
+    loss = (prediction - expected).square().flatten(1).mean(1)
+    if return_details:
+        return loss, {
+            "interval": index.detach(),
+            "teacher_nfe": 2 if solver == "heun" else 1,
+        }
+    return loss
 
 
 @torch.no_grad()
-def sample_consistency(model, noise, labels, *, steps=1):
+def sample_consistency(model, noise, labels=None, *, steps=1):
+    _validate_noise_schedule(steps, model.sigma_min, model.sigma_max, model.rho)
     levels = edm_noise_grid(
         steps + 1,
         noise.device,
@@ -199,21 +263,35 @@ class FakeScoreCritic(nn.Module):
         self.denoiser = copy.deepcopy(teacher).requires_grad_(True)
         self.discriminator = nn.Linear(teacher.network.hidden_dims[-1], 1)
 
-    def forward(self, x, sigma, labels):
+    def forward(self, x, sigma, labels=None):
         denoised, features = self.denoiser(x, sigma, labels, return_features=True)
         return denoised, self.discriminator(features).squeeze(-1)
 
 
+def validate_student_sigmas(sigmas):
+    """Validate a saved DMD inference grid before beginning evaluation."""
+    if sigmas.ndim != 1 or len(sigmas) == 0:
+        raise ValueError("Student sigmas must be a nonempty vector.")
+    if not torch.isfinite(sigmas).all() or (sigmas <= 0).any():
+        raise ValueError("Student sigmas must be finite and positive.")
+    if (sigmas[1:] >= sigmas[:-1]).any():
+        raise ValueError("Student sigmas must be strictly decreasing.")
+
+
 def student_rollout(student, noise, labels, sigmas, *, stop_at=None, track_last=False):
     """Earlier stages are stopped; only the selected stage carries gradients."""
+    validate_student_sigmas(sigmas)
     state = noise * sigmas[0]
     final = len(sigmas) - 1 if stop_at is None else stop_at
-    for i in range(final + 1):
-        with torch.set_grad_enabled(track_last and i == final):
+    if not isinstance(final, int) or not 0 <= final < len(sigmas):
+        raise ValueError("stop_at must index the student sigma vector.")
+    track_gradients = torch.is_grad_enabled() and track_last
+    for i in range(final):
+        with torch.no_grad():
             clean = student(state, sigmas[i].expand(len(noise)), labels)
-        if i < final:
-            state = clean.detach() + sigmas[i + 1] * torch.randn_like(clean)
-    return clean
+            state = clean + sigmas[i + 1] * torch.randn_like(clean)
+    with torch.set_grad_enabled(track_gradients):
+        return student(state, sigmas[final].expand(len(noise)), labels)
 
 
 def dm_surrogate(student_images, real_denoised, fake_denoised):

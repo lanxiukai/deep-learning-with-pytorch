@@ -68,6 +68,10 @@ class VPSDE:
         def score(x, t):
             value = model(x, t * time_embedding_scale)
             if guidance:
+                if classifier is None or labels is None:
+                    raise ValueError(
+                        "Classifier guidance requires a classifier and labels."
+                    )
                 with torch.enable_grad():
                     leaf = x.detach().requires_grad_(True)
                     logits = classifier(leaf, t * 1000)

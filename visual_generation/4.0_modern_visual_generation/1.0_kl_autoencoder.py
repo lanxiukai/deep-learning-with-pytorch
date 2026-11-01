@@ -5,8 +5,8 @@ Model size (default): 3.617 M total parameters (autoencoder).
 Auxiliary discriminator: 0.661 M parameters.
 
 Prepare the AFHQv2 cache with tool_scripts/download_dataset.py --dataset afhqv2.
-LPIPS requires pretrained weights. Preserve a named copy of the trained codec
-before training a latent generator so its evaluation can reuse the same codec.
+LPIPS requires pretrained weights. Latent generators record this codec's exact
+checkpoint identity; preserve its checkpoint when continuing codec training.
 """
 
 import copy
@@ -15,6 +15,7 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
+from dl_utils.diffusion import checkpoints as checkpoint_io
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.kl_autoencoder import (
@@ -23,7 +24,7 @@ from dl_utils.diffusion.kl_autoencoder import (
     PerceptualLoss,
     latent_statistics,
 )
-from dl_utils.filesystem.directories import reset_dir
+from dl_utils.diffusion.training import TrainingRun
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -42,6 +43,7 @@ EPOCHS = 100
 LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
+RESUME_FROM = None  # Path to training.pth for an exact epoch-boundary resume.
 
 # Algorithm configuration
 ADAM_BETAS = (0.5, 0.9)
@@ -54,8 +56,6 @@ DISCRIMINATOR_START = 10000
 
 def main():
     torch.manual_seed(SEED)
-    training_dir = OUTPUT_DIR / "training"
-    reset_dir(training_dir)
     device = try_gpu()
     model = KLPerceptualAutoencoder().to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -79,9 +79,42 @@ def main():
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
-    step = 0
+    recipe = {
+        "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
+        "num_workers": NUM_WORKERS,
+        "task": "kl_autoencoder",
+        "seed": SEED,
+        "batch_size": BATCH_SIZE,
+        "model": model.config(),
+        "discriminator": discriminator.config(),
+        "optimizer": {
+            "name": "Adam",
+            "learning_rate": LEARNING_RATE,
+            "betas": list(ADAM_BETAS),
+            "weight_decay": WEIGHT_DECAY,
+        },
+        "ema_decay": EMA_DECAY,
+        "horizontal_flip": HORIZONTAL_FLIP,
+        "objective": {
+            "reconstruction": "l1",
+            "lpips_weight": LPIPS_WEIGHT,
+            "kl_weight": KL_WEIGHT,
+            "adversarial_weight": ADVERSARIAL_WEIGHT,
+            "discriminator_start": DISCRIMINATOR_START,
+        },
+        "calibration_images": CALIBRATION_IMAGES,
+        "latent_encoding": "diagonal Gaussian posterior sample",
+    }
+    run = TrainingRun(
+        OUTPUT_DIR,
+        models={"model": model, "ema": ema, "discriminator": discriminator},
+        optimizers={"optimizer": optimizer, "discriminator_optimizer": optimizer_d},
+        recipe=recipe,
+        resume_from=RESUME_FROM,
+    )
+    step = run.state.get("step", 0)
     metrics = TrainingMetrics(
-        training_dir,
+        run.training_dir,
         {
             "Generator objective": ["loss"],
             "Reconstruction": ["l1", "lpips"],
@@ -90,13 +123,14 @@ def main():
             "EMA latent scale": ["latent_scale"],
         },
     )
+    run.restore_metrics(metrics)
     with tqdm(
-        total=EPOCHS * len(loader),
+        total=max(0, EPOCHS - run.start_epoch) * len(loader),
         desc=f"Epoch 1/{EPOCHS}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for epoch in range(1, EPOCHS + 1):
+        for epoch in range(run.start_epoch + 1, EPOCHS + 1):
             model.train()
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
             metrics.reset()
@@ -163,12 +197,14 @@ def main():
                 OUTPUT_DIR / "latest.pth",
                 ema,
                 "autoencoder",
+                algorithm=recipe,
                 latent_scale=statistics["latent_scale"],
                 latent_statistics=statistics,
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
             )
             metrics.save(epoch)
+            run.save(epoch, metrics=metrics, step=step, latent_statistics=statistics)
 
 
 if __name__ == "__main__":
