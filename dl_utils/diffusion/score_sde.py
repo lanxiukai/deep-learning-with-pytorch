@@ -43,52 +43,58 @@ class VPSDE:
         beta = _expand(self.beta(time), sample)
         return -0.5 * beta * sample, beta
 
+    @torch.no_grad()
+    def sample(
+        self,
+        model,
+        noise,
+        *,
+        steps=50,
+        solver="heun",
+        classifier=None,
+        labels=None,
+        guidance=0.0,
+        time_min=1e-3,
+        time_embedding_scale=1000.0,
+    ):
+        """Sample VP dynamics using the score model's training-time embedding scale.
 
-@torch.no_grad()
-def sample_score_model(
-    model,
-    sde,
-    noise,
-    *,
-    steps=50,
-    solver="heun",
-    classifier=None,
-    labels=None,
-    guidance=0.0,
-    time_min=1e-3,
-):
-    state = noise.clone()
-    times = torch.linspace(1, time_min, steps + 1, device=state.device)
+        This scale applies to the score network; the separately trained guidance
+        classifier retains its own time-input convention.
+        """
+        state = noise.clone()
+        times = torch.linspace(1, time_min, steps + 1, device=state.device)
 
-    def score(x, t):
-        value = model(x, t * 1000)
-        if guidance:
-            with torch.enable_grad():
-                leaf = x.detach().requires_grad_(True)
-                logits = classifier(leaf, t * 1000)
-                selected = logits.log_softmax(-1).gather(1, labels[:, None]).sum()
-                gradient = torch.autograd.grad(selected, leaf)[0]
-            value = value + guidance * gradient
-        return value
+        def score(x, t):
+            value = model(x, t * time_embedding_scale)
+            if guidance:
+                with torch.enable_grad():
+                    leaf = x.detach().requires_grad_(True)
+                    logits = classifier(leaf, t * 1000)
+                    selected = logits.log_softmax(-1).gather(1, labels[:, None]).sum()
+                    gradient = torch.autograd.grad(selected, leaf)[0]
+                value = value + guidance * gradient
+            return value
 
-    def field(x, t):
-        drift, g2 = sde.drift_diffusion(x, t)
-        return drift - (1 if solver == "reverse_sde" else 0.5) * g2 * score(x, t)
+        def field(x, t):
+            drift, g2 = self.drift_diffusion(x, t)
+            return drift - (1 if solver == "reverse_sde" else 0.5) * g2 * score(x, t)
 
-    for t, next_t in itertools.pairwise(times):
-        h = next_t - t
-        batch_t = t.expand(len(state))
-        velocity = field(state, batch_t)
-        proposal = state + h * velocity
-        if solver == "reverse_sde":
-            _, g2 = sde.drift_diffusion(state, batch_t)
-            state = proposal + (-h * g2).sqrt() * torch.randn_like(state)
-        elif solver == "heun":
-            state = (
-                state + h * (velocity + field(proposal, next_t.expand(len(state)))) / 2
-            )
-        else:
-            state = proposal
-    t = times[-1].expand(len(state))
-    alpha, sigma = sde.marginal_coefficients(t, state)
-    return (state + sigma.square() * score(state, t)) / alpha
+        for t, next_t in itertools.pairwise(times):
+            h = next_t - t
+            batch_t = t.expand(len(state))
+            velocity = field(state, batch_t)
+            proposal = state + h * velocity
+            if solver == "reverse_sde":
+                _, g2 = self.drift_diffusion(state, batch_t)
+                state = proposal + (-h * g2).sqrt() * torch.randn_like(state)
+            elif solver == "heun":
+                state = (
+                    state
+                    + h * (velocity + field(proposal, next_t.expand(len(state)))) / 2
+                )
+            else:
+                state = proposal
+        t = times[-1].expand(len(state))
+        alpha, sigma = self.marginal_coefficients(t, state)
+        return (state + sigma.square() * score(state, t)) / alpha
