@@ -1,6 +1,6 @@
 """Sample imf in the frozen codec space and evaluate decoded RGB images.
 
-Run 8.0_improved_mean_flow.py first. Evaluation defaults to its bundled codec.pth.
+Run 7.0_improved_mean_flow.py first. Evaluation defaults to its bundled codec.pth.
 An explicit CODEC_CHECKPOINT must match that snapshot; scale comes from CHECKPOINT.
 Train CLASS_EVALUATOR first with classifiers.train_evaluator(),
 passing the training configuration from the caller.

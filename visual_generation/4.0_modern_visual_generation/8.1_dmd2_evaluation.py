@@ -1,6 +1,6 @@
 """Compare trained DMD2 grids with full and matched-NFE EDM teacher sampling.
 
-Run 7.0_dmd2.py first to create CHECKPOINT.
+Run 8.0_dmd2.py first to create CHECKPOINT.
 Train CLASS_EVALUATOR first. Train a separate four-step checkpoint and add it
 to ADDITIONAL_CHECKPOINTS to compare one-step and four-step students. Changing
 an inference grid does not turn a one-step checkpoint into a four-step model.

@@ -65,7 +65,7 @@ environment or dependency workflow.
 - The [foundation lessons](../visual_generation/3.0_diffusion_model/) cover
   DDPM/CFG, VP score with classifier guidance and linear CFM/RF. The sibling
   [modern lessons](../visual_generation/4.0_modern_visual_generation/) cover
-  LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, DMD2 and iMF. Both series use
+  LDM, EDM, DiT, SiT/REPA, SR3/CDM, CD, iMF and DMD2. Both series use
   [diffusion/](diffusion/) and retain separate numbered training and evaluation
   entries.
   [afhq.py](data/datasets/afhq.py) owns the AFHQv2 download, extraction, splits
