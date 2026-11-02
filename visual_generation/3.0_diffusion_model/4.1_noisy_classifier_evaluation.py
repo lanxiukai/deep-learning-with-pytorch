@@ -6,12 +6,12 @@ from dl_utils.diffusion.checkpoints import load_model
 from dl_utils.diffusion.classifiers import classifier_metrics
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.reporting import save_classifier_panels
-from dl_utils.diffusion.score_sde import VPSDE
+from dl_utils.diffusion.vp_sde import VPSDE
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
-CHECKPOINT = infer_project_root() / "output/diffusion/noisy_classifier/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/noisy_classifier/ema.pth"
 # Evaluation configuration; None reuses the training dataset path.
 DATA_DIR = None
 BATCH_SIZE = 16
@@ -35,7 +35,7 @@ def main():
             split=SPLIT,
         ),
         device,
-        VPSDE(**state["algorithm"].get("sde", {})),
+        VPSDE(**state["algorithm"]["sde"]),
         noise_times=NOISE_TIMES,
         seed=SEED,
     )

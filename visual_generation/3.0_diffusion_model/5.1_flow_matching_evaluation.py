@@ -9,7 +9,7 @@ from dl_utils.diffusion.flow_matching import sample_velocity
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
-CHECKPOINT = infer_project_root() / "output/diffusion/cfm/latest.pth"
+CHECKPOINT = infer_project_root() / "output/diffusion/cfm/ema.pth"
 # Evaluation configuration; None reuses the training dataset path.
 DATA_DIR = None
 BATCH_SIZE = 16
