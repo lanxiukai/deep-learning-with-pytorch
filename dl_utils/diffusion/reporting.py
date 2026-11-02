@@ -77,6 +77,35 @@ def save_noise_schedule(diffusion, path):
     plt.close(fig)
 
 
+def save_vp_noise_schedule(sde, path, *, time_min=1e-3):
+    """Plot continuous VP rates, marginal amplitudes and SNR over training time."""
+    time = torch.linspace(time_min, 1, 1000)
+    alpha, sigma = sde.marginal_coefficients(time, time)
+    panels = (
+        ("Noise variance rate", {r"$\beta(t)$": sde.beta(time)}),
+        ("Integrated noise rate", {r"$R(t)$": sde.integrated_beta(time)}),
+        (
+            "Forward signal and noise amplitudes",
+            {r"$a(t)$": alpha, r"$b(t)$": sigma},
+        ),
+        (
+            "Signal-to-noise ratio (log scale)",
+            {r"$a(t)^2/b(t)^2$": alpha.square() / sigma.square()},
+        ),
+    )
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), layout="constrained")
+    for axis, (title, curves) in zip(axes.flat, panels, strict=True):
+        for index, (label, values) in enumerate(curves.items()):
+            axis.plot(time, values, label=label, linestyle="-" if index == 0 else "--")
+        axis.set(title=title, xlabel="Continuous time t", ylabel="Value")
+        axis.legend()
+        axis.grid(alpha=0.3)
+    axes[1, 1].set_yscale("log")
+    fig.suptitle(r"VP noise schedule: $x_t = a(t)x_{\mathrm{clean}} + b(t)\epsilon$")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def save_classifier_panels(results, output_dir):
     """Noise-level loss/accuracy curves and per-level confusion counts."""
     times = list(map(float, results))

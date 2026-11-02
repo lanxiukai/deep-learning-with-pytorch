@@ -1,4 +1,4 @@
-"""Continuous VP score and classifier guidance; time runs from data to noise."""
+"""Continuous VP-SDE and classifier guidance; time runs from data to noise."""
 
 from __future__ import annotations
 
@@ -51,6 +51,7 @@ class VPSDE:
         *,
         steps=50,
         solver="heun",
+        denoise=True,
         classifier=None,
         labels=None,
         guidance=0.0,
@@ -61,6 +62,7 @@ class VPSDE:
 
         This scale applies to the score network; the separately trained guidance
         classifier retains its own time-input convention.
+        With denoise=False, return the state at time_min without a final score call.
         """
         state = noise.clone()
         times = torch.linspace(1, time_min, steps + 1, device=state.device)
@@ -99,6 +101,8 @@ class VPSDE:
                 )
             else:
                 state = proposal
+        if not denoise:
+            return state
         t = times[-1].expand(len(state))
         alpha, sigma = self.marginal_coefficients(t, state)
         return (state + sigma.square() * score(state, t)) / alpha
