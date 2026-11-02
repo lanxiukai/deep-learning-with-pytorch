@@ -146,7 +146,7 @@ def main():
                 time = TIME_MIN + (1 - TIME_MIN) * torch.rand(
                     len(images), device=device
                 )
-                noisy = sde.marginal_sample(images, time)[0]
+                noisy = sde.q_sample(images, time)[0]
                 logits = model(noisy, time * 1000)
                 per_image_loss = F.cross_entropy(logits, labels, reduction="none")
                 correct = (logits.argmax(-1) == labels).float()

@@ -172,7 +172,7 @@ def main():
                     len(images), device=device
                 )
                 noise = torch.randn_like(images)
-                noisy, _, sigma = sde.marginal_sample(images, time, noise)
+                noisy, _, sigma = sde.q_sample(images, time, noise)
                 score = model(noisy, time * TIME_EMBEDDING_SCALE)
                 per_image_mse = (
                     F.mse_loss(sigma * score, -noise, reduction="none").flatten(1).mean(1)
