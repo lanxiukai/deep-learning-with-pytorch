@@ -150,7 +150,7 @@ class GaussianDiffusion(nn.Module):
         signal, sigma = self._scales(time_steps, clean)
         return signal * clean + sigma * noise
 
-    def predict_clean(self, noisy, time_steps, epsilon, clip_x0=(-1, 1)):
+    def estimate_clean(self, noisy, time_steps, epsilon, clip_x0=(-1, 1)):
         """Estimate the clean endpoint from x_t and the predicted epsilon."""
         # Shared core: invert forward noising; all image tensors are (B, C, H, W).
         signal, sigma = self._scales(time_steps, noisy)
@@ -174,7 +174,7 @@ class GaussianDiffusion(nn.Module):
         # Shared core: predict epsilon -> estimate clean -> reverse mean/variance.
         # With labels=None, _guided_output is one model call; CFG is optional.
         epsilon = self._guided_output(model, noisy, time_steps, labels, guidance)
-        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0)
+        clean = self.estimate_clean(noisy, time_steps, epsilon, clip_x0)
         return self.q_posterior(clean, noisy, time_steps)
 
     def ddpm_step(
@@ -210,7 +210,7 @@ class GaussianDiffusion(nn.Module):
 
         # Shared core (DDIM): predict epsilon and estimate the clean image.
         epsilon = self._guided_output(model, noisy, time_steps, labels, guidance)
-        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0)
+        clean = self.estimate_clean(noisy, time_steps, epsilon, clip_x0)
         if clip_x0 is not None:
             # Keep the DDIM noise direction consistent with the clipped image.
             signal, sigma = self._scales(time_steps, noisy)
@@ -404,7 +404,7 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
         epsilon, head = model(noisy, time_steps, labels).float().chunk(2, 1)
         epsilon_mse = (epsilon - noise).square().flatten(1).mean(1)
         # Train the variance head through the variational term, stopping epsilon.
-        clean = self.predict_clean(noisy, time_steps, epsilon.detach(), clip_x0=None)
+        clean = self.estimate_clean(noisy, time_steps, epsilon.detach(), clip_x0=None)
         mean = self.q_posterior(clean, noisy, time_steps)[0]
         true_mean = self.q_posterior(x0, noisy, time_steps)[0]
         logvar = self.log_variance(head, time_steps, noisy)
@@ -436,7 +436,7 @@ class LearnedVarianceDiffusion(GaussianDiffusion):
         epsilon, variance_head = self._predict_heads(
             model, noisy, time_steps, labels, guidance
         )
-        clean = self.predict_clean(noisy, time_steps, epsilon, clip_x0=clip_x0)
+        clean = self.estimate_clean(noisy, time_steps, epsilon, clip_x0=clip_x0)
         mean = self.q_posterior(clean, noisy, time_steps)[0]
         variance = self.log_variance(variance_head, time_steps, noisy).exp()
         return mean, variance

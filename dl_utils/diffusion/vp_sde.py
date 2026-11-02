@@ -52,7 +52,7 @@ class VPSDE:
         alpha, sigma = self.noising_coefficients(time, clean)
         return alpha * clean + sigma * noise, alpha, sigma
 
-    def denoise(self, noisy_images, time, predicted_score):
+    def estimate_clean(self, noisy_images, time, predicted_score):
         """Estimate clean images using the VP Tweedie denoising formula.
 
         The predicted score may include classifier guidance.
@@ -73,23 +73,30 @@ class VPSDE:
         *,
         steps=50,
         solver: Literal["euler", "heun", "reverse_sde"] = "heun",
-        denoise=True,
+        estimate_clean=True,
         classifier=None,
         labels=None,
         guidance=0.0,
         time_min=1e-3,
         time_embedding_scale=1000.0,
+        on_step=None,
     ):
         """Sample VP dynamics using the score model's training-time embedding scale.
 
         This scale applies to the score network; the separately trained guidance
         classifier retains its own time-input convention.
-        With denoise=False, return the state at time_min without a final score call.
+        With estimate_clean=False, return the state at time_min without a final score call.
+        on_step(time, images) observes the initial noise and accepted grid states.
+        With clean estimation enabled, a final time=0 callback reports the clean estimate,
+        separately from integration to time_min.
         """
         if solver not in ("euler", "heun", "reverse_sde"):
             raise ValueError("solver must be 'euler', 'heun' or 'reverse_sde'.")
         noisy_images = noise.clone()
         times = torch.linspace(1, time_min, steps + 1, device=noisy_images.device)
+        callback_times = times.tolist() if on_step is not None else []
+        if on_step is not None:
+            on_step(callback_times[0], noisy_images)
 
         def score(x, t):
             """Return the model score with optional classifier guidance."""
@@ -114,14 +121,14 @@ class VPSDE:
             drift = drift - (1 if solver == "reverse_sde" else 0.5) * g2 * score(x, t)
             return drift, g2
 
-        for t, next_t in itertools.pairwise(times):
+        for step, (t, next_t) in enumerate(itertools.pairwise(times), start=1):
             delta_t = next_t - t
             batch_t = t.expand(len(noisy_images))
             velocity, g2 = sampling_drift(noisy_images, batch_t)
             proposal = noisy_images + delta_t * velocity
             if solver == "reverse_sde":
-                noisy_images = (
-                    proposal + (-delta_t * g2).sqrt() * torch.randn_like(noisy_images)
+                noisy_images = proposal + (-delta_t * g2).sqrt() * torch.randn_like(
+                    noisy_images
                 )
             elif solver == "heun":
                 next_velocity, _ = sampling_drift(
@@ -130,7 +137,14 @@ class VPSDE:
                 noisy_images = noisy_images + delta_t * (velocity + next_velocity) / 2
             else:
                 noisy_images = proposal
-        if not denoise:
+            if on_step is not None:
+                on_step(callback_times[step], noisy_images)
+        if not estimate_clean:
             return noisy_images
         t_min = times[-1].expand(len(noisy_images))
-        return self.denoise(noisy_images, t_min, score(noisy_images, t_min))
+        clean_images = self.estimate_clean(
+            noisy_images, t_min, score(noisy_images, t_min)
+        )
+        if on_step is not None:
+            on_step(0.0, clean_images)
+        return clean_images
