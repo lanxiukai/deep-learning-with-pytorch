@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import itertools
+from typing import Literal
 
 import torch
 
 
 def _expand(value, sample):
+    """Reshape per-sample coefficients from (B,) to (B, 1, ...) for broadcasting."""
     return value.reshape(-1, *((1,) * (sample.ndim - 1)))
 
 
@@ -21,25 +23,45 @@ class VPSDE:
         self.beta_min, self.beta_max = beta_min, beta_max
 
     def beta(self, time):
+        """Return beta(t), the instantaneous noise variance rate."""
         return self.beta_min + time * (self.beta_max - self.beta_min)
 
     def integrated_beta(self, time):
+        """Integrate the linear noise variance rate from time zero to time t."""
         return (
             self.beta_min * time + 0.5 * (self.beta_max - self.beta_min) * time.square()
         )
 
-    def marginal_coefficients(self, time, sample):
+    def noising_coefficients(self, time, sample):
+        """Return the signal/noise evolution coefficients alpha(t) and sigma(t).
+
+        In x_t = alpha(t) * x_0 + sigma(t) * epsilon, alpha scales the signal
+        and sigma scales standard Gaussian noise. Both broadcast over sample.
+        """
         integral = self.integrated_beta(time)
         alpha = (-0.5 * integral).exp()
         sigma = (-torch.expm1(-integral)).sqrt()
         return _expand(alpha, sample), _expand(sigma, sample)
 
-    def marginal_sample(self, clean, time, noise=None):
+    def q_sample(self, clean, time, noise=None):
+        """Return (x_t, alpha, sigma) from the forward kernel q(x_t | x_0).
+
+        This is the conditional time marginal given the clean sample x_0.
+        """
         noise = torch.randn_like(clean) if noise is None else noise
-        alpha, sigma = self.marginal_coefficients(time, clean)
+        alpha, sigma = self.noising_coefficients(time, clean)
         return alpha * clean + sigma * noise, alpha, sigma
 
+    def denoise(self, noisy_images, time, predicted_score):
+        """Estimate clean images using the VP Tweedie denoising formula.
+
+        The predicted score may include classifier guidance.
+        """
+        alpha, sigma = self.noising_coefficients(time, noisy_images)
+        return (noisy_images + sigma.square() * predicted_score) / alpha
+
     def drift_diffusion(self, sample, time):
+        """Return the forward drift and squared diffusion coefficient g(t)^2."""
         beta = _expand(self.beta(time), sample)
         return -0.5 * beta * sample, beta
 
@@ -50,7 +72,7 @@ class VPSDE:
         noise,
         *,
         steps=50,
-        solver="heun",
+        solver: Literal["euler", "heun", "reverse_sde"] = "heun",
         denoise=True,
         classifier=None,
         labels=None,
@@ -64,11 +86,15 @@ class VPSDE:
         classifier retains its own time-input convention.
         With denoise=False, return the state at time_min without a final score call.
         """
-        state = noise.clone()
-        times = torch.linspace(1, time_min, steps + 1, device=state.device)
+        if solver not in ("euler", "heun", "reverse_sde"):
+            raise ValueError("solver must be 'euler', 'heun' or 'reverse_sde'.")
+        noisy_images = noise.clone()
+        times = torch.linspace(1, time_min, steps + 1, device=noisy_images.device)
 
         def score(x, t):
+            """Return the model score with optional classifier guidance."""
             value = model(x, t * time_embedding_scale)
+            # Optional: classifier guidance (CG).
             if guidance:
                 if classifier is None or labels is None:
                     raise ValueError(
@@ -82,27 +108,29 @@ class VPSDE:
                 value = value + guidance * gradient
             return value
 
-        def field(x, t):
+        def sampling_drift(x, t):
+            """Return the sampling drift and diffusion variance rate."""
             drift, g2 = self.drift_diffusion(x, t)
-            return drift - (1 if solver == "reverse_sde" else 0.5) * g2 * score(x, t)
+            drift = drift - (1 if solver == "reverse_sde" else 0.5) * g2 * score(x, t)
+            return drift, g2
 
         for t, next_t in itertools.pairwise(times):
-            h = next_t - t
-            batch_t = t.expand(len(state))
-            velocity = field(state, batch_t)
-            proposal = state + h * velocity
+            delta_t = next_t - t
+            batch_t = t.expand(len(noisy_images))
+            velocity, g2 = sampling_drift(noisy_images, batch_t)
+            proposal = noisy_images + delta_t * velocity
             if solver == "reverse_sde":
-                _, g2 = self.drift_diffusion(state, batch_t)
-                state = proposal + (-h * g2).sqrt() * torch.randn_like(state)
-            elif solver == "heun":
-                state = (
-                    state
-                    + h * (velocity + field(proposal, next_t.expand(len(state)))) / 2
+                noisy_images = (
+                    proposal + (-delta_t * g2).sqrt() * torch.randn_like(noisy_images)
                 )
+            elif solver == "heun":
+                next_velocity, _ = sampling_drift(
+                    proposal, next_t.expand(len(noisy_images))
+                )
+                noisy_images = noisy_images + delta_t * (velocity + next_velocity) / 2
             else:
-                state = proposal
+                noisy_images = proposal
         if not denoise:
-            return state
-        t = times[-1].expand(len(state))
-        alpha, sigma = self.marginal_coefficients(t, state)
-        return (state + sigma.square() * score(state, t)) / alpha
+            return noisy_images
+        t_min = times[-1].expand(len(noisy_images))
+        return self.denoise(noisy_images, t_min, score(noisy_images, t_min))

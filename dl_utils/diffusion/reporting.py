@@ -80,7 +80,7 @@ def save_noise_schedule(diffusion, path):
 def save_vp_noise_schedule(sde, path, *, time_min=1e-3):
     """Plot continuous VP rates, marginal amplitudes and SNR over training time."""
     time = torch.linspace(time_min, 1, 1000)
-    alpha, sigma = sde.marginal_coefficients(time, time)
+    alpha, sigma = sde.noising_coefficients(time, time)
     panels = (
         ("Noise variance rate", {r"$\beta(t)$": sde.beta(time)}),
         ("Integrated noise rate", {r"$R(t)$": sde.integrated_beta(time)}),

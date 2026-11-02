@@ -75,7 +75,7 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
                         raise ValueError(
                             "An SDE is required to evaluate a noisy classifier."
                         )
-                    images = sde.marginal_sample(images, t)[0]
+                    images = sde.q_sample(images, t)[0]
                 logits = model(images, t * 1000).float()
                 loss_sum += F.cross_entropy(logits, labels, reduction="sum").item()
                 predicted = logits.argmax(-1)
