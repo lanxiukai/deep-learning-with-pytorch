@@ -13,32 +13,58 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import load_model, save_model
 from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.reporting import save_classifier_panels
-from dl_utils.diffusion.unet import SinusoidalTimeEmbedding, TimeResidualBlock
+from dl_utils.diffusion.unet import (
+    SinusoidalTimeEmbedding,
+    TimeResidualBlock,
+    group_count,
+)
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 
-class ImageClassifier(nn.Module):
-    """Classify clean RGB images (time=0) or externally noised images.
+class ResidualBlock(nn.Module):
+    """Image residual block without time conditioning; preserve spatial size."""
 
-    noisy is a role marker; it does not change the forward computation.
-    """
+    def __init__(self, in_channels, out_channels):
+        super().__init__()
+        self.norm1 = nn.GroupNorm(group_count(in_channels), in_channels)
+        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
+        self.norm2 = nn.GroupNorm(group_count(out_channels), out_channels)
+        self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
+        self.skip = (
+            nn.Identity()
+            if in_channels == out_channels
+            else nn.Conv2d(in_channels, out_channels, 1)
+        )
+
+    def forward(self, inputs):
+        hidden = self.conv1(F.silu(self.norm1(inputs)))
+        hidden = self.conv2(F.silu(self.norm2(hidden)))
+        return hidden + self.skip(inputs)
+
+
+class ImageClassifier(nn.Module):
+    """Classify clean RGB images with plain blocks; noisy=True enables time conditioning."""
 
     def __init__(self, num_classes=NUM_CLASSES, width=64, noisy=False):
         super().__init__()
         self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
         self.noisy = noisy
-        self.time = nn.Sequential(
-            SinusoidalTimeEmbedding(width),
-            nn.Linear(width, 4 * width),
-            nn.SiLU()
+        self.time = (
+            nn.Sequential(
+                SinusoidalTimeEmbedding(width),
+                nn.Linear(width, 4 * width),
+                nn.SiLU(),
+            )
+            if noisy
+            else None
         )
         self.input = nn.Conv2d(3, width, 3, padding=1)
         widths = [width, width, width * 2, width * 4, width * 4]
         self.blocks = nn.ModuleList(
             [
-                TimeResidualBlock(a, b, 4 * width)
+                TimeResidualBlock(a, b, 4 * width) if noisy else ResidualBlock(a, b)
                 for a, b in itertools.pairwise(widths)
             ]
         )
@@ -49,12 +75,15 @@ class ImageClassifier(nn.Module):
 
     def forward(self, images, time=None):
         # images: clean or noisy
-        if time is None:
-            time = torch.zeros(len(images), device=images.device)
-        embedding = self.time(time)
+        embedding = None
+        if self.noisy:
+            if time is None:
+                time = torch.zeros(len(images), device=images.device)
+            embedding = self.time(time)
         x = self.input(images)
         for block in self.blocks:
-            x = torch.nn.functional.avg_pool2d(block(x, embedding), 2)
+            x = block(x, embedding) if self.noisy else block(x)
+            x = F.avg_pool2d(x, 2)
         # (B, 256, 8, 8) -> (B, 256) -> (B, num_classes)
         return self.output(x.mean((-2, -1)))
 
@@ -85,14 +114,17 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
             loss_sum = torch.zeros((), dtype=torch.float64, device=device)
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
-                batch_t = torch.full((len(images),), time, device=device)
                 if model.noisy:
                     if sde is None:
                         raise ValueError(
                             "An SDE is required to evaluate a noisy classifier."
                         )
+                    batch_t = torch.full((len(images),), time, device=device)
                     images = sde.q_sample(images, batch_t)[0]
-                logits = model(images, batch_t * 1000).float()
+                    logits = model(images, batch_t * 1000)
+                else:
+                    logits = model(images)
+                logits = logits.float()
                 loss_sum += F.cross_entropy(logits, labels, reduction="sum")
                 predicted = logits.argmax(-1)
                 confusion += torch.bincount(
