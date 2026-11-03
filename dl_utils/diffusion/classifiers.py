@@ -20,6 +20,11 @@ from dl_utils.training.ema import update_ema
 
 
 class ImageClassifier(nn.Module):
+    """Classify clean RGB images (time=0) or externally noised images.
+
+    noisy is a role marker; it does not change the forward computation.
+    """
+
     def __init__(self, num_classes=NUM_CLASSES, width=64, noisy=False):
         super().__init__()
         self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
@@ -43,6 +48,7 @@ class ImageClassifier(nn.Module):
         return self._config
 
     def forward(self, images, time=None):
+        # images: clean or noisy
         if time is None:
             time = torch.zeros(len(images), device=images.device)
         embedding = self.time(time)
