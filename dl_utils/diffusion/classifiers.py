@@ -79,14 +79,14 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
             loss_sum = torch.zeros((), dtype=torch.float64, device=device)
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
-                t = torch.full((len(images),), time, device=device)
+                batch_t = torch.full((len(images),), time, device=device)
                 if model.noisy:
                     if sde is None:
                         raise ValueError(
                             "An SDE is required to evaluate a noisy classifier."
                         )
-                    images = sde.q_sample(images, t)[0]
-                logits = model(images, t * 1000).float()
+                    images = sde.q_sample(images, batch_t)[0]
+                logits = model(images, batch_t * 1000).float()
                 loss_sum += F.cross_entropy(logits, labels, reduction="sum")
                 predicted = logits.argmax(-1)
                 confusion += torch.bincount(
