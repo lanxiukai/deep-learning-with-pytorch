@@ -1,6 +1,7 @@
 """Classifier models and reusable routines configured explicitly by callers."""
 
 import copy
+import itertools
 import json
 from pathlib import Path
 
@@ -24,14 +25,16 @@ class ImageClassifier(nn.Module):
         self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
         self.noisy = noisy
         self.time = nn.Sequential(
-            SinusoidalTimeEmbedding(width), nn.Linear(width, 4 * width), nn.SiLU()
+            SinusoidalTimeEmbedding(width),
+            nn.Linear(width, 4 * width),
+            nn.SiLU()
         )
         self.input = nn.Conv2d(3, width, 3, padding=1)
-        widths = [width, width * 2, width * 4, width * 4]
+        widths = [width, width, width * 2, width * 4, width * 4]
         self.blocks = nn.ModuleList(
             [
                 TimeResidualBlock(a, b, 4 * width)
-                for a, b in zip([width] + widths[:-1], widths)
+                for a, b in itertools.pairwise(widths)
             ]
         )
         self.output = nn.Linear(widths[-1], num_classes)
@@ -46,12 +49,16 @@ class ImageClassifier(nn.Module):
         x = self.input(images)
         for block in self.blocks:
             x = torch.nn.functional.avg_pool2d(block(x, embedding), 2)
+        # (B, 256, 8, 8) -> (B, 256) -> (B, num_classes)
         return self.output(x.mean((-2, -1)))
 
 
 @torch.no_grad()
 def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
-    """Measure held-out classification using the caller's noise times and seed."""
+    """Measure held-out classification with metric accumulation on the given device.
+
+    Only progress display and returned Python values read results back to the host.
+    """
     torch.manual_seed(seed)
     was_training = model.training
     model.eval()
@@ -65,8 +72,11 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
         dynamic_ncols=True,
     ) as progress:
         for time in times:
-            confusion = torch.zeros(num_classes, num_classes, dtype=torch.long)
-            total, loss_sum = 0, 0.0
+            confusion = torch.zeros(
+                num_classes, num_classes, dtype=torch.long, device=device
+            )
+            total = 0
+            loss_sum = torch.zeros((), dtype=torch.float64, device=device)
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
                 t = torch.full((len(images),), time, device=device)
@@ -77,23 +87,22 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
                         )
                     images = sde.q_sample(images, t)[0]
                 logits = model(images, t * 1000).float()
-                loss_sum += F.cross_entropy(logits, labels, reduction="sum").item()
+                loss_sum += F.cross_entropy(logits, labels, reduction="sum")
                 predicted = logits.argmax(-1)
                 confusion += torch.bincount(
-                    (labels * num_classes + predicted).cpu(), minlength=num_classes**2
+                    labels * num_classes + predicted, minlength=num_classes**2
                 ).reshape(num_classes, num_classes)
                 total += len(images)
                 progress.set_postfix(
-                    cross_entropy=f"{loss_sum / total:.4f}",
-                    accuracy=f"{confusion.diag().sum().item() / total:.4f}",
+                    cross_entropy=f"{(loss_sum / total).item():.4f}",
+                    accuracy=f"{(confusion.diag().sum().double() / total).item():.4f}",
                     refresh=False,
                 )
                 progress.update(1)
             per_class = confusion.diag() / confusion.sum(1).clamp_min(1)
             results[str(time)] = {
-                "cross_entropy": loss_sum / total,
-                "accuracy": confusion.diag().sum().item() / total,
-                "macro_accuracy": per_class.mean().item(),
+                "cross_entropy": (loss_sum / total).item(),
+                "accuracy": (confusion.diag().sum().double() / total).item(),
                 "per_class_accuracy": per_class.tolist(),
                 "confusion": confusion.tolist(),
                 "examples": total,

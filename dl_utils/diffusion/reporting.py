@@ -116,8 +116,7 @@ def save_classifier_panels(results, output_dir):
                 "cross_entropy": [r["cross_entropy"] for r in results.values()]
             },
             "Accuracy": {
-                name: [r[name] for r in results.values()]
-                for name in ("accuracy", "macro_accuracy")
+                "accuracy": [r["accuracy"] for r in results.values()]
             },
         },
         output_dir / "metrics.png",
