@@ -41,7 +41,7 @@ METHOD = "ddim"
 STEPS = 50
 ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
 GUIDANCE = 3.0
-# Optional category accuracy: set to output/diffusion/class_evaluator/latest.pth
+# Optional category accuracy: set to output/diffusion/classifiers/clean/latest.pth
 # after training the independent evaluator.
 CLASS_EVALUATOR = None
 

@@ -1,20 +1,20 @@
-"""Evaluate the noisy classifier and compare class-guided VP generation.
+"""Evaluate class-guided VP generation using an independent class evaluator.
 
-Run 3.0_vp_sde.py and 4.0_noisy_classifier.py first. Keep their VP schedules
-and class mappings aligned. The classifier must cover the score model's time range.
-For independent generated-class accuracy, also run 4.1_class_evaluator.py and set
-CLASS_EVALUATOR to its checkpoint.
+Run 3.0_vp_sde.py, 4.0_noisy_classifier.py and 4.1_class_evaluator.py first.
+Keep their class mappings aligned. The score model and guidance classifier must
+share a VP schedule, and the classifier must cover the model's sampling time range.
 
-classifier/ keeps held-out cross entropy, accuracy and confusion plots by noise
-time. With default previews, class_0/, class_1/, class_2/ and unconditional/ each
+With default previews, class_0/, class_1/ and class_2/ each
 save an 8x8 sample grid, a 4x8 reverse_diffusion.png, generation metrics and protocol.
 The solver is fixed; conditions reuse the same initial noise for matching samples.
-CG uses real class labels only. The unconditional baseline uses guidance=0.
+CG uses real class labels only.
 
-Class FID/KID use real images of the matching class; the unconditional reference
-is the entire selected split. Root metrics.{json,csv,png} compare these results
-with network evaluations and sampling seconds per image. Independent generated
-class accuracy is optional and never uses the guidance classifier as its judge.
+Class FID/KID use real images of the matching class.
+Root metrics.{json,csv,png} compare these results, generated-image class accuracy,
+network evaluations and sampling seconds per image. Class accuracy uses the clean
+evaluator from 4.1, independently of the guidance classifier. Real-image classifier
+diagnostics are saved by 4.0 after training.
+Generation reports are saved under vp-sde/evaluation_cg_<split>/.
 """
 
 import csv
@@ -25,67 +25,36 @@ from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import checkpoint_reference, load_model
-from dl_utils.diffusion.classifiers import classifier_metrics
 from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.evaluation import evaluate_generation, prepare_evaluation_dir
-from dl_utils.diffusion.reporting import (
-    evaluation_metric_limits,
-    save_classifier_panels,
-)
+from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.diffusion.vp_sde import VPSDE
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_metric_comparison
 from dl_utils.plot.images import save_image_row_grid
 from dl_utils.runtime.devices import try_gpu
 
-CHECKPOINT = infer_project_root() / "output/diffusion/noisy_classifier/ema.pth"
-SCORE_CHECKPOINT = infer_project_root() / "output/diffusion/vp-sde/ema.pth"
+PROJECT_ROOT = infer_project_root()
+OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/vp-sde"
+CHECKPOINT = PROJECT_ROOT / "output/diffusion/classifiers/noisy/ema.pth"
+SCORE_CHECKPOINT = OUTPUT_DIR / "ema.pth"
+CLASS_EVALUATOR = PROJECT_ROOT / "output/diffusion/classifiers/clean/latest.pth"
 # Evaluation configuration; None reuses the training dataset path.
 DATA_DIR = None
 BATCH_SIZE = 16
 NUM_WORKERS = 4
 SEED = 123
 SPLIT = "validation"
-NOISE_TIMES = (0.001, 0.2, 0.5, 0.9)
 
 # Fix the integration method and change only the requested class condition.
 SOLVER = "heun"  # "euler", "heun", or "reverse_sde"
 STEPS = 50
 ESTIMATE_CLEAN = True
-GUIDANCE = 1.0  # The unconditional baseline always uses 0.
+GUIDANCE = 1.0
 NUM_PREVIEW = 64
 # Capture the first samples across batches; 0 disables trajectory plots.
 NUM_TRAJECTORY = 4
 TRAJECTORY_FRAMES = 8
-# Optional independent class accuracy; train a clean evaluator before setting it.
-CLASS_EVALUATOR = None
-
-
-def _evaluate_classifier(model, state, loader, output_dir):
-    """Keep held-out noisy-classifier diagnostics separate from generation scores."""
-    output_dir = prepare_evaluation_dir(output_dir)
-    device = next(model.parameters()).device
-    metrics = classifier_metrics(
-        model,
-        loader,
-        device,
-        VPSDE(**state["algorithm"]["sde"]),
-        noise_times=NOISE_TIMES,
-        seed=SEED,
-    )
-    (output_dir / "metrics.json").write_text(
-        json.dumps(
-            {
-                "split": SPLIT,
-                "checkpoint": checkpoint_reference(CHECKPOINT, state),
-                "metrics": metrics,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-    save_classifier_panels(metrics, output_dir)
-    return metrics
 
 
 def _class_loaders(loader, class_names):
@@ -151,7 +120,6 @@ def _evaluate_condition(
     """Generate one fixed condition and score it against its matching reference."""
     device = next(model.parameters()).device
     sde = VPSDE(**score_state["algorithm"]["sde"])
-    guidance = GUIDANCE if label is not None else 0.0
     generator = torch.Generator(device=device).manual_seed(initial_noise_seed)
     selected_indices = _trajectory_indices()
     trajectory_batches, trajectory_times = [], []
@@ -168,11 +136,7 @@ def _evaluate_condition(
             device=device,
             generator=generator,
         )[:count]
-        labels = (
-            torch.full((count,), label, device=device, dtype=torch.long)
-            if label is not None
-            else None
-        )
+        labels = torch.full((count,), label, device=device, dtype=torch.long)
         capture_count = min(NUM_TRAJECTORY - captured, count)
         frames, frame_times = [], []
         frame_index = 0
@@ -193,7 +157,7 @@ def _evaluate_condition(
             estimate_clean=ESTIMATE_CLEAN,
             classifier=classifier,
             labels=labels,
-            guidance=guidance,
+            guidance=GUIDANCE,
             time_min=score_state["algorithm"]["time_min"],
             time_embedding_scale=score_state["algorithm"]["time_embedding_scale"],
             on_step=record_step if capture_count > 0 else None,
@@ -210,7 +174,7 @@ def _evaluate_condition(
         loader,
         sample,
         output_dir,
-        evaluator if label is not None else None,
+        evaluator,
         seed=SEED,
         num_preview=NUM_PREVIEW,
         progress=progress,
@@ -225,21 +189,19 @@ def _evaluate_condition(
                 "estimate_clean": ESTIMATE_CLEAN,
                 "class_id": label,
                 "class_name": name,
-                "guidance": guidance,
+                "guidance": GUIDANCE,
             },
             "comparison": {
                 "initial_noise_seed": initial_noise_seed,
                 "initial_noise_policy": "common noise stream in full batch chunks; each condition reuses its prefix",
-                "reference_distribution": "matching real class"
-                if label is not None
-                else "all real classes",
+                "reference_distribution": "matching real class",
                 "trajectory_samples": NUM_TRAJECTORY,
                 "trajectory_frames": len(selected_indices),
                 "trajectory_timing": "state capture included in the first observed sampling batches",
             },
         },
         counted_models={"score_model": model, "guidance_classifier": classifier},
-        conditional=label is not None,
+        conditional=True,
     )
     if trajectory_batches:
         image_rows = torch.cat(trajectory_batches)
@@ -247,7 +209,7 @@ def _evaluate_condition(
             image_rows,
             [f"Sample {index + 1}" for index in range(len(image_rows))],
             output_dir / "reverse_diffusion.png",
-            title=f"VP {SOLVER}: {name}, {STEPS} intervals, guidance={guidance:g}",
+            title=f"VP {SOLVER}: {name}, {STEPS} intervals, guidance={GUIDANCE:g}",
             column_labels=[
                 "Clean estimate" if time == 0 else f"t={time:.4g}"
                 for time in trajectory_times
@@ -259,7 +221,7 @@ def _evaluate_condition(
 
 
 def main():
-    """Evaluate classifier reliability and compare fixed-solver class guidance."""
+    """Compare fixed-solver class guidance and independently judge generated classes."""
     if SOLVER not in ("euler", "heun", "reverse_sde"):
         raise ValueError("SOLVER must be 'euler', 'heun' or 'reverse_sde'.")
     if not isinstance(STEPS, int) or STEPS < 1:
@@ -291,16 +253,14 @@ def main():
         "score_model": checkpoint_reference(SCORE_CHECKPOINT, score_state),
         "guidance_classifier": checkpoint_reference(CHECKPOINT, state),
     }
-    evaluator = None
-    if CLASS_EVALUATOR is not None:
-        evaluator, evaluator_state = load_model(CLASS_EVALUATOR, device)
-        if evaluator.noisy or evaluator_state["data_config"]["classes"] != class_names:
-            raise ValueError(
-                "CLASS_EVALUATOR must be an independent clean classifier with matching classes."
-            )
-        dependencies["class_evaluator"] = checkpoint_reference(
-            CLASS_EVALUATOR, evaluator_state
+    evaluator, evaluator_state = load_model(CLASS_EVALUATOR, device)
+    if evaluator.noisy or evaluator_state["data_config"]["classes"] != class_names:
+        raise ValueError(
+            "CLASS_EVALUATOR must be an independent clean classifier with matching classes."
         )
+    dependencies["class_evaluator"] = checkpoint_reference(
+        CLASS_EVALUATOR, evaluator_state
+    )
     loader = make_loader(
         root=evaluation_data_root(state, DATA_DIR),
         batch_size=BATCH_SIZE,
@@ -317,11 +277,9 @@ def main():
             zip(class_names, references, strict=True)
         )
     ]
-    conditions.append((None, "unconditional", loader))
     # This seed lies outside every SEED + batch_index range used for SDE increments.
-    initial_noise_seed = SEED + max(len(reference) for _, _, reference in conditions)
-    output_dir = prepare_evaluation_dir(CHECKPOINT.parent / f"evaluation_{SPLIT}")
-    _evaluate_classifier(classifier, state, loader, output_dir / "classifier")
+    initial_noise_seed = SEED + len(loader)
+    output_dir = prepare_evaluation_dir(OUTPUT_DIR / f"evaluation_cg_{SPLIT}")
     records = {}
     with tqdm(
         total=sum(len(reference) + 1 for _, _, reference in conditions),
@@ -330,10 +288,8 @@ def main():
         dynamic_ncols=True,
     ) as progress:
         for label, name, reference in conditions:
-            key = f"class_{label}" if label is not None else "unconditional"
-            description = (
-                f"Class {label}: {name}" if label is not None else "Unconditional"
-            )
+            key = f"class_{label}"
+            description = f"Class {label}: {name}"
             progress.set_description(description, refresh=False)
             records[description] = _evaluate_condition(
                 model,

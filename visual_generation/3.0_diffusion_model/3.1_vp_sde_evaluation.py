@@ -46,9 +46,9 @@ ESTIMATE_CLEAN = True  # Apply a final clean-image estimate at the cutoff time.
 NUM_TRAJECTORY = 4
 TRAJECTORY_FRAMES = 8
 CLASSIFIER_CHECKPOINT = (
-    infer_project_root() / "output/diffusion/noisy_classifier/ema.pth"
+    infer_project_root() / "output/diffusion/classifiers/noisy/ema.pth"
 )
-CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
+CLASS_EVALUATOR = infer_project_root() / "output/diffusion/classifiers/clean/latest.pth"
 GUIDANCE = 0.0  # Positive values use both independently trained classifiers.
 
 

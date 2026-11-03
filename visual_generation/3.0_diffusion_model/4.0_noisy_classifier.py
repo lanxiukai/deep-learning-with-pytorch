@@ -3,10 +3,14 @@
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 2.605 M total parameters.
 
-Each epoch saves ema.pth, training.pth and training/metrics.{csv,png}.
+The noisy/ subdirectory keeps ema.pth, training.pth and training/metrics.{csv,png}.
 Cross entropy and accuracy are also grouped by sampled noise time.
-Before training, training/noise_schedule.png shows the continuous VP coefficients.
+Before training, noisy/training/noise_schedule.png shows the VP coefficients.
 RESUME_FROM restores full training state and resumes from the next epoch.
+After training, evaluate the saved EMA classifier on held-out real images.
+classifier_evaluation_<split>/ saves cross entropy, accuracy and confusion plots;
+time zero uses original images, while positive times use VP-noised images.
+Training and evaluation each use one separate progress bar.
 """
 
 import copy
@@ -16,7 +20,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import save_model
-from dl_utils.diffusion.classifiers import ImageClassifier
+from dl_utils.diffusion.classifiers import ImageClassifier, evaluate_evaluator
 from dl_utils.diffusion.data import CLASSES, NUM_CLASSES, make_loader
 from dl_utils.diffusion.reporting import save_vp_noise_schedule, update_time_bins
 from dl_utils.diffusion.vp_sde import VPSDE
@@ -29,7 +33,7 @@ from dl_utils.training.session import TrainingSession
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
-OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/noisy_classifier"
+OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/classifiers"
 
 # Data configuration
 IMAGE_SIZE = 128
@@ -46,13 +50,18 @@ LR_DECAY_EPOCH = 90
 LR_DECAY_FACTOR = 0.25
 WEIGHT_DECAY = 0.01
 EMA_DECAY = 0.999
-# Optional: resume from OUTPUT_DIR / "training.pth".
+# Optional: resume from OUTPUT_DIR / "noisy/training.pth".
 RESUME_FROM = None
 
 # Algorithm configuration
 BETA_MIN = 0.1
 BETA_MAX = 20.0
 TIME_MIN = 1e-3
+
+# Post-training evaluation configuration
+EVALUATION_SPLIT = "validation"
+EVALUATION_NOISE_TIMES = (0.0, 0.001, 0.2, 0.5, 0.9)
+EVALUATION_SEED = 123
 
 
 def _training_config(model, sde_config):
@@ -79,8 +88,11 @@ def _training_config(model, sde_config):
 
 
 def main():
+    if EVALUATION_SPLIT not in ("validation", "test"):
+        raise ValueError("EVALUATION_SPLIT must be validation or test.")
     set_seed(SEED)
-    training_dir = OUTPUT_DIR / "training"
+    model_dir = OUTPUT_DIR / "noisy"
+    training_dir = model_dir / "training"
     device = try_gpu()
     model = ImageClassifier(num_classes=NUM_CLASSES, noisy=True).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -106,7 +118,11 @@ def main():
                 "cross_entropy_late",
             ],
             "Classification accuracy": ["accuracy"],
-            "Accuracy by noise time": ["accuracy_early", "accuracy_middle", "accuracy_late"],
+            "Accuracy by noise time": [
+                "accuracy_early",
+                "accuracy_middle",
+                "accuracy_late",
+            ],
         },
     )
     session = TrainingSession(
@@ -115,7 +131,7 @@ def main():
         models={"model": model, "ema": ema},
         optimizers={"optimizer": optimizer},
         checkpoint_every_epochs=1,
-        checkpoint_dir=OUTPUT_DIR,
+        checkpoint_dir=model_dir,
         checkpoint_name="training.pth",
         metadata=_training_config(model, sde_config),
     )
@@ -128,7 +144,7 @@ def main():
     with tqdm(
         total=EPOCHS * len(loader),
         initial=state["global_step"],
-        desc=f"Epoch {min(start_epoch, EPOCHS)}/{EPOCHS}",
+        desc=f"Training | Epoch {min(start_epoch, EPOCHS)}/{EPOCHS}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
@@ -139,7 +155,9 @@ def main():
             )
             for group in optimizer.param_groups:
                 group["lr"] = learning_rate
-            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            progress.set_description(
+                f"Training | Epoch {epoch}/{EPOCHS}", refresh=False
+            )
             metrics.reset()
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
@@ -168,7 +186,7 @@ def main():
                 state["global_step"] += 1
                 progress.update(1)
             save_model(
-                OUTPUT_DIR / "ema.pth",
+                model_dir / "ema.pth",
                 ema,
                 "classifier",
                 task="noisy_classifier",
@@ -179,6 +197,25 @@ def main():
             )
             metrics.save(epoch)
             session.checkpoint(epoch, state)
+
+    evaluate_evaluator(
+        model_dir / "ema.pth",
+        make_loader(
+            root=DATA_DIR,
+            split=EVALUATION_SPLIT,
+            batch_size=BATCH_SIZE,
+            num_workers=NUM_WORKERS,
+            image_size=IMAGE_SIZE,
+            augment=False,
+            shuffle=False,
+        ),
+        device,
+        output_dir=model_dir / f"classifier_evaluation_{EVALUATION_SPLIT}",
+        split=EVALUATION_SPLIT,
+        noise_times=EVALUATION_NOISE_TIMES,
+        seed=EVALUATION_SEED,
+        sde=sde,
+    )
 
 
 if __name__ == "__main__":

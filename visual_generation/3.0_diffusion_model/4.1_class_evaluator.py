@@ -4,6 +4,8 @@ Run from the repository root after preparing the AFHQv2 cache. The diffusion
 generation evaluation entries reuse the resulting EMA checkpoint. Validation
 accuracy on real images establishes the evaluator's own category reliability;
 it does not establish the quality of a generation model.
+Training and evaluation each use one separate progress bar.
+The clean/ subdirectory keeps evaluator weights, training logs and held-out reports.
 """
 
 import torch
@@ -17,8 +19,9 @@ from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
-DATA_DIR = infer_project_root() / "data/afhqv2-128"
-OUTPUT_DIR = infer_project_root() / "output/diffusion/class_evaluator"
+PROJECT_ROOT = infer_project_root()
+DATA_DIR = PROJECT_ROOT / "data/afhqv2-128"
+OUTPUT_DIR = PROJECT_ROOT / "output/diffusion/classifiers"
 BATCH_SIZE = 32
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
@@ -36,6 +39,7 @@ def main():
     if SPLIT not in ("validation", "test"):
         raise ValueError("SPLIT must be validation or test.")
     torch.manual_seed(SEED)
+    model_dir = OUTPUT_DIR / "clean"
     device = try_gpu()
     training_loader = make_loader(
         root=DATA_DIR,
@@ -61,7 +65,7 @@ def main():
         weight_decay=WEIGHT_DECAY,
         ema_decay=EMA_DECAY,
         seed=SEED,
-        output_dir=OUTPUT_DIR,
+        output_dir=model_dir,
         data_root=DATA_DIR,
         augment=HORIZONTAL_FLIP,
     )
@@ -69,7 +73,7 @@ def main():
         checkpoint,
         evaluation_loader,
         device,
-        output_dir=OUTPUT_DIR / f"evaluation_{SPLIT}",
+        output_dir=model_dir / f"evaluation_{SPLIT}",
         split=SPLIT,
         noise_times=(0.0,),
         seed=EVALUATION_SEED,

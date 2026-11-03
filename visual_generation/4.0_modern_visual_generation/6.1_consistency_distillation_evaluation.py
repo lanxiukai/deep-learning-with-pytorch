@@ -23,7 +23,7 @@ CHECKPOINT = (
     infer_project_root() / "output/diffusion/consistency_distillation/latest.pth"
 )
 TEACHER_CHECKPOINT = None  # None resolves the relative path saved by training.
-CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
+CLASS_EVALUATOR = infer_project_root() / "output/diffusion/classifiers/clean/latest.pth"
 DATA_DIR = None
 BATCH_SIZE = 16
 NUM_WORKERS = 4

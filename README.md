@@ -67,7 +67,10 @@ uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/
 ```
 
 The evaluator entry owns its model, loaders and training settings, and writes
-`output/diffusion/class_evaluator/latest.pth` plus held-out classification reports.
+`output/diffusion/classifiers/clean/latest.pth` plus held-out classification reports.
+Both classifier training entries share `output/diffusion/classifiers/`, using
+`noisy/` and `clean/` subdirectories. VP classifier-guided generation reports go
+to `output/diffusion/vp-sde/evaluation_cg_<split>/`.
 Both generation series select these weights through `CLASS_EVALUATOR`.
 It defaults to validation images; use `SPLIT="test"` only for the final report.
 Its clean-image classifier is independent of the foundation VP guidance

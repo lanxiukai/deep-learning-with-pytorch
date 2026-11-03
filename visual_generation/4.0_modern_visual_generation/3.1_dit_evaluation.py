@@ -22,7 +22,7 @@ from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/dit/latest.pth"
 CODEC_CHECKPOINT = None  # Reuse the immutable codec.pth stored beside the generator.
-CLASS_EVALUATOR = infer_project_root() / "output/diffusion/class_evaluator/latest.pth"
+CLASS_EVALUATOR = infer_project_root() / "output/diffusion/classifiers/clean/latest.pth"
 # Evaluation configuration; None reuses the training dataset path.
 DATA_DIR = None
 BATCH_SIZE = 16
