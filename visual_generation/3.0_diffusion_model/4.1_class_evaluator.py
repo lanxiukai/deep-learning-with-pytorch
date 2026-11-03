@@ -1,4 +1,4 @@
-"""Train and validate the independent clean AFHQ category evaluator.
+"""Train and validate an independent plain residual AFHQ category evaluator.
 
 Run from the repository root after preparing the AFHQv2 cache. The diffusion
 generation evaluation entries reuse the resulting EMA checkpoint. Validation
