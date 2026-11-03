@@ -55,13 +55,13 @@ determine execution order.
 | Optional: DMD2 | [8.0](visual_generation/4.0_modern_visual_generation/8.0_dmd2.py) | [8.1](visual_generation/4.0_modern_visual_generation/8.1_dmd2_evaluation.py) | Trained conditional EDM; train each `STUDENT_STEPS` grid separately; auxiliary score and GAN updates are retained |
 
 Prepare AFHQv2 with the [dataset tool](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation)
-and train the [0.0 clean category evaluator](visual_generation/4.0_modern_visual_generation/0.0_train_diffusion_evaluator.py)
+and train the [4.1 clean category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py)
 before conditional quality evaluation. LPIPS weights are required for codec
 training/reconstruction evaluation. Configure each entry's constants, then run
 it from the repository root, for example:
 
 ```bash
-uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/0.0_train_diffusion_evaluator.py
+uv run --locked --no-sync python visual_generation/3.0_diffusion_model/4.1_class_evaluator.py
 uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/1.2_latent_diffusion.py
 uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/1.3_latent_diffusion_evaluation.py
 ```

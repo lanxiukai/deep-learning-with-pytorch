@@ -82,8 +82,8 @@ environment or dependency workflow.
   hyperparameters, output paths, split, noise times and seed. The module has no
   standalone training entry or shared run configuration; evaluator weights may
   still be reused across generation lessons. The explicit caller
-  [0.0_train_diffusion_evaluator.py](../visual_generation/4.0_modern_visual_generation/0.0_train_diffusion_evaluator.py)
-  owns the modern series' runnable evaluator prerequisite configuration.
+  [4.1_class_evaluator.py](../visual_generation/3.0_diffusion_model/4.1_class_evaluator.py)
+  owns the shared clean evaluator training configuration for both series.
   Foundation lessons use script constants and direct training/sampling
   calls. Modern lessons follow the same approach: their entries expose codec,
   transformer, super-resolution and distillation objectives directly. Shared

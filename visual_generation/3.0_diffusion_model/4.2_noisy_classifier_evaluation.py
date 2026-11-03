@@ -2,6 +2,8 @@
 
 Run 3.0_vp_sde.py and 4.0_noisy_classifier.py first. Keep their VP schedules
 and class mappings aligned. The classifier must cover the score model's time range.
+For independent generated-class accuracy, also run 4.1_class_evaluator.py and set
+CLASS_EVALUATOR to its checkpoint.
 
 classifier/ keeps held-out cross entropy, accuracy and confusion plots by noise
 time. With default previews, class_0/, class_1/, class_2/ and unconditional/ each
