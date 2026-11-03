@@ -102,11 +102,12 @@ def classifier_metrics(model, loader, device, sde=None, *, noise_times, seed):
     times = noise_times if model.noisy else (0.0,)
     with tqdm(
         total=len(times) * len(loader),
-        desc="Classifier evaluation",
+        desc="Evaluation",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
         for time in times:
+            progress.set_description(f"Evaluation | t={time:g}", refresh=False)
             confusion = torch.zeros(
                 num_classes, num_classes, dtype=torch.long, device=device
             )
@@ -183,14 +184,16 @@ def train_evaluator(
     checkpoint = output_dir / "latest.pth"
     with tqdm(
         total=epochs * len(loader),
-        desc=f"Epoch 1/{epochs}",
+        desc=f"Training | Epoch 1/{epochs}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
         for epoch in range(1, epochs + 1):
             model.train()
             metrics.reset()
-            progress.set_description(f"Epoch {epoch}/{epochs}", refresh=False)
+            progress.set_description(
+                f"Training | Epoch {epoch}/{epochs}", refresh=False
+            )
             for images, labels in loader:
                 images, labels = images.to(device), labels.to(device)
                 logits = model(images)
