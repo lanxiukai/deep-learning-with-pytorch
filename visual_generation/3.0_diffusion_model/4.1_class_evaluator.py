@@ -6,6 +6,7 @@ accuracy on real images establishes the evaluator's own category reliability;
 it does not establish the quality of a generation model.
 Training and evaluation each use one separate progress bar.
 The clean/ subdirectory keeps evaluator weights, training logs and held-out reports.
+Training checkpoints keep only the latest full recovery state.
 """
 
 import torch

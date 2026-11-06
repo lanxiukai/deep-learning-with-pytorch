@@ -182,6 +182,7 @@ def train_evaluator(
     The caller constructs the model and training loader, and supplies every run
     setting. Return the saved EMA checkpoint path, which other callers may reuse.
     Resume full training state from training/checkpoints/latest.pth, not the EMA.
+    Overwrite the latest training checkpoint each epoch without keeping archives.
     """
     torch.manual_seed(seed)
     output_dir = Path(output_dir)
@@ -197,7 +198,7 @@ def train_evaluator(
         models={"online": model, "ema": ema},
         optimizers={"optimizer": optimizer},
         checkpoint_every_epochs=1,
-        archive_every_epochs=10,
+        archive_every_epochs=None,
         metadata={
             "task": "class_evaluator",
             "model_config": model.config(),
