@@ -26,12 +26,13 @@ BATCH_SIZE = 32
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
 WIDTH = 64
-EPOCHS = 100
+EPOCHS = 60
 LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.01
 EMA_DECAY = 0.999
 SEED = 42
 EVALUATION_SEED = 123
+RESUME_FROM = None  # Full training checkpoint; EPOCHS remains the total budget.
 SPLIT = "validation"  # Use test only for a final, fixed evaluation protocol.
 
 
@@ -68,6 +69,7 @@ def main():
         output_dir=model_dir,
         data_root=DATA_DIR,
         augment=HORIZONTAL_FLIP,
+        resume_from=RESUME_FROM,
     )
     evaluate_evaluator(
         checkpoint,

@@ -159,7 +159,9 @@ def update_time_bins(metrics, values, position, prefix):
     sums = torch.zeros(3, device=values.device).scatter_add_(
         0, bins, values.detach().float()
     )
-    counts = torch.bincount(bins, minlength=3)
+    # The three time bands are fixed; avoid data-dependent output sizing.
+    counts = torch.zeros(3, device=bins.device, dtype=torch.long)
+    counts.scatter_add_(0, bins, torch.ones_like(bins))
     for band, total, count in zip(
         ("early", "middle", "late"), sums.tolist(), counts.tolist(), strict=True
     ):

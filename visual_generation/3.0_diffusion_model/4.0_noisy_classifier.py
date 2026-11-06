@@ -1,7 +1,12 @@
 """Train the time-conditioned VP guidance classifier on AFHQv2.
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
-Model size (default): 2.605 M total parameters.
+Model size (default): 5.518 M total parameters.
+
+The first 80 epochs use uniform noise times. The final 10 epochs mix about
+10% clean images at time zero with 90% uniform noise times. Training means
+reflect this mixed distribution; held-out time-zero accuracy measures clean
+image classification separately.
 
 The noisy/ subdirectory keeps ema.pth, training.pth and training/metrics.{csv,png}.
 Cross entropy and accuracy are also grouped by sampled noise time.
@@ -41,9 +46,11 @@ BATCH_SIZE = 16
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
 SEED = 42
+WIDTH = 64
+BLOCKS_PER_STAGE = 2
 
 # Training configuration
-EPOCHS = 100
+EPOCHS = 90
 LEARNING_RATE = 2e-4
 # Keep 2e-4 through epoch 90; apply the factor from epoch 91 onward.
 LR_DECAY_EPOCH = 90
@@ -55,8 +62,14 @@ RESUME_FROM = None
 
 # Algorithm configuration
 BETA_MIN = 0.1
-BETA_MAX = 20.0
+# Match the score model's VP schedule in 3.0_vp_sde.py.
+BETA_MAX = 14.5
 TIME_MIN = 1e-3
+# Must match the classifier evaluation and guidance time scale.
+TIME_EMBEDDING_SCALE = 1000.0
+# Optional clean examples after this epoch; remaining times stay uniform.
+CLEAN_PROBABILITY = 0.1
+CLEAN_START_EPOCH = 80
 
 # Post-training evaluation configuration
 EVALUATION_SPLIT = "validation"
@@ -84,17 +97,28 @@ def _training_config(model, sde_config):
         "class_names": list(CLASSES),
         "sde": sde_config,
         "time_min": TIME_MIN,
+        "clean_probability": CLEAN_PROBABILITY,
+        "clean_start_epoch": CLEAN_START_EPOCH,
     }
 
 
 def main():
+    if not 0 <= CLEAN_PROBABILITY <= 1 or CLEAN_START_EPOCH < 0:
+        raise ValueError(
+            "Clean probability must be in [0, 1] and start epoch nonnegative."
+        )
     if EVALUATION_SPLIT not in ("validation", "test"):
         raise ValueError("EVALUATION_SPLIT must be validation or test.")
     set_seed(SEED)
     model_dir = OUTPUT_DIR / "noisy"
     training_dir = model_dir / "training"
     device = try_gpu()
-    model = ImageClassifier(num_classes=NUM_CLASSES, noisy=True).to(device)
+    model = ImageClassifier(
+        num_classes=NUM_CLASSES,
+        width=WIDTH,
+        noisy=True,
+        blocks_per_stage=BLOCKS_PER_STAGE,
+    ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
@@ -164,8 +188,11 @@ def main():
                 time = TIME_MIN + (1 - TIME_MIN) * torch.rand(
                     len(images), device=device
                 )
+                if epoch > CLEAN_START_EPOCH and CLEAN_PROBABILITY > 0:
+                    clean = torch.rand(len(images), device=device) < CLEAN_PROBABILITY
+                    time[clean] = 0
                 noisy = sde.q_sample(images, time)[0]
-                logits = model(noisy, time * 1000)
+                logits = model(noisy, time * TIME_EMBEDDING_SCALE)
                 per_image_loss = F.cross_entropy(logits, labels, reduction="none")
                 correct = (logits.argmax(-1) == labels).float()
                 loss = per_image_loss.mean()

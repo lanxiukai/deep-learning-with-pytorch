@@ -21,6 +21,7 @@ from dl_utils.diffusion.unet import (
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
+from dl_utils.training.session import TrainingSession
 
 
 class ResidualBlock(nn.Module):
@@ -47,9 +48,16 @@ class ResidualBlock(nn.Module):
 class ImageClassifier(nn.Module):
     """Classify clean RGB images with plain blocks; noisy=True enables time conditioning."""
 
-    def __init__(self, num_classes=NUM_CLASSES, width=64, noisy=False):
+    def __init__(
+        self, num_classes=NUM_CLASSES, width=64, noisy=False, blocks_per_stage=1
+    ):
         super().__init__()
+        if blocks_per_stage < 1:
+            raise ValueError("blocks_per_stage must be positive.")
         self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
+        if blocks_per_stage != 1:
+            self._config["blocks_per_stage"] = blocks_per_stage
+        self.blocks_per_stage = blocks_per_stage
         self.noisy = noisy
         self.time = (
             nn.Sequential(
@@ -64,8 +72,11 @@ class ImageClassifier(nn.Module):
         widths = [width, width, width * 2, width * 4, width * 4]
         self.blocks = nn.ModuleList(
             [
-                TimeResidualBlock(a, b, 4 * width) if noisy else ResidualBlock(a, b)
+                TimeResidualBlock(a if depth == 0 else b, b, 4 * width)
+                if noisy
+                else ResidualBlock(a if depth == 0 else b, b)
                 for a, b in itertools.pairwise(widths)
+                for depth in range(blocks_per_stage)
             ]
         )
         self.output = nn.Linear(widths[-1], num_classes)
@@ -81,9 +92,10 @@ class ImageClassifier(nn.Module):
                 time = torch.zeros(len(images), device=images.device)
             embedding = self.time(time)
         x = self.input(images)
-        for block in self.blocks:
+        for index, block in enumerate(self.blocks):
             x = block(x, embedding) if self.noisy else block(x)
-            x = F.avg_pool2d(x, 2)
+            if (index + 1) % self.blocks_per_stage == 0:
+                x = F.avg_pool2d(x, 2)
         # (B, 256, 8, 8) -> (B, 256) -> (B, num_classes)
         return self.output(x.mean((-2, -1)))
 
@@ -163,32 +175,60 @@ def train_evaluator(
     output_dir,
     data_root,
     augment,
+    resume_from=None,
 ):
     """Train a clean-image evaluator using caller-owned objects and configuration.
 
     The caller constructs the model and training loader, and supplies every run
     setting. Return the saved EMA checkpoint path, which other callers may reuse.
+    Resume full training state from training/checkpoints/latest.pth, not the EMA.
     """
     torch.manual_seed(seed)
     output_dir = Path(output_dir)
     training_dir = output_dir / "training"
-    reset_dir(training_dir)
     model = model.to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=learning_rate, weight_decay=weight_decay
     )
+    session = TrainingSession(
+        training_dir,
+        total_epochs=epochs,
+        models={"online": model, "ema": ema},
+        optimizers={"optimizer": optimizer},
+        checkpoint_every_epochs=1,
+        archive_every_epochs=10,
+        metadata={
+            "task": "class_evaluator",
+            "model_config": model.config(),
+            "data_root": str(data_root),
+            "augment": augment,
+            "batch_size": loader.batch_size,
+            "num_workers": loader.num_workers,
+            "learning_rate": learning_rate,
+            "weight_decay": weight_decay,
+            "ema_decay": ema_decay,
+            "seed": seed,
+        },
+    )
     metrics = TrainingMetrics(
         training_dir, {"Cross entropy": ["cross_entropy"], "Accuracy": ["accuracy"]}
     )
+    start_epoch, state = session.start(
+        resume_from,
+        initial_state={"history": metrics.history, "global_step": 0},
+    )
+    metrics.history = state["history"]
+    global_step = state["global_step"]
     checkpoint = output_dir / "latest.pth"
     with tqdm(
         total=epochs * len(loader),
+        initial=(start_epoch - 1) * len(loader),
         desc=f"Training | Epoch 1/{epochs}",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for epoch in range(1, epochs + 1):
+        for epoch in range(start_epoch, epochs + 1):
             model.train()
             metrics.reset()
             progress.set_description(
@@ -202,6 +242,7 @@ def train_evaluator(
                 loss.backward()
                 optimizer.step()
                 update_ema(ema, model, ema_decay)
+                global_step += 1
                 metrics.update(
                     len(images),
                     cross_entropy=loss,
@@ -219,6 +260,9 @@ def train_evaluator(
                 task="class_evaluator",
                 data_root=data_root,
                 augment=augment,
+            )
+            session.checkpoint(
+                epoch, {"history": metrics.history, "global_step": global_step}
             )
     return checkpoint
 

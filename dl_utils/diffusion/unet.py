@@ -211,6 +211,7 @@ class DiffusionUNet(nn.Module):
     A class-conditional network reserves one embedding for labels=None (CFG).
     Attention uses four heads; residual blocks use no dropout.
     attention_levels selects encoder/decoder levels; the middle always has attention.
+    output_norm_groups optionally overrides only the final GroupNorm.
     extra_time supplies the auxiliary noise-level condition used by CDM.
 
     Reading guide: "Shared core" sections apply to every DiffusionUNet configuration.
@@ -230,6 +231,7 @@ class DiffusionUNet(nn.Module):
         residual_resampling: bool = False,
         extra_noise_condition: bool = False,
         residual_scale: float = 1.0,
+        output_norm_groups: int | None = None,
     ) -> None:
         super().__init__()
         # Optional: validate class conditioning; skip for unconditional DDPM/DDIM.
@@ -260,6 +262,15 @@ class DiffusionUNet(nn.Module):
             else tuple(attention_levels)
         )
         base_channels = hidden_dims[0]
+        if output_norm_groups is not None and (
+            not isinstance(output_norm_groups, int)
+            or isinstance(output_norm_groups, bool)
+            or output_norm_groups < 1
+            or base_channels % output_norm_groups
+        ):
+            raise ValueError(
+                "output_norm_groups must be a positive integer dividing the base channels."
+            )
         time_dim = 4 * base_channels
 
         # Shared core: embed the time or noise level, even without class labels.
@@ -272,6 +283,7 @@ class DiffusionUNet(nn.Module):
         self.residual_resampling = residual_resampling
         self.extra_noise_condition = extra_noise_condition
         self.residual_scale = residual_scale
+        self.output_norm_groups = output_norm_groups
 
         # Optional conditions: skip this group for unconditional DDPM/DDIM.
         # Category embedding: labels=None uses the extra entry at index num_classes.
@@ -299,7 +311,12 @@ class DiffusionUNet(nn.Module):
         self._build_middle(time_dim)
         self._build_decoder(time_dim)
 
-        self.output_norm = nn.GroupNorm(group_count(base_channels), base_channels)
+        self.output_norm = nn.GroupNorm(
+            group_count(base_channels)
+            if output_norm_groups is None
+            else output_norm_groups,
+            base_channels,
+        )
         self.output_projection = nn.Conv2d(
             base_channels, self.out_channels, 3, padding=1
         )
@@ -380,7 +397,7 @@ class DiffusionUNet(nn.Module):
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
         # Checkpoint bookkeeping: skip on the first architecture reading pass.
-        return {
+        config: dict[str, object] = {
             "image_size": self.sample_size,
             "in_channels": self.in_channels,
             "out_channels": self.out_channels,
@@ -392,6 +409,9 @@ class DiffusionUNet(nn.Module):
             "extra_noise_condition": self.extra_noise_condition,
             "residual_scale": self.residual_scale,
         }
+        if self.output_norm_groups is not None:
+            config["output_norm_groups"] = self.output_norm_groups
+        return config
 
     def _embed_conditions(self, images, time_steps, labels, extra_time):
         """Build the shared time vector, then add enabled optional conditions."""

@@ -2,6 +2,7 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 31.108 M total parameters.
+Only the final U-Net output normalization uses one group.
 
 Each epoch saves ema.pth, training.pth and training/metrics.{csv,png}.
 Before training, training/noise_schedule.png shows the continuous VP coefficients.
@@ -41,23 +42,27 @@ NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
 SEED = 42
 
+# Model configuration
+OUTPUT_NORM_GROUPS = 1
+
 # Training configuration
-EPOCHS = 100
+EPOCHS = 140
 LEARNING_RATE = 2e-4
-# Keep 2e-4 through epoch 90; apply the factor from epoch 91 onward.
-LR_DECAY_EPOCH = 90
+# Keep 2e-4 through epoch 150; the selected default stops at epoch 140.
+LR_DECAY_EPOCH = 150
 LR_DECAY_FACTOR = 0.25
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
 # Optional: resume from OUTPUT_DIR / "training.pth".
+# The selected epoch-140 snapshot requires EPOCHS >= 150 for its saved budget.
 RESUME_FROM = None
 
 # Algorithm configuration
 BETA_MIN = 0.1
-BETA_MAX = 20.0
+BETA_MAX = 14.5
 TIME_MIN = 1e-3
 # Scale continuous time for the U-Net embedding without changing the VP process.
-TIME_EMBEDDING_SCALE = 1000.0
+TIME_EMBEDDING_SCALE = 900.0
 
 # Set 0 to disable image previews, including the first and last epochs.
 PREVIEW_EVERY_EPOCHS = 0
@@ -97,7 +102,9 @@ def main():
     set_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     device = try_gpu()
-    model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
+    model = DiffusionUNet(
+        image_size=IMAGE_SIZE, output_norm_groups=OUTPUT_NORM_GROUPS
+    ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
