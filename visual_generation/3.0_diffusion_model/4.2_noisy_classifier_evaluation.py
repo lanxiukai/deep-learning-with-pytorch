@@ -4,13 +4,15 @@ Run 3.0_vp_sde.py, 4.0_noisy_classifier.py and 4.1_class_evaluator.py first.
 Keep their class mappings aligned. The score model and guidance classifier must
 share a VP schedule, and the classifier must cover the model's sampling time range.
 
-With default previews, class_0/, class_1/ and class_2/ each
-save an 8x8 sample grid, a 4x8 reverse_diffusion.png, generation metrics and protocol.
-The solver is fixed; conditions reuse the same initial noise for matching samples.
-CG uses real class labels only.
+Each guidance_<strength>/ directory contains class_0/, class_1/ and class_2/.
+With default previews, each class saves an 8x8 sample grid, a 4x8
+reverse_diffusion.png, generation metrics and protocol. The solver is fixed;
+all strengths and classes reuse the same initial noise for matching samples.
+Models are loaded once, and conditions run sequentially. CG uses real labels only.
 
 Class FID/KID use real images of the matching class.
-Root metrics.{json,csv,png} compare these results, generated-image class accuracy,
+Each strength's metrics.{json,csv,png} compare its classes; root metrics compare
+all strength/class conditions, including generated-image class accuracy,
 network evaluations and sampling seconds per image. Class accuracy uses the clean
 evaluator from 4.1, independently of the guidance classifier. Real-image classifier
 diagnostics are saved by 4.0 after training.
@@ -46,11 +48,11 @@ NUM_WORKERS = 4
 SEED = 123
 SPLIT = "validation"
 
-# Fix the integration method and change only the requested class condition.
+# Fix the integration method and compare guidance strengths for every class.
 SOLVER = "heun"  # "euler", "heun", or "reverse_sde"
 STEPS = 50
 ESTIMATE_CLEAN = True
-GUIDANCE = 1.0
+GUIDANCE_VALUES = (5.0, 8.0)
 NUM_PREVIEW = 64
 # Capture the first samples across batches; 0 disables trajectory plots.
 NUM_TRAJECTORY = 4
@@ -112,6 +114,7 @@ def _evaluate_condition(
     name,
     output_dir,
     *,
+    guidance,
     initial_noise_seed,
     dependencies,
     evaluator,
@@ -157,7 +160,7 @@ def _evaluate_condition(
             estimate_clean=ESTIMATE_CLEAN,
             classifier=classifier,
             labels=labels,
-            guidance=GUIDANCE,
+            guidance=guidance,
             time_min=score_state["algorithm"]["time_min"],
             time_embedding_scale=score_state["algorithm"]["time_embedding_scale"],
             on_step=record_step if capture_count > 0 else None,
@@ -189,7 +192,7 @@ def _evaluate_condition(
                 "estimate_clean": ESTIMATE_CLEAN,
                 "class_id": label,
                 "class_name": name,
-                "guidance": GUIDANCE,
+                "guidance": guidance,
             },
             "comparison": {
                 "initial_noise_seed": initial_noise_seed,
@@ -209,7 +212,7 @@ def _evaluate_condition(
             image_rows,
             [f"Sample {index + 1}" for index in range(len(image_rows))],
             output_dir / "reverse_diffusion.png",
-            title=f"VP {SOLVER}: {name}, {STEPS} intervals, guidance={GUIDANCE:g}",
+            title=f"VP {SOLVER}: {name}, {STEPS} intervals, guidance={guidance:g}",
             column_labels=[
                 "Clean estimate" if time == 0 else f"t={time:.4g}"
                 for time in trajectory_times
@@ -218,6 +221,25 @@ def _evaluate_condition(
         )
     cost = json.loads((output_dir / "protocol.json").read_text())["sampling"]
     return {**metrics, "seconds_per_image": cost["seconds_per_image"]}
+
+
+def _save_metrics(records, output_dir):
+    """Save comparable class or strength/class summaries in the same formats."""
+    (output_dir / "metrics.json").write_text(json.dumps(records, indent=2) + "\n")
+    metric_names = list(
+        dict.fromkeys(name for record in records.values() for name in record)
+    )
+    with (output_dir / "metrics.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["condition", *metric_names])
+        writer.writeheader()
+        writer.writerows(
+            {"condition": name, **record} for name, record in records.items()
+        )
+    save_metric_comparison(
+        records,
+        output_dir / "metrics.png",
+        limits=evaluation_metric_limits(metric_names),
+    )
 
 
 def main():
@@ -282,43 +304,36 @@ def main():
     output_dir = prepare_evaluation_dir(OUTPUT_DIR / f"evaluation_cg_{SPLIT}")
     records = {}
     with tqdm(
-        total=sum(len(reference) + 1 for _, _, reference in conditions),
+        total=len(GUIDANCE_VALUES)
+        * sum(len(reference) + 1 for _, _, reference in conditions),
         desc="VP class guidance comparison",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
-        for label, name, reference in conditions:
-            key = f"class_{label}"
-            description = f"Class {label}: {name}"
-            progress.set_description(description, refresh=False)
-            records[description] = _evaluate_condition(
-                model,
-                score_state,
-                classifier,
-                reference,
-                label,
-                name,
-                output_dir / key,
-                initial_noise_seed=initial_noise_seed,
-                dependencies=dependencies,
-                evaluator=evaluator,
-                progress=progress,
-            )
-    (output_dir / "metrics.json").write_text(json.dumps(records, indent=2) + "\n")
-    metric_names = list(
-        dict.fromkeys(name for record in records.values() for name in record)
-    )
-    with (output_dir / "metrics.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["condition", *metric_names])
-        writer.writeheader()
-        writer.writerows(
-            {"condition": name, **record} for name, record in records.items()
-        )
-    save_metric_comparison(
-        records,
-        output_dir / "metrics.png",
-        limits=evaluation_metric_limits(metric_names),
-    )
+        for guidance in GUIDANCE_VALUES:
+            guidance_dir = output_dir / f"guidance_{guidance:g}"
+            class_records = {}
+            for label, name, reference in conditions:
+                description = f"Class {label}: {name}"
+                condition = f"Guidance {guidance:g} | {description}"
+                progress.set_description(condition, refresh=False)
+                class_records[description] = _evaluate_condition(
+                    model,
+                    score_state,
+                    classifier,
+                    reference,
+                    label,
+                    name,
+                    guidance_dir / f"class_{label}",
+                    guidance=guidance,
+                    initial_noise_seed=initial_noise_seed,
+                    dependencies=dependencies,
+                    evaluator=evaluator,
+                    progress=progress,
+                )
+                records[condition] = class_records[description]
+            _save_metrics(class_records, guidance_dir)
+            _save_metrics(records, output_dir)
 
 
 if __name__ == "__main__":
