@@ -1,5 +1,9 @@
 """Learn linear independent-endpoint CFM: noise at t=0, data at t=1.
 
+With uniform time sampling and unweighted velocity MSE, this is also the
+first-round Rectified Flow objective. TIME_EMBEDDING_SCALE scales the network
+time input; velocity units stay in the original time t.
+
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 31.108 M total parameters.
 
@@ -52,6 +56,9 @@ EMA_DECAY = 0.999
 # Optional: resume from OUTPUT_DIR / "training.pth".
 RESUME_FROM = None
 
+# Scale continuous time for the U-Net embedding without changing velocity units.
+TIME_EMBEDDING_SCALE = 1000.0
+
 # Set 0 to disable image previews, including the first and last epochs.
 PREVIEW_EVERY_EPOCHS = 0
 NUM_PREVIEW = 4
@@ -76,6 +83,7 @@ def _training_config(model):
         "lr_schedule": "constant" if LR_DECAY_FACTOR == 1.0 else "step",
         "weight_decay": WEIGHT_DECAY,
         "ema_decay": EMA_DECAY,
+        "time_embedding_scale": TIME_EMBEDDING_SCALE,
         "preview_every_epochs": PREVIEW_EVERY_EPOCHS,
         "num_preview": NUM_PREVIEW,
         "preview_steps": PREVIEW_STEPS,
@@ -168,7 +176,7 @@ def main():
                 t = time[:, None, None, None]
                 interpolated = (1 - t) * noise + t * images
                 target = images - noise
-                velocity = model(interpolated, time * 1000)
+                velocity = model(interpolated, time * TIME_EMBEDDING_SCALE)
                 per_image_mse = (
                     F.mse_loss(velocity, target, reduction="none").flatten(1).mean(1)
                 )
@@ -187,6 +195,7 @@ def main():
                 ema,
                 "unet",
                 task="cfm",
+                time_embedding_scale=TIME_EMBEDDING_SCALE,
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
             )
@@ -195,7 +204,11 @@ def main():
                 epoch == 1 or epoch % PREVIEW_EVERY_EPOCHS == 0 or epoch == EPOCHS
             ):
                 generated = sample_velocity(
-                    ema, fixed_noise, steps=PREVIEW_STEPS, solver="heun"
+                    ema,
+                    fixed_noise,
+                    steps=PREVIEW_STEPS,
+                    solver="heun",
+                    time_embedding_scale=TIME_EMBEDDING_SCALE,
                 )
                 save_image(
                     generated,

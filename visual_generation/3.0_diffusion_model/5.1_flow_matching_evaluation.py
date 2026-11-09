@@ -1,6 +1,7 @@
 """Compare unconditional CFM generation with Euler and Heun integration.
 
-Run 5.0_flow_matching.py first. Model geometry comes from its ema.pth.
+Run 5.0_flow_matching.py first. Model geometry and the time embedding scale come
+from its ema.pth.
 Both solvers reuse the same initial noise stream and integration time grid.
 The interval count is matched; Heun uses two velocity predictions per interval,
 while Euler uses one.
@@ -83,6 +84,7 @@ def _evaluate_solver(
 ):
     """Evaluate one solver using its own copy of the common initial noise stream."""
     device = next(model.parameters()).device
+    time_embedding_scale = state["algorithm"]["time_embedding_scale"]
     noise_generator = torch.Generator(device=device).manual_seed(SEED)
     trajectory_batches, trajectory_times = [], []
     captured = 0
@@ -115,6 +117,7 @@ def _evaluate_solver(
             noise,
             steps=STEPS,
             solver=solver,
+            time_embedding_scale=time_embedding_scale,
             on_step=record_step if capture_count > 0 else None,
         )
         if frames:
@@ -142,7 +145,7 @@ def _evaluate_solver(
                 "steps": STEPS,
                 "time_start": 0.0,
                 "time_end": 1.0,
-                "time_embedding_scale": 1000.0,
+                "time_embedding_scale": time_embedding_scale,
             },
             "comparison": {
                 "initial_noise_seed": SEED,
