@@ -2,6 +2,11 @@
 
 CFM integrates noise to data from t=0 to t=1. SiT and iMF use the opposite
 data-to-noise time convention and generate by integrating from t=1 to t=0.
+
+Reading guide: "Core" covers unconditional CFM sampling for foundation lessons
+5.0/5.1. "Optional" sections can be skipped while learning basic CFM; read them
+later in modern generation order: SiT/REPA (4.0-4.3), then iMF (7.0/7.1).
+These labels describe reading order.
 """
 
 import itertools
@@ -11,6 +16,7 @@ from typing import Literal, TypedDict, Unpack, cast, overload
 import torch
 from torch import nn
 
+# Optional: dependencies used by the later SiT/REPA and iMF sections.
 from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.ddpm import drop_class_labels, guided_prediction
 from dl_utils.diffusion.transformer import (
@@ -21,33 +27,38 @@ from dl_utils.diffusion.transformer import (
 )
 from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
 
-
-class ImfObjectiveOptions(TypedDict, total=False):
-    label_dropout: float
-    equal_time_probability: float
-    full_interval_probability: float
-    max_guidance: float
-    guidance_lower_max: float
-    guidance_upper_min: float
-    adaptive_epsilon: float
-    adaptive_exponent: float
-    auxiliary_weight: float
-    guidance_enabled: bool
-    time_distribution: str
-    time_mean: float
-    time_std: float
-    time_shift: float
+# Core: unconditional CFM sampling (foundation lessons 5.0/5.1).
 
 
-class ImfLossDetails(TypedDict):
-    main_mse: torch.Tensor
-    auxiliary_mse: torch.Tensor
-    r: torch.Tensor
-    t: torch.Tensor
-    jvp_rms: torch.Tensor
+@torch.no_grad()
+def sample_velocity(model, noise, *, steps=50, solver="heun", on_step=None):
+    """Integrate dx/dt = v(x,t), from Gaussian noise at 0 to data at 1.
+
+    on_step(time, images) observes the initial noise and accepted grid states.
+    """
+    times = torch.linspace(0, 1, steps + 1, device=noise.device)
+    state = noise
+    # Optional: capture sampling states for visualization.
+    callback_times = times.tolist() if on_step is not None else []
+    if on_step is not None:
+        on_step(callback_times[0], state)
+    for step, (time, next_time) in enumerate(itertools.pairwise(times), start=1):
+        dt = next_time - time
+        velocity = model(state, time.expand(len(state)) * 1000)
+        proposal = state + dt * velocity
+        if solver == "heun":
+            endpoint = model(proposal, next_time.expand(len(state)) * 1000)
+            state = state + dt * (velocity + endpoint) / 2
+        else:
+            state = proposal
+        # Optional: observe the accepted state without another model prediction.
+        if on_step is not None:
+            on_step(callback_times[step], state)
+    return state
 
 
-# Instantaneous velocity: CFM and SiT keep their time conventions explicit.
+# Optional: SiT/REPA (modern lessons 4.0-4.3); skip this section for basic CFM.
+# Time sampling is also reused by iMF; generation integrates from t=1 to t=0.
 
 
 def sample_flow_times(
@@ -82,23 +93,6 @@ def sample_flow_times(
 def _validate_steps(steps):
     if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
         raise ValueError("steps must be a positive integer.")
-
-
-@torch.no_grad()
-def sample_velocity(model, noise, *, steps=50, solver="heun"):
-    """Integrate dx/dt = v(x,t), from Gaussian noise at 0 to data at 1."""
-    times = torch.linspace(0, 1, steps + 1, device=noise.device)
-    state = noise
-    for time, next_time in itertools.pairwise(times):
-        dt = next_time - time
-        velocity = model(state, time.expand(len(state)) * 1000)
-        proposal = state + dt * velocity
-        if solver == "heun":
-            endpoint = model(proposal, next_time.expand(len(state)) * 1000)
-            state = state + dt * (velocity + endpoint) / 2
-        else:
-            state = proposal
-    return state
 
 
 @torch.no_grad()
@@ -162,7 +156,33 @@ def sample_sit(
     return state
 
 
-# Improved MeanFlow: condition tokens, mean/instantaneous heads and stopped JVP.
+# Optional: iMF (modern lessons 7.0/7.1); skip this section for basic CFM.
+# Objective types, Transformer network, stopped-JVP training and sampling.
+
+
+class ImfObjectiveOptions(TypedDict, total=False):
+    label_dropout: float
+    equal_time_probability: float
+    full_interval_probability: float
+    max_guidance: float
+    guidance_lower_max: float
+    guidance_upper_min: float
+    adaptive_epsilon: float
+    adaptive_exponent: float
+    auxiliary_weight: float
+    guidance_enabled: bool
+    time_distribution: str
+    time_mean: float
+    time_std: float
+    time_shift: float
+
+
+class ImfLossDetails(TypedDict):
+    main_mse: torch.Tensor
+    auxiliary_mse: torch.Tensor
+    r: torch.Tensor
+    t: torch.Tensor
+    jvp_rms: torch.Tensor
 
 
 class ContextBlock(nn.Module):
