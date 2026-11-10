@@ -1,4 +1,4 @@
-"""Compact time-conditioned U-Net shared by the diffusion lessons.
+"""Compact time-conditioned U-Net shared by diffusion and flow lessons.
 
 The architecture descends from the DGAI chapter helper originally bundled with
 this repository.  It keeps residual time conditioning and spatial attention,
@@ -204,8 +204,8 @@ class Resample(nn.Module):
         return (hidden + self.skip(_resize(inputs))) / math.sqrt(2)
 
 
-class DiffusionUNet(nn.Module):
-    """Time-conditioned U-Net with explicit skips and optional class conditioning.
+class TimeConditionedUNet(nn.Module):
+    """U-Net conditioned on time or noise level, with optional class conditioning.
 
     Multiple U-Net lessons share this interface; num_classes=None disables class conditioning.
     A class-conditional network reserves one embedding for labels=None (CFG).
@@ -214,7 +214,7 @@ class DiffusionUNet(nn.Module):
     output_norm_groups optionally overrides only the final GroupNorm.
     extra_time supplies the auxiliary noise-level condition used by CDM.
 
-    Reading guide: "Shared core" sections apply to every DiffusionUNet configuration.
+    Reading guide: "Shared core" sections apply to every TimeConditionedUNet configuration.
     "Optional" sections can be skipped when learning unconditional DDPM/DDIM
     with default settings.
     """

@@ -89,13 +89,13 @@ environment or dependency workflow.
   transformer, super-resolution and distillation objectives directly. Shared
   [checkpoint I/O](diffusion/checkpoints.py) takes an explicit model `kind`;
   foundation entries also pass `task` to preserve their nested algorithm and
-  dataset metadata. The `unet` kind reconstructs one configurable `DiffusionUNet`
-  for both unconditional and class-conditional models; EDM and consistency
-  models store that same inner network configuration. Constructors
+  dataset metadata. The `unet` kind reconstructs one configurable
+  `TimeConditionedUNet` for both unconditional and class-conditional models;
+  EDM and consistency models store that same inner network configuration. Constructors
   are imported on demand, so shared data, classifier and evaluation imports do
   not load advanced models. [unet.py](diffusion/unet.py) keeps shared time
-  embeddings and residual blocks beside `DiffusionUNet`. Its sections distinguish
-  shared time conditioning, optional categories and CDM's extra condition-noise
+  embeddings and residual blocks beside `TimeConditionedUNet`. Its sections
+  distinguish shared time conditioning, optional categories and CDM's extra condition-noise
   embedding, then show encoder/middle/decoder dataflow explicitly. The optional
   `SingleTokenClassConditioning` helper appears last in the file.
   [training.py](diffusion/training.py) wraps the generic epoch checkpoint helpers

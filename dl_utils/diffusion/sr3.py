@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES, upsample
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 
 
 class SR3(nn.Module):
@@ -23,7 +23,7 @@ class SR3(nn.Module):
             "class_conditional": class_conditional,
         }
         self.augmentation, self.class_conditional = augmentation, class_conditional
-        self.network = DiffusionUNet(
+        self.network = TimeConditionedUNet(
             image_size=image_size,
             in_channels=6,
             out_channels=3,

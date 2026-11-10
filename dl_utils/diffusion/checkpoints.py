@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 _CONSTRUCTORS = {
-    "unet": ("unet", "DiffusionUNet"),
+    "unet": ("unet", "TimeConditionedUNet"),
     "classifier": ("classifiers", "ImageClassifier"),
     "edm": ("edm", "EDMPreconditioner"),
     "dit": ("transformer", "DiffusionTransformer"),
@@ -32,10 +32,10 @@ def build_model(kind, config):
     module, name = _CONSTRUCTORS[kind]
     constructor = getattr(import_module(f"dl_utils.diffusion.{module}"), name)
     if kind == "edm":
-        from dl_utils.diffusion.unet import DiffusionUNet
+        from dl_utils.diffusion.unet import TimeConditionedUNet
 
         return constructor(
-            DiffusionUNet(**config["network_config"]),
+            TimeConditionedUNet(**config["network_config"]),
             sigma_data=config["sigma_data"],
         )
     return constructor(**config)

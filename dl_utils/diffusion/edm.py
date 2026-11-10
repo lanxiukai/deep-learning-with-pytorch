@@ -7,7 +7,7 @@ import math
 import torch
 from torch import nn
 
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 
 # EDM denoiser and sigma-space sampling.
 
@@ -158,7 +158,7 @@ class ConsistencyModel(nn.Module):
         _validate_noise_schedule(1, sigma_min, sigma_max, rho)
         if not math.isfinite(sigma_data) or sigma_data <= 0:
             raise ValueError("sigma_data must be finite and positive.")
-        self.network = DiffusionUNet(**network_config)
+        self.network = TimeConditionedUNet(**network_config)
         self.sigma_min, self.sigma_max, self.rho, self.sigma_data = (
             sigma_min,
             sigma_max,
