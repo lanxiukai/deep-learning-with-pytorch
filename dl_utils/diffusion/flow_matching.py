@@ -32,13 +32,21 @@ from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
 
 @torch.no_grad()
 def sample_velocity(
-    model, noise, *, steps=50, solver="heun", time_embedding_scale=1000.0, on_step=None
+    model,
+    noise,
+    *,
+    steps=50,
+    solver: Literal["euler", "heun"] = "heun",
+    time_embedding_scale=1000.0,
+    on_step=None,
 ):
     """Integrate dx/dt = v(x,t), from Gaussian noise at 0 to data at 1.
 
     time_embedding_scale scales the network input; velocity and dt still use t.
     on_step(time, images) observes the initial noise and accepted grid states.
     """
+    if solver not in ("euler", "heun"):
+        raise ValueError("solver must be 'euler' or 'heun'.")
     times = torch.linspace(0, 1, steps + 1, device=noise.device)
     state = noise
     # Optional: capture sampling states for visualization.
