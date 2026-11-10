@@ -21,7 +21,7 @@ from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import CLASSES, NUM_CLASSES, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion, drop_class_labels
 from dl_utils.diffusion.reporting import save_noise_schedule, update_time_bins
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.images import save_image_row_grid
 from dl_utils.runtime.devices import try_gpu
@@ -115,7 +115,9 @@ def main():
     set_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     device = try_gpu()
-    model = DiffusionUNet(image_size=IMAGE_SIZE, num_classes=NUM_CLASSES).to(device)
+    model = TimeConditionedUNet(image_size=IMAGE_SIZE, num_classes=NUM_CLASSES).to(
+        device
+    )
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
@@ -223,9 +225,7 @@ def main():
                     "mse",
                 )
                 _update_condition_metrics(metrics, per_image_mse, condition_labels)
-                progress.set_postfix(
-                    metrics.postfix("mse"), refresh=False
-                )
+                progress.set_postfix(metrics.postfix("mse"), refresh=False)
                 state["global_step"] += 1
                 progress.update(1)
             save_model(

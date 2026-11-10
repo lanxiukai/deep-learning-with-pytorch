@@ -26,7 +26,7 @@ from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion, drop_class_labels
 from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.training import TrainingRun
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -67,7 +67,7 @@ def main():
     snapshot_checkpoint(
         CODEC_CHECKPOINT, OUTPUT_DIR / "codec.pth", expected=codec.checkpoint_reference
     )
-    model = DiffusionUNet(
+    model = TimeConditionedUNet(
         image_size=codec.latent_size,
         in_channels=codec.latent_channels,
         num_classes=NUM_CLASSES if CLASS_CONDITIONAL else None,

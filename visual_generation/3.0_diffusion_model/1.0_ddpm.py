@@ -23,7 +23,7 @@ from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.reporting import save_noise_schedule
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.plot.curves import save_loss_panels
 from dl_utils.runtime.devices import try_gpu
@@ -100,7 +100,7 @@ def main():
     set_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     device = try_gpu()
-    model = DiffusionUNet(image_size=IMAGE_SIZE).to(device)
+    model = TimeConditionedUNet(image_size=IMAGE_SIZE).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY

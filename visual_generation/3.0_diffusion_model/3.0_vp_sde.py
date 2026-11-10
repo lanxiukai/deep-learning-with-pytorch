@@ -22,7 +22,7 @@ from tqdm import tqdm
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.reporting import save_vp_noise_schedule, update_time_bins
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.diffusion.vp_sde import VPSDE
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
@@ -102,7 +102,7 @@ def main():
     set_seed(SEED)
     training_dir = OUTPUT_DIR / "training"
     device = try_gpu()
-    model = DiffusionUNet(
+    model = TimeConditionedUNet(
         image_size=IMAGE_SIZE, output_norm_groups=OUTPUT_NORM_GROUPS
     ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
@@ -182,7 +182,9 @@ def main():
                 noisy, _, sigma = sde.q_sample(images, time, noise)
                 score = model(noisy, time * TIME_EMBEDDING_SCALE)
                 per_image_mse = (
-                    F.mse_loss(sigma * score, -noise, reduction="none").flatten(1).mean(1)
+                    F.mse_loss(sigma * score, -noise, reduction="none")
+                    .flatten(1)
+                    .mean(1)
                 )
                 loss = per_image_mse.mean()
                 optimizer.zero_grad(set_to_none=True)

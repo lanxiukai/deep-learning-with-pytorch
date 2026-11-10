@@ -14,7 +14,7 @@ from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.edm import EDMPreconditioner
 from dl_utils.diffusion.training import TrainingRun
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -45,7 +45,7 @@ def main():
     torch.manual_seed(SEED)
     device = try_gpu()
     model = EDMPreconditioner(
-        DiffusionUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
+        TimeConditionedUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
     ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(

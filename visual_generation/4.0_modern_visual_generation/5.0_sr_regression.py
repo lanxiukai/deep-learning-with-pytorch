@@ -15,7 +15,7 @@ from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import low_resolution, make_loader, upsample
 from dl_utils.diffusion.sr3 import spatial_condition
 from dl_utils.diffusion.training import TrainingRun
-from dl_utils.diffusion.unet import DiffusionUNet
+from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -44,7 +44,7 @@ CONDITION_MODE = "aligned"
 def main():
     torch.manual_seed(SEED)
     device = try_gpu()
-    model = DiffusionUNet().to(device)
+    model = TimeConditionedUNet().to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
