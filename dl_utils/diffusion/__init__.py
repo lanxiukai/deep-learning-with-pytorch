@@ -1,1 +1,1 @@
-"""Diffusion/flow foundations and shared data, training and evaluation utilities."""
+"""Diffusion and flow models, latent codecs, solvers and shared workflows."""

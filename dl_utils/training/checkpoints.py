@@ -136,9 +136,11 @@ def save_periodic_checkpoint(
     optimizers: Mapping[str, Optimizer],
     training_state: Mapping[str, Any] | None = None,
     metadata: Mapping[str, Any] | None = None,
+    checkpoint_name: str = "latest.pth",
 ) -> tuple[Path, Path | None] | None:
-    """Update ``latest.pth`` and optionally archive an epoch checkpoint.
+    """Update the named checkpoint and optionally archive an epoch checkpoint.
 
+    ``checkpoint_name`` defaults to ``latest.pth``.
     Set ``archive_every_epochs=None`` to disable archives.  Otherwise the
     final epoch is always archived in addition to the requested interval.
     """
@@ -163,7 +165,7 @@ def save_periodic_checkpoint(
         metadata=metadata,
     )
     directory = Path(checkpoint_dir)
-    latest_path = atomic_torch_save(payload, directory / "latest.pth")
+    latest_path = atomic_torch_save(payload, directory / checkpoint_name)
 
     archive_path = None
     should_archive = archive_every_epochs is not None and (

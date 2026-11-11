@@ -26,6 +26,10 @@ class TrainingSession:
     Call :meth:`checkpoint` once after every completed epoch.  The configured
     interval controls whether that call writes a file; keeping the call in the
     lesson's epoch loop makes the training algorithm remain visible.
+
+    ``checkpoint_dir`` defaults to ``output_dir/checkpoints``; pass a directory
+    explicitly to choose another location. ``checkpoint_name`` controls the latest
+    checkpoint filename and defaults to ``latest.pth``.
     """
 
     def __init__(
@@ -36,6 +40,8 @@ class TrainingSession:
         models: Mapping[str, nn.Module],
         optimizers: Mapping[str, Optimizer],
         checkpoint_every_epochs: int,
+        checkpoint_dir: str | PathLike[str] | None = None,
+        checkpoint_name: str = "latest.pth",
         archive_every_epochs: int | None = None,
         metadata: Mapping[str, Any] | None = None,
         model_metadata: Mapping[str, Mapping[str, Any]] | None = None,
@@ -52,7 +58,12 @@ class TrainingSession:
             raise ValueError("optimizers must not be empty.")
 
         self.output_dir = Path(output_dir)
-        self.checkpoint_dir = self.output_dir / "checkpoints"
+        self.checkpoint_dir = (
+            Path(checkpoint_dir)
+            if checkpoint_dir is not None
+            else self.output_dir / "checkpoints"
+        )
+        self.checkpoint_name = checkpoint_name
         self.total_epochs = total_epochs
         self.models = dict(models)
         self.optimizers = dict(optimizers)
@@ -149,6 +160,7 @@ class TrainingSession:
             optimizers=self.optimizers,
             training_state=training_state,
             metadata=self._checkpoint_metadata,
+            checkpoint_name=self.checkpoint_name,
         )
         self._last_epoch = epoch
         return result

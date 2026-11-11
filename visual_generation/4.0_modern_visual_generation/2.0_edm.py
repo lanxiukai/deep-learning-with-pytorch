@@ -1,7 +1,7 @@
-"""Train edm on the common Food-101 split; evaluation has a separate numbered entry.
+"""Train a class-conditional EDM denoiser with preconditioning and weighted MSE.
 
-The target, loss, optimizer update and EMA are visible below. All reported
-training evidence must come from an actual run, not this source file.
+Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
+Model size (default): 31.109 M total parameters.
 """
 
 import copy
@@ -9,143 +9,135 @@ import copy
 import torch
 from tqdm import tqdm
 
-from dl_utils.diffusion.data import NUM_CLASSES, data_config, make_loader
-from dl_utils.diffusion.diffusion_unet import DiffusionUNet
-from dl_utils.diffusion.lesson_utils import (
-    BinnedLoss,
-    autocast,
-    record_epoch,
-    resume_training,
-    save_training,
-    setup,
-    training_parser,
-)
-from dl_utils.modern.edm import EDMPreconditioner
-from dl_utils.modern.monitoring import monitor_generation
+from dl_utils.diffusion import checkpoints
+from dl_utils.diffusion.checkpoints import save_model
+from dl_utils.diffusion.data import NUM_CLASSES, make_loader
+from dl_utils.diffusion.edm import EDMPreconditioner
+from dl_utils.diffusion.training import TrainingRun
+from dl_utils.diffusion.unet import TimeConditionedUNet
+from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.runtime.devices import try_gpu
+from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
+# Paths and data
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
+OUTPUT_DIR = infer_project_root() / "output/diffusion/edm"
+RESUME_FROM = None  # Set to a training.pth file to resume an epoch boundary.
+BATCH_SIZE = 16
+NUM_WORKERS = 4
+HORIZONTAL_FLIP = True
+SEED = 42
 
-def parse_args():
-    parser = training_parser("edm")
-    return parser.parse_args()
+# Training configuration
+EPOCHS = 100
+LEARNING_RATE = 2e-4
+WEIGHT_DECAY = 0.0
+EMA_DECAY = 0.999
+
+# Algorithm configuration
+LOG_SIGMA_MEAN = -1.2
+LOG_SIGMA_STD = 1.2
+SIGMA_DATA = 0.5
 
 
-def main(args):
-    device = setup(args)
-    conditional = True
-    latent = False
-    codec, scale = None, 1.0
-    data = data_config(args)
-    algorithm = {
-        "task": "edm",
-        "conditional": conditional,
-        "latent": latent,
-        "condition_dropout": 0.0,
-        "precision": args.precision,
-        "ema_decay": args.ema_decay,
-    }
-    channels, size = 3, args.image_size
-    network = DiffusionUNet(
-        image_size=size,
-        in_channels=channels,
-        hidden_dims=args.hidden_dims,
-        num_classes=NUM_CLASSES if conditional else None,
-        class_conditioning="additive",
+def main():
+    torch.manual_seed(SEED)
+    device = try_gpu()
+    model = EDMPreconditioner(
+        TimeConditionedUNet(num_classes=NUM_CLASSES), sigma_data=SIGMA_DATA
     ).to(device)
-    model, kind = network, "unet"
-    model, kind = EDMPreconditioner(network).to(device), "edm"
-    algorithm.update(
-        sigma_min=0.002,
-        sigma_max=80.0,
-        log_sigma_mean=-1.2,
-        log_sigma_std=1.2,
-        condition_dropout=0.0,
-    )
-    parameters = list(model.parameters())
-    alignment = None
-    loader = make_loader(args)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
-    optimizer = torch.optim.AdamW(parameters, lr=args.learning_rate, weight_decay=0.0)
-    metadata = {
-        "kind": kind,
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
+    )
+    loader = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        augment=HORIZONTAL_FLIP,
+        batch_size=BATCH_SIZE,
+    )
+    recipe = {
+        "task": "edm",
+        "data": checkpoints.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
+        "conditional": True,
         "model_config": model.config(),
-        "data_config": data,
-        "algorithm": algorithm,
+        "seed": SEED,
+        "batch_size": BATCH_SIZE,
+        "num_workers": NUM_WORKERS,
+        "horizontal_flip": HORIZONTAL_FLIP,
+        "optimizer": {
+            "name": "AdamW",
+            "lr": LEARNING_RATE,
+            "weight_decay": WEIGHT_DECAY,
+        },
+        "ema_decay": EMA_DECAY,
+        "noise_distribution": {
+            "name": "log_normal",
+            "mean": LOG_SIGMA_MEAN,
+            "std": LOG_SIGMA_STD,
+        },
+        "sigma_data": SIGMA_DATA,
+        "noise_embedding": "250 * log(sigma), before U-Net's division by 1000",
+        "objective": "EDM weighted pixel MSE",
+        "classifier_free_guidance": False,
     }
-    start, step, saved = resume_training(args, model, ema, [optimizer], metadata)
-    if alignment is not None and saved:
-        alignment.projector.load_state_dict(saved["repa_projector"])
-    for epoch in range(start, args.epochs + 1):
-        model.train()
-        meter = BinnedLoss()
-        diagnostics = {}
-        diagnostic_sums, diagnostic_count = {}, 0
-        for images, classes in tqdm(loader, desc=f"Epoch {epoch}"):
-            images, classes = images.to(device), classes.to(device)
-            with torch.no_grad():
-                clean = (
-                    codec.encode_latent(images, latent_scale=scale)
-                    if latent
-                    else images
-                )
-            labels = classes if conditional else None
-            optimizer.zero_grad(set_to_none=True)
-            with autocast(args):
-                log_sigma = algorithm["log_sigma_mean"] + algorithm[
-                    "log_sigma_std"
-                ] * torch.randn(len(clean), device=device)
-                sigma = log_sigma.exp()
-                s = sigma[:, None, None, None]
-                noisy = clean + s * torch.randn_like(clean)
-                prediction = model(noisy, sigma, labels).float()
+    run = TrainingRun(
+        OUTPUT_DIR,
+        models={"model": model, "ema": ema},
+        optimizers={"optimizer": optimizer},
+        recipe=recipe,
+        resume_from=RESUME_FROM,
+    )
+    metrics = TrainingMetrics(
+        run.training_dir,
+        {"Weighted denoising objective": ["loss"], "Unweighted denoising MSE": ["mse"]},
+    )
+    run.restore_metrics(metrics)
+    step = run.state.get("step", 0)
+    with tqdm(
+        total=max(0, EPOCHS - run.start_epoch) * len(loader),
+        desc=f"Epoch 1/{EPOCHS}",
+        unit="batch",
+        dynamic_ncols=True,
+    ) as progress:
+        for epoch in range(run.start_epoch + 1, EPOCHS + 1):
+            model.train()
+            progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            metrics.reset()
+            for images, labels in loader:
+                images, labels = images.to(device), labels.to(device)
+                sigma = (
+                    LOG_SIGMA_MEAN
+                    + LOG_SIGMA_STD * torch.randn(len(images), device=device)
+                ).exp()
+                noisy = images + sigma[:, None, None, None] * torch.randn_like(images)
+                denoised = model(noisy, sigma, labels)
                 weight = (sigma.square() + model.sigma_data**2) / (
                     sigma * model.sigma_data
                 ).square()
-                per_image = weight * (prediction - clean).square().flatten(1).mean(1)
-                coordinate = ((log_sigma + 6.2) / 10.6).clamp(0, 1)
-                loss = per_image.mean()
-            if not torch.isfinite(loss):
-                raise FloatingPointError(
-                    "Non-finite objective; checkpoint not overwritten."
+                loss = (weight * (denoised - images).square().flatten(1).mean(1)).mean()
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+                update_ema(ema, model, EMA_DECAY)
+                step += 1
+                metrics.update(
+                    len(images), loss=loss, mse=(denoised - images).square().mean()
                 )
-            loss.backward()
-            optimizer.step()
-            update_ema(ema, model, args.ema_decay)
-            step += 1
-            meter.update(per_image, coordinate)
-            for key, value in diagnostics.items():
-                diagnostic_sums[key] = diagnostic_sums.get(key, 0) + value * len(images)
-            diagnostic_count += len(images)
-            if args.max_steps is not None and step >= args.max_steps:
-                break
-        record_epoch(
-            args,
-            epoch,
-            step,
-            {
-                **meter.result(),
-                **{k: v / diagnostic_count for k, v in diagnostic_sums.items()},
-            },
-        )
-        extra = (
-            {"repa_projector": alignment.projector.state_dict()}
-            if alignment is not None
-            else {}
-        )
-        save_training(
-            args.output_dir / "latest.pth",
-            model,
-            ema,
-            [optimizer],
-            epoch,
-            step,
-            metadata,
-            **extra,
-        )
-        monitor_generation(args, ema, metadata, epoch, codec=codec, latent_scale=scale)
-        if args.max_steps is not None and step >= args.max_steps:
-            break
+                progress.set_postfix(metrics.postfix("loss", "mse"), refresh=False)
+                progress.update(1)
+            save_model(
+                OUTPUT_DIR / "latest.pth",
+                ema,
+                "edm",
+                data_root=DATA_DIR,
+                augment=HORIZONTAL_FLIP,
+                algorithm=recipe,
+            )
+            metrics.save(epoch)
+            run.save(epoch, metrics=metrics, step=step)
 
 
 if __name__ == "__main__":
-    main(parse_args())
+    main()

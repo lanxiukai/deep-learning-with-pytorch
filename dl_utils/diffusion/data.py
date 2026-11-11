@@ -1,106 +1,59 @@
-"""Shared prepared Food-101 images: 700/50/250 images per class."""
+"""Read the shared AFHQv2 PNG cache and derive aligned 64px observations."""
 
 import json
-import random
+from itertools import zip_longest
 from pathlib import Path
+from typing import cast
 
+import torch
 import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 
-NUM_CLASSES = 101
-SPLIT_SEED = 42
-CACHE_SPEC = {
-    "version": 1,
-    "image_size": 256,
-    "mode": "RGB",
-    "format": "PNG",
-    "geometry": "bicubic short-edge resize; center crop",
-}
+from dl_utils.data.datasets.afhq import CACHE_SPEC, CLASSES
+from dl_utils.filesystem.project_root import infer_project_root
+
+DATA_DIR = infer_project_root() / "data/afhqv2-128"
+NUM_CLASSES = len(CLASSES)
+
+
+def evaluation_data_root(state, override=None):
+    """Use an explicit evaluation path or the dataset recorded during training."""
+    return (
+        override
+        if override is not None
+        else state.get("data_config", {}).get("root", DATA_DIR)
+    )
 
 
 def prepared_manifest(root):
     path = Path(root) / "diffusion_manifest.json"
     if not path.is_file():
         raise FileNotFoundError(
-            f"Prepared Food-101 manifest not found: {path}. Run "
-            "tool_scripts/download_dataset.py --dataset food101 first."
+            f"Prepared AFHQv2 manifest not found: {path}. "
+            "Run tool_scripts/download_dataset.py --dataset afhqv2 first."
         )
     manifest = json.loads(path.read_text())
-    if (
-        manifest.get("dataset") != "Food-101"
-        or len(manifest.get("classes", [])) != NUM_CLASSES
-        or manifest.get("cache") != CACHE_SPEC
-    ):
-        raise ValueError(
-            "Expected the prepared Food-101 256px PNG cache. Run "
-            "tool_scripts/download_dataset.py --dataset food101 and point "
-            "--data-dir to data/food101-256, not the original archive directory."
-        )
+    if manifest.get("cache") != CACHE_SPEC:
+        raise ValueError("Expected the prepared AFHQv2 128px PNG cache.")
     return manifest
 
 
-def prepare_food101(root, *, download=False):
-    root = Path(root)
-    if download:
-        from torchvision.datasets import Food101
-
-        Food101(root, split="train", download=True)
-    source = root / "food-101"
-    train = json.loads((source / "meta/train.json").read_text())
-    test = json.loads((source / "meta/test.json").read_text())
-    classes = sorted(train)
-    if len(classes) != NUM_CLASSES or classes != sorted(test):
-        raise ValueError("Expected the official 101 Food-101 classes.")
-    splits = {name: [] for name in ("train", "validation", "test")}
-    rng = random.Random(SPLIT_SEED)
-    for label, name in enumerate(classes):
-        ids = sorted(train[name])
-        if len(ids) != 750 or len(test[name]) != 250:
-            raise ValueError(f"Incomplete official split for {name}.")
-        all_ids = ids + test[name]
-        if len(set(all_ids)) != 1000 or any(
-            Path(item).parts != (name, Path(item).name) for item in all_ids
-        ):
-            raise ValueError(f"Invalid or duplicate official image IDs for {name}.")
-        rng.shuffle(ids)
-        for split, selected in (
-            ("validation", ids[:50]),
-            ("train", ids[50:]),
-            ("test", sorted(test[name])),
-        ):
-            splits[split].extend([[f"{item}.jpg", label] for item in selected])
-    manifest = {
-        "dataset": "Food-101",
-        "split_seed": SPLIT_SEED,
-        "classes": classes,
-        "splits": splits,
-    }
-    destination = root / "diffusion_manifest.json"
-    if destination.exists() and json.loads(destination.read_text()) != manifest:
-        raise ValueError("Existing manifest differs; choose a separate data directory.")
-    destination.write_text(json.dumps(manifest, indent=2) + "\n")
-    return destination
-
-
-class FoodImages(Dataset):
-    def __init__(self, root, split="train", image_size=256, augment=False, limit=None):
-        self.root = Path(root)
-        if image_size not in (128, 256):
-            raise ValueError("Expected 256px images or derived 128px observations.")
-        self.image_size = image_size
-        manifest = prepared_manifest(self.root)
+class AFHQImages(Dataset):
+    def __init__(self, root, split="train", image_size=128, augment=False, limit=None):
+        self.root, self.image_size = Path(root), image_size
+        manifest = prepared_manifest(root)
         self.classes = manifest["classes"]
         self.records = manifest["splits"][split]
         if limit is not None:
             groups = [
                 [r for r in self.records if r[1] == c] for c in range(NUM_CLASSES)
             ]
-            self.records = [r for row in zip(*groups) for r in row][:limit]
-        operations = []
-        if augment:
-            operations.append(transforms.RandomHorizontalFlip())
+            self.records = [
+                r for row in zip_longest(*groups) for r in row if r is not None
+            ][:limit]
+        operations = [transforms.RandomHorizontalFlip()] if augment else []
         self.transform = transforms.Compose(
             operations + [transforms.ToTensor(), transforms.Normalize(0.5, 0.5)]
         )
@@ -110,45 +63,54 @@ class FoodImages(Dataset):
 
     def __getitem__(self, index):
         sample, label = self.records[index]
-        path = self.root / "images" / Path(sample).with_suffix(".png")
-        with Image.open(path) as image:
-            if image.size != (256, 256) or image.mode != "RGB":
-                raise ValueError(f"Expected a prepared 256x256 RGB image: {path}")
-            tensor = self.transform(image)
-        if self.image_size == 128:
+        with Image.open(
+            self.root / "images" / Path(sample).with_suffix(".png")
+        ) as image:
+            if image.size != (128, 128) or image.mode != "RGB":
+                raise ValueError("Expected a prepared 128x128 RGB image.")
+            tensor = cast(torch.Tensor, self.transform(image))
+        if self.image_size == 64:
             tensor = low_resolution(tensor.unsqueeze(0)).squeeze(0)
         return tensor, label
 
 
-def make_loader(args, split="train", *, augment=None, shuffle=None, limit=None):
+def make_loader(
+    root=DATA_DIR,
+    split="train",
+    *,
+    image_size=128,
+    batch_size=16,
+    num_workers=4,
+    augment=None,
+    shuffle=None,
+    limit=None,
+):
     training = split == "train"
-    dataset = FoodImages(
-        args.data_dir,
-        split,
-        args.image_size,
-        training if augment is None else augment,
-        limit,
+    dataset = AFHQImages(
+        root, split, image_size, training if augment is None else augment, limit
     )
     return DataLoader(
         dataset,
-        batch_size=args.batch_size,
+        batch_size=batch_size,
+        num_workers=num_workers,
         shuffle=training if shuffle is None else shuffle,
-        num_workers=args.num_workers,
-        pin_memory=args.device != "cpu",
+        pin_memory=torch.cuda.is_available(),
     )
 
 
-def data_config(args):
-    manifest = prepared_manifest(args.data_dir)
+def data_config(root=DATA_DIR, image_size=128, augment=True):
+    manifest = prepared_manifest(root)
     return {
-        "dataset": "Food-101",
+        "dataset": "AFHQv2",
+        "root": str(Path(root).resolve()),
         "classes": manifest["classes"],
         "split_seed": manifest["split_seed"],
-        "image_size": args.image_size,
+        "split_policy": manifest["split_policy"],
+        "image_size": image_size,
         "preprocessing": {
             "cache": dict(manifest["cache"]),
-            "training_augmentation": "horizontal flip",
-            "input_128px": "antialiased bicubic tensor downsample from the 256px cache",
+            "training_augmentation": "horizontal flip" if augment else "none",
+            "input_64px": "antialiased bicubic tensor downsample from the 128px cache",
         },
         "range": [-1, 1],
         "split_sizes": {k: len(v) for k, v in manifest["splits"].items()},

@@ -1,9 +1,11 @@
 """Static curve and panel rendering from prepared numeric series."""
 
 import csv
+import math
 import os
 from collections.abc import Mapping, Sequence
 from os import PathLike
+from pathlib import Path
 
 from dl_utils.plot._backend import pyplot as _plt
 
@@ -78,6 +80,7 @@ def save_loss_panels(
     *,
     xlabel: str = "epoch",
     ylabel: str = "loss",
+    marker: str | None = None,
 ) -> None:
     """Save related loss groups on vertically stacked independent-y panels.
 
@@ -130,6 +133,7 @@ def save_loss_panels(
                 values,
                 color=colors[index % len(colors)],
                 linestyle=line_styles[index % len(line_styles)],
+                marker=marker,
                 label=label,
             )
         axis.set_title(title)
@@ -141,3 +145,57 @@ def save_loss_panels(
     fig.tight_layout()
     fig.savefig(path_str, dpi=300)
     _plt.close(fig)
+
+
+def save_metric_comparison(records, path, *, limits=None):
+    """Plot prepared numeric records, with one independent axis per metric.
+
+    Optional limits maps metric names to (lower, upper) axis bounds. Metric
+    selection and interpretation belong to the caller; no models are executed.
+    """
+    names = list(
+        dict.fromkeys(
+            name
+            for record in records.values()
+            for name, value in record.items()
+            if name != "examples" and isinstance(value, (int, float))
+        )
+    )
+    if not names:
+        raise ValueError("No numeric metrics to plot.")
+    limits = {} if limits is None else limits
+    columns = min(3, len(names))
+    rows = math.ceil(len(names) / columns)
+    fig, axes = _plt.subplots(
+        rows, columns, figsize=(5 * columns, 3.5 * rows), squeeze=False
+    )
+    labels = list(records)
+    for axis, name in zip(axes.flat, names):
+        values = [records[label].get(name, float("nan")) for label in labels]
+        axis.bar(labels, values, color="tab:blue")
+        for index, value in enumerate(values):
+            if math.isfinite(value):
+                axis.annotate(
+                    f"{value:.4g}",
+                    (index, value),
+                    xytext=(0, 5 if value >= 0 else -5),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom" if value >= 0 else "top",
+                )
+        axis.set_title(name.replace("_", " "))
+        axis.margins(y=0.2)
+        if name in limits:
+            axis.set_ylim(*limits[name])
+        axis.grid(axis="y", alpha=0.3)
+    for axis in list(axes.flat)[len(names) :]:
+        axis.set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=160)
+    _plt.close(fig)
+
+
+def save_metric_summary(metrics, output_dir, *, limits=None):
+    save_metric_comparison(
+        {"Evaluation": metrics}, Path(output_dir) / "metrics.png", limits=limits
+    )

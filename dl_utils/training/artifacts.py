@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 
+import torch
+
 from dl_utils.inference.batching import generate_in_batches
 from dl_utils.plot.curves import save_curve, save_loss_panels
 from dl_utils.plot.images import save_image_row_grid
@@ -13,6 +15,63 @@ from dl_utils.training.history import (
     has_any_finite,
     save_metrics_csv,
 )
+
+
+class TrainingMetrics:
+    """Record independently weighted metrics and save history panels without running models."""
+
+    def __init__(self, output_dir, panels):
+        self.output_dir = Path(output_dir)
+        self.panels = panels
+        self.names = tuple(
+            dict.fromkeys(name for names in panels.values() for name in names)
+        )
+        self.history = {"epoch": [], **{name: [] for name in self.names}}
+        self.reset()
+
+    def reset(self):
+        self.sums = dict.fromkeys(self.names, 0.0)
+        self.counts = dict.fromkeys(self.names, 0)
+
+    def update(self, examples, **values):
+        for name, value in values.items():
+            value = (
+                value.detach().mean().item() if torch.is_tensor(value) else float(value)
+            )
+            self.sums[name] += value * examples
+            self.counts[name] += examples
+
+    def add_totals(self, name, total, examples):
+        """Add a pre-aggregated sum and its own observation count."""
+        self.sums[name] += total
+        self.counts[name] += examples
+
+    def mean(self, name):
+        return (
+            self.sums[name] / self.counts[name] if self.counts[name] else float("nan")
+        )
+
+    def postfix(self, *names):
+        if len(names) > 2:
+            raise ValueError("Show at most two live metrics.")
+        return {name: f"{self.mean(name):.4f}" for name in names}
+
+    def save(self, epoch):
+        self.history["epoch"].append(epoch)
+        for name in self.names:
+            self.history[name].append(self.mean(name))
+            self.history.setdefault(f"{name}_examples", []).append(self.counts[name])
+        save_metrics_csv(self.history, self.output_dir / "metrics.csv")
+        save_loss_panels(
+            self.history["epoch"],
+            {
+                title: {name: self.history[name] for name in names}
+                for title, names in self.panels.items()
+            },
+            self.output_dir / "metrics.png",
+            ylabel="Value",
+            marker="o",
+        )
 
 
 def save_training_metrics(
