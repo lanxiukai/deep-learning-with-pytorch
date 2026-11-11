@@ -1,12 +1,46 @@
 # Reinforcement learning
 
-The [classical lessons](1.0_classical_rl/README.md) implement eight groups in
-21 runnable CPU entries. Small controlled tasks expose how actions, observations,
-targets, parameter updates, and planning queries differ. NumPy and Matplotlib
-come from the repository's existing [locked environment](../README.md#quick-start);
-no dataset, download, GPU, or additional runtime dependency is needed.
+Small controlled tasks expose actions, observations, targets, gradient paths,
+world models and policy execution. The existing [21 classical entries](1.0_classical_rl/README.md)
+are retained alongside the ten selected remaining groups below. All supplied
+short runs use NumPy/PyTorch/Matplotlib in the existing
+[locked environment](../README.md#quick-start), without a Gym dependency,
+external dataset download or GPU requirement.
+
+## Themes and dependency order
+
+| Theme | Implemented scope and entry guide |
+|---|---|
+| [1.0 classical RL](1.0_classical_rl/README.md) | Eight groups: exploration, DP, MC/TD, traces, Dyna, rollout/MCTS and linear prediction |
+| [2.0 deep RL](2.0_deep_rl/README.md) | DQN/DDQN with independent dueling/PER, REINFORCE/baseline/A2C, GAE/PPO, DDPG/TD3/SAC |
+| [3.0 imitation](3.0_imitation_learning/README.md) | Fixed expert preparation, BC, expert-positive PPO-GAIL |
+| [4.0 offline RL](4.0_offline_rl/README.md) | Immutable mixed-log preparation and same-log BC/IQL/CQL/coefficient-zero SAC |
+| [5.0 model-based RL](5.0_model_based_rl/README.md) | PETS, MBPO and the independently specified DreamerV3 branch |
+| [6.0 goal-conditioned RL](6.0_goal_conditioned_rl/README.md) | Full goal-conditioned TD3 versus future-goal HER |
+| [7.0 generative policies](7.0_generative_policies/README.md) | Conditional action-block Diffusion Policy, full flow BC and one-step FQL |
+
+Directory order is thematic. The practical dependencies are:
+
+1. Read/run the deep core. PPO/GAE support GAIL, SAC supports CQL/MBPO, and TD3
+   supports goal-conditioned control. Ordinary shared primitives connect them;
+   numbered scripts never import one another.
+2. Prepare the expert set once before either BC or GAIL. Prepare the canonical
+   mixed-control log once before IQL/CQL or FQL. Diffusion Policy has its own
+   multimodal detour demonstrations and preparation entry.
+3. Dreamer trains its own recurrent world model on a memory task. PETS plans
+   through a probabilistic ensemble; MBPO branches short model rollouts from
+   real replay. These are independent mechanisms, not wrappers around PPO.
+4. The generative evaluation entries load saved policies and use independent
+   environments. Fixed training budgets select checkpoints, not the highest
+   test score.
+
+The [coverage and evidence table](IMPLEMENTATION_COVERAGE.md) separates full
+implementation, mechanism checks, actual runs and improvement limitations.
+The [execution plan](IMPLEMENTATION_PLAN.md) preserves phase/interface status.
 
 ## Runnable entries
+
+### Classical entries
 
 Configure a script's top-level constants, then run it from the repository root:
 
@@ -44,6 +78,45 @@ start an experiment. Entries do not import numbered scripts from each other.
 | 8: linear prediction | [8.0 linear TD projection](1.0_classical_rl/8.0_linear_td_projection.py) | On-policy TD, projected Bellman fixed point, least-squares value projection |
 | 8 | [8.1 Baird counterexample](1.0_classical_rl/8.1_baird_counterexample.py) | Deterministic expected and sampled importance-weighted TD divergence |
 
+### Remaining route entries
+
+Data preparation and policy evaluation are listed explicitly and are not
+counted as additional learning algorithms.
+
+| Kind | Entry | Responsibility |
+|---|---|---|
+| Train/compare | [2.0 / 1.0 DQN](2.0_deep_rl/1.0_dqn.py) | Five independent DQN/DDQN/dueling/PER configurations |
+| Train/compare | [2.0 / 2.0 policy gradient](2.0_deep_rl/2.0_policy_gradient.py) | REINFORCE, learned baseline and one-step A2C |
+| Train/evaluate | [2.0 / 3.0 PPO](2.0_deep_rl/3.0_ppo.py) | Frozen GAE/value/log-probability snapshots and PPO-Clip |
+| Train/compare | [2.0 / 4.0 continuous control](2.0_deep_rl/4.0_continuous_control.py) | DDPG, TD3 and automatic-temperature SAC |
+| Prepare data | [3.0 / 0.0 expert trajectories](3.0_imitation_learning/0.0_prepare_expert.py) | One fixed expert log and whole-trajectory splits for both imitation methods |
+| Train/evaluate | [3.0 / 1.0 BC](3.0_imitation_learning/1.0_bc.py) | Bounded Gaussian cloning of the fixed expert set |
+| Train/evaluate | [3.0 / 2.0 GAIL](3.0_imitation_learning/2.0_gail.py) | Balanced discriminator, fixed proxy rewards and full continuous PPO |
+| Prepare data | [4.0 / 0.0 mixed log](4.0_offline_rl/0.0_prepare_dataset.py) | Shared fixed expert/noisy/random transitions for offline RL and FQL |
+| Train/compare | [4.0 / 1.0 offline comparison](4.0_offline_rl/1.0_offline_comparison.py) | Same-log BC, IQL, continuous CQL and coefficient-zero SAC |
+| Train/plan/evaluate | [5.0 / 1.0 PETS](5.0_model_based_rl/1.0_pets.py) | Probabilistic ensemble, particles and rolling CEM planning |
+| Train/evaluate | [5.0 / 2.0 MBPO](5.0_model_based_rl/2.0_mbpo.py) | Real-only dynamics fitting, short model branches and mixed replay SAC |
+| Train/evaluate | [5.0 / 3.0 DreamerV3](5.0_model_based_rl/3.0_dreamerv3.py) | Categorical RSSM, imagination and fixed-version Dreamer losses |
+| Train/compare | [6.0 / 1.0 TD3 + HER](6.0_goal_conditioned_rl/1.0_td3_her.py) | Original-goal TD3 versus same-episode future-goal relabeling |
+| Prepare data | [7.0 / 0.0 detour demonstrations](7.0_generative_policies/0.0_prepare_demonstrations.py) | Two valid routes, trajectory splits and causal windows |
+| Train/compare | [7.0 / 1.0 Diffusion Policy](7.0_generative_policies/1.0_diffusion_policy.py) | Conditional temporal U-Net versus capacity-matched Gaussian action blocks |
+| Train/compare | [7.0 / 2.0 FQL](7.0_generative_policies/2.0_fql.py) | Full flow teacher, one-step student, twin Q and mechanism ablations |
+| Evaluate | [7.0 / 3.0 diffusion evaluation](7.0_generative_policies/3.0_evaluate_diffusion_policy.py) | Independent closed-loop action-block execution and horizon ablations |
+| Evaluate | [7.0 / 4.0 FQL evaluation](7.0_generative_policies/4.0_evaluate_fql.py) | Loaded Gaussian/flow/FQL policies on independent true environments |
+
+Example preparation/training/evaluation commands from the root:
+
+```bash
+uv run --locked --no-sync python reinforcement_learning/3.0_imitation_learning/0.0_prepare_expert.py
+uv run --locked --no-sync python reinforcement_learning/3.0_imitation_learning/1.0_bc.py
+uv run --locked --no-sync python reinforcement_learning/3.0_imitation_learning/2.0_gail.py
+uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepare_dataset.py
+uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
+uv run --locked --no-sync python reinforcement_learning/7.0_generative_policies/0.0_prepare_demonstrations.py
+uv run --locked --no-sync python reinforcement_learning/7.0_generative_policies/1.0_diffusion_policy.py
+uv run --locked --no-sync python reinforcement_learning/7.0_generative_policies/3.0_evaluate_diffusion_policy.py
+```
+
 ## Classical lesson numbering
 
 All Python files under `reinforcement_learning/` are runnable entries named
@@ -52,6 +125,8 @@ unique within its directory. In `1.0_classical_rl/`, `A` identifies the group
 in the table and `B` its entry order. Each family starts at `A.0`.
 Ordinary importable modules live in
 [`dl_utils/classical_rl/`](../dl_utils/classical_rl/).
+The six additional shared themes are also flat Python packages directly under
+`dl_utils/`; there is no umbrella `rl/` package or nested theme hierarchy.
 
 ## Results and interpretation
 
@@ -63,14 +138,22 @@ make the results inspectable. The [protocol guide](1.0_classical_rl/README.md)
 describes the stationary bandit's existing format and the other entries'
 shared reporting format.
 
+New deep branches also preserve complete checkpoint state, actual resumed
+updates and independent loaded-policy evaluation at declared boundaries.
+Without saved environment state they do not claim arbitrary-step exact
+continuation. Frozen data never receives evaluation transitions. The local
+`output/reinforcement_learning/remaining_rl_results.json` indexes the verified
+remaining-route invocations; it is a generated local record.
+
 Quantile bands describe independent complete learning or search/evaluation
 runs; individual correlated time steps are not independent replications.
 DP/reference calculations are deterministic. Search does not train a global
 policy, and Baird's increasing error is an intentional instability result.
 These controlled tasks establish mechanisms, not general algorithm rankings.
 
-Companion theory remains the read-only `reading-guide` series: 7.1 for
-dependencies, 7.1a for implementation choices, 7.2b–7.2g for the classical
-mechanisms, and 7.5 for data and evaluation. These text labels introduce no
+Companion theory remains the read-only `reading-guide` series: 7.1/7.1a for
+dependencies/scope, 7.2b–7.2g for classical mechanisms, latest 7.3a–7.3e for
+deep value/policy/PPO/DDPG-TD3/SAC, 7.4a–7.4f for the selected branches, and
+7.5 for data/evaluation. These text labels introduce no
 sibling-repository runtime dependency. Return to the
 [repository guide](../README.md#repository-guide) for the other lesson families.

@@ -1,0 +1,72 @@
+"""Collect immutable mixed-quality ContinuousControl logs for IQL/CQL/FQL.
+
+Run from the repository root. Creates one versioned fixed dataset plus a unique
+collection record. Existing fixed data are read and never replaced.
+"""
+
+from pathlib import Path
+from time import perf_counter
+
+from dl_utils.classical_rl.reporting import create_run, write_json
+from dl_utils.deep_rl.environments import ContinuousControl
+from dl_utils.offline_rl.datasets import (
+    collect_mixed_dataset,
+    load_dataset,
+    save_dataset,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/mixed_control_v1"
+OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/offline_data"
+EPISODES = 120
+SEED = 702
+NOISE_STD = 0.5
+EXPERT_FRACTION = 0.35
+NOISY_FRACTION = 0.4
+HORIZON = 60
+
+
+def main():
+    if DATA_DIR.exists():
+        dataset = load_dataset(DATA_DIR)
+        print(
+            f"Retained frozen dataset: {DATA_DIR.relative_to(PROJECT_ROOT)} ({len(dataset.arrays['rewards'])} transitions)"
+        )
+        return
+    config = {
+        "episodes": EPISODES,
+        "seed": SEED,
+        "noise_std": NOISE_STD,
+        "expert_fraction": EXPERT_FRACTION,
+        "noisy_fraction": NOISY_FRACTION,
+        "horizon": HORIZON,
+        "dataset": DATA_DIR.relative_to(PROJECT_ROOT).as_posix(),
+    }
+    output = create_run(
+        OUTPUT_DIR,
+        config,
+        sources=[
+            Path(__file__).relative_to(PROJECT_ROOT),
+            Path("dl_utils/offline_rl/datasets.py"),
+            Path("dl_utils/deep_rl/environments.py"),
+        ],
+        project_root=PROJECT_ROOT,
+    )
+    started = perf_counter()
+    arrays, metadata = collect_mixed_dataset(
+        lambda: ContinuousControl(horizon=HORIZON),
+        episodes=EPISODES,
+        seed=SEED,
+        noise_std=NOISE_STD,
+        expert_fraction=EXPERT_FRACTION,
+        noisy_fraction=NOISY_FRACTION,
+    )
+    metadata["collection_seconds"] = perf_counter() - started
+    metadata["collection_record"] = output.relative_to(PROJECT_ROOT).as_posix()
+    save_dataset(DATA_DIR, arrays, metadata)
+    write_json(output / "dataset_summary.json", metadata)
+    print(f"Saved frozen offline dataset: {DATA_DIR.relative_to(PROJECT_ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

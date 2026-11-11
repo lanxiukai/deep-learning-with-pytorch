@@ -22,10 +22,43 @@ environment or dependency workflow.
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
 | [classical_rl/](classical_rl/) | Classical tasks, policy/target primitives, planning/search state, random streams, and records | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [planning.py](classical_rl/planning.py), [search.py](classical_rl/search.py), and [reporting.py](classical_rl/reporting.py) |
+| [deep_rl/](deep_rl/) | Control environments, replay/PER, neural policies/Q, local targets and complete boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [replay.py](deep_rl/replay.py), [targets.py](deep_rl/targets.py), and [checkpointing.py](deep_rl/checkpointing.py) |
+| [imitation_learning/](imitation_learning/) | Expert-positive GAIL discriminator/reward primitives | [discriminator.py](imitation_learning/discriminator.py) |
+| [offline_rl/](offline_rl/) | Immutable trajectory datasets, self-contained normalized policies, expectile/AWBC/CQL terms | [datasets.py](offline_rl/datasets.py), [policies.py](offline_rl/policies.py), and [losses.py](offline_rl/losses.py) |
+| [model_based_rl/](model_based_rl/) | Probabilistic ensemble/CEM, model-pool storage and Dreamer RSSM/loss/recovery primitives | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [mbpo.py](model_based_rl/mbpo.py), and [dreamer_model.py](model_based_rl/dreamer_model.py) |
+| [goal_conditioned_rl/](goal_conditioned_rl/) | Sparse goal task and immutable episode/future-goal replay | [environments.py](goal_conditioned_rl/environments.py), [replay.py](goal_conditioned_rl/replay.py) |
+| [generative_policies/](generative_policies/) | Causal demonstration windows, temporal U-Net/flow/student networks and policy generation/evaluation | [data.py](generative_policies/data.py), [networks.py](generative_policies/networks.py), [sampling.py](generative_policies/sampling.py), and [evaluation.py](generative_policies/evaluation.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
 ## Design boundaries
+
+- The six new RL themes stay flat, without an umbrella package or numbered
+  script imports. [deep_rl](deep_rl/) supplies common environment, shape,
+  distribution, replay, gradient-boundary and recovery primitives. Its checkpoint
+  adapter reuses [training/checkpoints.py](training/checkpoints.py), and ordinary
+  recorders reuse [classical_rl/reporting.py](classical_rl/reporting.py).
+  Numbered entries retain collection, targets, losses, update ordering, counters,
+  resumption and evaluation; there is no generic algorithm Trainer.
+
+  [offline_rl/datasets.py](offline_rl/datasets.py) owns whole-trajectory splits,
+  training-only normalization and immutable source data shared by IQL/CQL/FQL.
+  [offline_rl/policies.py](offline_rl/policies.py) stores transforms inside loaded
+  actors. [imitation_learning](imitation_learning/) uses the same expert data for
+  BC/GAIL and the core PPO primitives. [goal_conditioned_rl](goal_conditioned_rl/)
+  adds valid same-episode goal labels while reusing the full TD3 components.
+
+  [model_based_rl](model_based_rl/) reuses the core continuous environment for
+  PETS; MBPO additionally uses SAC primitives. Dreamer has its own memory task,
+  sequence replay, categorical RSSM,
+  losses and optimizer/recovery conventions. [generative_policies](generative_policies/)
+  independently implements action-block diffusion and full-flow/one-step FQL.
+  See the linked
+  [coverage table](../reinforcement_learning/IMPLEMENTATION_COVERAGE.md),
+  [Dreamer mapping](../reinforcement_learning/5.0_model_based_rl/DREAMERV3.md) and
+  [generative mapping](../reinforcement_learning/7.0_generative_policies/IMPLEMENTATION_MAPPING.md)
+  for exact theory/version/gradient choices. Generative and Dreamer algorithms
+  retain their own losses instead of substituting SAC/PPO losses.
 
 - [classical_rl/](classical_rl/) supports the eight
   [classical lesson groups](../reinforcement_learning/README.md#runnable-entries).

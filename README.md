@@ -40,30 +40,32 @@ dependencies installed by `uv sync --locked --extra diffusion`.
 
 ## Reinforcement learning
 
-The [classical RL lessons](reinforcement_learning/README.md) contain **21 CPU
-entries across eight groups**: bandits, dynamic programming, MC, TD control,
-multistep methods and traces, Dyna, rollout/MCTS, and linear value prediction.
-They use NumPy and Matplotlib in the existing locked environment, with no
-dataset download or GPU prerequisite.
+The [RL route](reinforcement_learning/README.md) retains **21 classical entries**
+and adds deep control, imitation, fixed-log learning, learned-model planning,
+goal-conditioned control and generative policies. The selected ten remaining
+algorithm groups and their evidence are mapped in the
+[implementation coverage](reinforcement_learning/IMPLEMENTATION_COVERAGE.md).
+All supplied short demonstrations use the existing locked CPU environment;
+custom tasks require no Gym installation, external data download or GPU.
 
 Configure the entry's constants, then run it from the repository root:
 
 ```bash
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/1.0_bandit_comparison.py
-uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/2.1_dynamic_programming.py
-uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/8.1_baird_counterexample.py
+uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/3.0_ppo.py
+uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepare_dataset.py
+uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
 ```
 
-The [entry table](reinforcement_learning/README.md#runnable-entries) links every
-script; the [classical protocol guide](reinforcement_learning/1.0_classical_rl/README.md)
-explains tasks, termination, references, and cost accounting. Numbered entries
-own the configuration, interaction loops, targets, and experiment ordering;
-[shared classical helpers](dl_utils/classical_rl/) supply reusable primitives.
-Each invocation preserves configuration, seeds, source evidence, raw records,
-tables, and plots under `output/reinforcement_learning/`. Learning runs,
-deterministic model solves, and search/evaluation runs are reported separately.
-Baird's counterexample intentionally demonstrates divergence. Earlier bandit
-results and source snapshots remain under their original output paths.
+The [entry tables and dependency order](reinforcement_learning/README.md) link
+data preparation, training and independent evaluation. Numbered scripts own
+their collection, targets, losses and updates; shared themes remain flat under
+[`dl_utils/`](dl_utils/README.md). Configuration, seeds, counters, checkpoints,
+source evidence, raw results and plots are preserved in unique directories
+under `output/reinforcement_learning/`. Declared recovery boundaries include
+actual resumed updates; unsaved environments do not imply arbitrary-step exact
+continuation. Short-run results and weaknesses remain distinct from paper-scale
+reproductions. Existing classical results and source snapshots are retained.
 
 ## Modern visual generation
 
