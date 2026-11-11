@@ -1,9 +1,10 @@
 # `dl_utils`
 
 `dl_utils` is the internal utility package shared by this repository's
-PyTorch lessons. It provides reusable data, model, runtime, checkpoint, and
-plotting primitives; lesson scripts remain the authoritative place for
-training loops, experiment budgets, and model-specific objectives.
+PyTorch and reinforcement-learning lessons. It provides reusable data, model,
+runtime, checkpoint, and plotting primitives; lesson scripts remain the
+authoritative place for training loops, experiment budgets, and model-specific
+objectives.
 
 ## Environment
 
@@ -20,10 +21,36 @@ environment or dependency workflow.
 | [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
+| [classical_rl/](classical_rl/) | Classical tasks, policy/target primitives, planning/search state, random streams, and records | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [planning.py](classical_rl/planning.py), [search.py](classical_rl/search.py), and [reporting.py](classical_rl/reporting.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
 ## Design boundaries
+
+- [classical_rl/](classical_rl/) supports the eight
+  [classical lesson groups](../reinforcement_learning/README.md#runnable-entries).
+  [tabular.py](classical_rl/tabular.py) owns finite transition/reward models,
+  terminal masks, Random Walk/Gridworld/Cliff Walking, and exact policy-value
+  solves. [policies.py](classical_rl/policies.py) owns epsilon-greedy action
+  probabilities and exact-tie sampling; [bandits.py](classical_rl/bandits.py)
+  contains bandit selection/update rules, including constant-step tracking.
+  [returns.py](classical_rl/returns.py) constructs finite trajectory and
+  importance-weighted targets; [tabular_updates.py](classical_rl/tabular_updates.py)
+  handles local trace updates. [planning.py](classical_rl/planning.py) supplies
+  deterministic learned models, predecessor bookkeeping, priority queues, and
+  maze tasks; [search.py](classical_rl/search.py) supplies a finite search task,
+  its exact oracle, and UCT statistics. These modules do not run experiments.
+
+  [randomness.py](classical_rl/randomness.py) constructs caller-selected local
+  streams. [evaluation.py](classical_rl/evaluation.py) and
+  [artifacts.py](classical_rl/artifacts.py) retain the stationary bandit's
+  metric/table/plot format. [reporting.py](classical_rl/reporting.py) creates
+  unique caller-specified run directories and writes prepared raw arrays,
+  per-run finals, mean/dispersion tables, figures, versions, and source copies
+  for the other entries. The numbered scripts own configuration, budgets,
+  interaction/algorithm loops, targets, aggregation, and save order. Helpers
+  accept explicit inputs and paths, do not own whole learning runs, and never
+  import numbered lesson scripts.
 
 - [data/datasets/](data/datasets/) owns dataset readers, labels, preparation
   rules, and the named download catalog. CelebA separates image/attribute

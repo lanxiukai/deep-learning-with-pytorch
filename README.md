@@ -1,8 +1,9 @@
 # Deep Learning with PyTorch
 
-An educational PyTorch repository for introductory deep learning and generative
-AI. Lessons are organized in a suggested reading order; shared utilities and
-operational workflows live outside the lesson directories so their behavior
+An educational repository for introductory deep learning, generative AI, and
+reinforcement learning, with PyTorch lessons alongside small classical
+experiments. Lessons are organized in a suggested reading order; shared utilities
+and operational workflows live outside the lesson directories so their behavior
 remains explicit and reusable.
 
 ## Quick start
@@ -25,6 +26,7 @@ by [`pyproject.toml`](pyproject.toml), and exact resolution by
 |---|---|
 | Follow the core deep-learning lessons | [`deep_learning/`](deep_learning/) |
 | Follow the generative-model lessons | [GAN](visual_generation/1.0_generative_adversarial_network/), [VAE](visual_generation/2.0_variational_autoencoder/), [diffusion/flow foundations](visual_generation/3.0_diffusion_model/), or [modern visual generation](visual_generation/4.0_modern_visual_generation/) |
+| Follow the reinforcement-learning lessons | [`reinforcement_learning/README.md`](reinforcement_learning/README.md) |
 | Find or modify shared utilities | [`dl_utils/README.md`](dl_utils/README.md) |
 | Prepare datasets or run repository tools | [`tool_scripts/README.md`](tool_scripts/README.md) |
 | Check supported GPUs and prepare a cloud host | [`tool_scripts/cloud_gpu/README.md`](tool_scripts/cloud_gpu/README.md) |
@@ -35,6 +37,33 @@ numbers do not correspond directly to book chapters.
 Consult each script's module docstring and configuration for its required data
 and prerequisite checkpoints. Diffusion quality evaluation requires the optional
 dependencies installed by `uv sync --locked --extra diffusion`.
+
+## Reinforcement learning
+
+The [classical RL lessons](reinforcement_learning/README.md) contain **21 CPU
+entries across eight groups**: bandits, dynamic programming, MC, TD control,
+multistep methods and traces, Dyna, rollout/MCTS, and linear value prediction.
+They use NumPy and Matplotlib in the existing locked environment, with no
+dataset download or GPU prerequisite.
+
+Configure the entry's constants, then run it from the repository root:
+
+```bash
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/1.0_bandit_comparison.py
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/2.1_dynamic_programming.py
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/8.1_baird_counterexample.py
+```
+
+The [entry table](reinforcement_learning/README.md#runnable-entries) links every
+script; the [classical protocol guide](reinforcement_learning/1.0_classical_rl/README.md)
+explains tasks, termination, references, and cost accounting. Numbered entries
+own the configuration, interaction loops, targets, and experiment ordering;
+[shared classical helpers](dl_utils/classical_rl/) supply reusable primitives.
+Each invocation preserves configuration, seeds, source evidence, raw records,
+tables, and plots under `output/reinforcement_learning/`. Learning runs,
+deterministic model solves, and search/evaluation runs are reported separately.
+Baird's counterexample intentionally demonstrates divergence. Earlier bandit
+results and source snapshots remain under their original output paths.
 
 ## Modern visual generation
 
