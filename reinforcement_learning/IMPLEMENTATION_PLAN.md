@@ -1,8 +1,17 @@
-# Remaining reinforcement-learning implementation
+# Reinforcement-learning implementation record
 
-The classical foundation is committed separately. This execution implements the
-ten selected groups below; directory order is thematic, execution follows the
-dependency graph. Theory remains read-only and is never a runtime dependency.
+The classical foundation is committed separately. This record preserves the
+ten explicitly selected implementation groups below; directory order is thematic.
+Phases A/B describe their implementation history, not theory 7.1's curriculum
+stages A–E. Theory remains read-only and is never a runtime dependency.
+
+Curriculum synchronization uses the read-only source
+`ai-notebooks@2367d4b7a05e7ee127c70ce424f3dcd1db4ca339`,
+especially 7.1 sections 2–3 and 7.1a sections 1–2. It updates the
+[learning route and return reading](README.md#learning-route-and-return-reading)
+while retaining implementation choices, all 39 entries and the historical
+validation/results below. Gaussian-policy foundations and SAC's UTD/stability
+bridge introduce no additional selected experiment in this synchronization.
 
 | Phase | Selected group | Code ownership / entry | Status |
 |---|---|---|---|
@@ -42,11 +51,13 @@ dependency graph. Theory remains read-only and is never a runtime dependency.
   resumption begins a new explicitly seeded episode, not an arbitrary exact
   mid-episode continuation.
 
-## Evidence required before completion
+## Recorded validation and evidence requirements
 
-All ten selected groups now have implementation, mechanism checks and actual
-short end-to-end evidence. The integrated suite passed 238 tests, including
-136 classical regressions; integrated Pyright reported zero errors. Individual
+All ten selected groups have implementation, mechanism checks and actual
+short end-to-end evidence. At the recorded implementation-validation baseline,
+the integrated suite passed 238 tests, including 136 classical regressions;
+integrated Pyright reported zero errors. This curriculum review does not
+refresh those historical test or performance records. Individual
 performance limitations remain in the table and in
 [IMPLEMENTATION_COVERAGE.md](IMPLEMENTATION_COVERAGE.md). This completion is
 about the selected mechanisms and short-run evidence, not paper-scale scores.

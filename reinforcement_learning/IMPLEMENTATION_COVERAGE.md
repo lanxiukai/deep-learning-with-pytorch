@@ -5,9 +5,10 @@ This record covers all ten selected remaining groups, alongside the retained
 runs**, and **learning improvement** are separate claims. A data-preparation
 script or an evaluation script is infrastructure, not another learning algorithm.
 
-The integrated suite passed **238 tests**: 136 classical regressions, 29 deep
-core, 25 Dreamer, 14 generative-policy, 13 imitation/offline, 10 model-based,
-and 11 goal-conditioned tests. Integrated Pyright reported zero errors.
+The recorded implementation-validation baseline passed **238 tests**:
+136 classical regressions, 29 deep core, 25 Dreamer, 14 generative-policy,
+13 imitation/offline, 10 model-based, and 11 goal-conditioned tests.
+Integrated Pyright reported zero errors.
 These checks complement actual trajectory collection/read, multiple optimizer
 updates, checkpoint loading, declared-boundary resumed updates and independent
 physical evaluation. They do not establish convergence or paper-scale results.
@@ -15,6 +16,51 @@ physical evaluation. They do not establish convergence or paper-scale results.
 Theory labels below use the latest numbering: 7.3a DQN, 7.3b policy gradient,
 7.3c PPO, 7.3d DDPG/TD3, 7.3e SAC; 7.4a–7.4f own the selected branches.
 Theory sources remain read-only and are not runtime dependencies.
+
+Curriculum synchronization is pinned to the read-only source
+`ai-notebooks@2367d4b7a05e7ee127c70ce424f3dcd1db4ca339`,
+7.1 sections 2–3 and 7.1a sections 1–2. The
+[reading-route update](README.md#learning-route-and-return-reading) preserves
+the existing implementation choices, entry files and historical result indexes;
+it does not rerun default training/evaluation experiments or alter historical
+results. Production algorithms and all 39 runnable entries are unchanged.
+
+For this synchronization, the targeted regression passed **107 tests in
+16.40 seconds**: 38 classical sampling, 25 classical foundations, 31 deep core
+(including two new analytical gradient cases), and 13 imitation/offline tests.
+The two cases contrast fixed-action score gradients with reparameterized action
+gradients in the existing Git-ignored, local-only `tests/test_deep_rl.py`
+convention. This current check is separate from the historical 238-test full
+suite above; that full suite was not rerun for this synchronization.
+
+```bash
+uv run --locked --no-sync pytest -q \
+  tests/test_classical_sampling.py tests/test_classical_foundations.py \
+  tests/test_deep_rl.py tests/test_imitation_offline_rl.py
+```
+
+The 2,045 existing RL output/data files retained their recorded sizes and
+modification times. No new experiment-result index is introduced by this review.
+
+## Curriculum coverage boundaries
+
+- Classical MC/control and on-policy multistep/traces remain implemented.
+  Read 7.2d sections 1–4 before section 5 and 7.2e sections 1–4 before its
+  section 5. Entry `3.2` covers full-trajectory MC importance sampling;
+  `5.0/5.1/5.2` cover on-policy n-step/trace methods. Off-policy multistep
+  TD/Sarsa is a theory return-reading topic, not implemented by those entries.
+- Linear TD/Baird (`8.0/8.1`) supplies the numerical function-approximation
+  base. Stability proofs and independent-successor/double-sampling issues in
+  7.2g sections 2.2–2.3 remain theory deepening rather than extra model units.
+  The selected MCTS branch is not a prerequisite for entering deep RL.
+- Theory 7.3b section 1.3 now establishes categorical and raw diagonal-Gaussian
+  policies before policy gradients. The standalone REINFORCE/baseline/A2C and
+  PPO entries still train on discrete categorical tasks. Shared bounded-Gaussian
+  utilities, continuous SAC and the existing continuous PPO-GAIL branch do not
+  establish new standalone continuous REINFORCE/PPO training coverage.
+- SAC 7.3e section 6 is a reading bridge about UTD and stability. Existing
+  replay/counter/target checks concern the declared implementations. REDQ,
+  CrossQ and Scaling CrossQ are not implemented or newly selected here.
 
 ## Algorithms, mechanisms and direct baselines
 

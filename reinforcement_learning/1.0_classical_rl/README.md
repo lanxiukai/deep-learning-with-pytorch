@@ -20,6 +20,39 @@ Importing modules does not run experiments or seed global RNGs. Ordinary
 importable helpers live in [`dl_utils/classical_rl/`](../../dl_utils/classical_rl/);
 numbered lesson scripts are never used as importable shared modules.
 
+## Suggested reading path
+
+The numbered groups organize code by theme, rather than imposing one strict
+execution order. Follow the theory's first-pass route while keeping these
+existing filenames and experiments:
+
+1. Start with `1.x` exploration and `2.x` known-model evaluation/planning.
+2. Read [3.0 MC prediction](3.0_mc_prediction.py) and
+   [3.1 MC control](3.1_mc_control.py), then `4.0`–`4.2` TD prediction and
+   tabular control. Introduce behavior/target policies and the basic on-policy
+   versus off-policy distinction before TD/control; return to
+   [3.2 full-trajectory MC importance sampling](3.2_off_policy_mc.py) afterward.
+   This follows theory 7.2d sections 1–4 before its section 5.
+3. Continue through [5.0 n-step TD](5.0_n_step_td.py),
+   [5.1 n-step Sarsa](5.1_n_step_sarsa.py), and
+   [5.2 lambda returns/traces](5.2_td_lambda.py). Theory 7.2e sections 1–4
+   establish the on-policy multistep/trace chain before its section 5 returns
+   to multistep importance sampling. These `5.x` entries are on-policy;
+   `3.2` is full-trajectory MC correction, not an off-policy n-step TD/Sarsa
+   experiment. A reusable ratio helper alone does not supply that experiment.
+4. Use [8.0 linear TD/projection](8.0_linear_td_projection.py) and
+   [8.1 Baird](8.1_baird_counterexample.py) as the common base before the
+   [deep branches](../2.0_deep_rl/README.md). First read theory 7.2g section 1
+   (parameter sharing/semigradients), section 2.1 (the projected Bellman
+   equation), then section 3 (the counterexample). Return to section 2.2's
+   on-policy stability proof and section 2.3's independent-successor sampling
+   argument when those proof/gradient questions arise.
+
+The `6.x` Dyna/model branch can proceed in parallel after tabular control.
+The `7.x` rollout/MCTS branch is a separate search choice, not a prerequisite
+for linear TD, DQN or policy gradients. Delaying a proof or reading return
+does not change an update rule or add an algorithm to the implemented scope.
+
 ## Tasks and experiment protocols
 
 ### 1. Bandits and exploration
@@ -110,7 +143,8 @@ epsilon-soft behavior-policy snapshot during each training episode and updates
 action values from complete returns, then evaluates a frozen greedy policy
 with fresh RNG streams.
 
-[3.2](3.2_off_policy_mc.py) retains actual behavior and target probabilities
+After the `4.x` control comparison, return to
+[3.2](3.2_off_policy_mc.py), which retains actual behavior and target probabilities
 from a covering uniform behavior. Ordinary IS includes zero-weight episodes
 in its count; weighted IS normalizes accumulated weights. Prediction ratios
 include the current action. Weighted off-policy Q control starts with the
@@ -137,6 +171,7 @@ nor one learned table establishes a general ranking.
 ### 5. Multistep targets and traces
 
 [5.0](5.0_n_step_td.py) and [5.1](5.1_n_step_sarsa.py) compare `n=(1,4,8)`.
+They use on-policy data; the later multistep-IS reading return is separate.
 Their online loops flush all short tails at an episode boundary. A true
 terminal uses zero continuation; an external cutoff bootstraps from the last
 real successor and preserves that state in the log. The reset state is never

@@ -32,8 +32,8 @@ by [`pyproject.toml`](pyproject.toml), and exact resolution by
 | Check supported GPUs and prepare a cloud host | [`tool_scripts/cloud_gpu/README.md`](tool_scripts/cloud_gpu/README.md) |
 | Inspect dependencies and tooling | [`pyproject.toml`](pyproject.toml) |
 
-Lesson directories and files are numbered in suggested reading order; their
-numbers do not correspond directly to book chapters.
+Lesson numbers organize topics and entries; each guide states the reading and
+execution dependencies. Their numbers do not correspond directly to book chapters.
 Consult each script's module docstring and configuration for its required data
 and prerequisite checkpoints. Diffusion quality evaluation requires the optional
 dependencies installed by `uv sync --locked --extra diffusion`.
@@ -57,8 +57,16 @@ uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepa
 uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
 ```
 
-The [entry tables and dependency order](reinforcement_learning/README.md) link
-data preparation, training and independent evaluation. Numbered scripts own
+The [learning route and return reading](reinforcement_learning/README.md#learning-route-and-return-reading)
+separate the current theory sequence from the 39 existing entry filenames:
+MC and TD control precede full-trajectory importance sampling, and linear
+TD/Baird introduce the deep branches. Theory 7.1 supplies reading dependencies;
+7.1a supplies implementation choices. Neither changes the recorded test or
+performance evidence, nor turns the SAC modern-stability comparison into new
+implementation units.
+
+The [entry tables and implementation prerequisites](reinforcement_learning/README.md)
+link data preparation, training and independent evaluation. Numbered scripts own
 their collection, targets, losses and updates; shared themes remain flat under
 [`dl_utils/`](dl_utils/README.md). Configuration, seeds, counters, checkpoints,
 source evidence, raw results and plots are preserved in unique directories

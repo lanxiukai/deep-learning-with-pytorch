@@ -33,6 +33,15 @@ environment or dependency workflow.
 
 ## Design boundaries
 
+- The RL package map describes reusable responsibilities, not curriculum order
+  or additional algorithm coverage. Follow the
+  [learning route and return reading](../reinforcement_learning/README.md#learning-route-and-return-reading)
+  and [coverage boundaries](../reinforcement_learning/IMPLEMENTATION_COVERAGE.md#curriculum-coverage-boundaries).
+  Gaussian-policy foundations precede policy-method reading, while available
+  bounded-Gaussian utilities retain their existing entry-specific uses. The SAC
+  UTD/modern-stability reading bridge adds no REDQ, CrossQ or Scaling CrossQ
+  implementation to these packages.
+
 - The six new RL themes stay flat, without an umbrella package or numbered
   script imports. [deep_rl](deep_rl/) supplies common environment, shape,
   distribution, replay, gradient-boundary and recovery primitives. Its checkpoint

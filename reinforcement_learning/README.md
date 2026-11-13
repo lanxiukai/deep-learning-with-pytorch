@@ -7,7 +7,7 @@ short runs use NumPy/PyTorch/Matplotlib in the existing
 [locked environment](../README.md#quick-start), without a Gym dependency,
 external dataset download or GPU requirement.
 
-## Themes and dependency order
+## Themes and implementation dependencies
 
 | Theme | Implemented scope and entry guide |
 |---|---|
@@ -19,11 +19,58 @@ external dataset download or GPU requirement.
 | [6.0 goal-conditioned RL](6.0_goal_conditioned_rl/README.md) | Full goal-conditioned TD3 versus future-goal HER |
 | [7.0 generative policies](7.0_generative_policies/README.md) | Conditional action-block Diffusion Policy, full flow BC and one-step FQL |
 
-Directory order is thematic. The practical dependencies are:
+## Learning route and return reading
 
-1. Read/run the deep core. PPO/GAE support GAIL, SAC supports CQL/MBPO, and TD3
-   supports goal-conditioned control. Ordinary shared primitives connect them;
-   numbered scripts never import one another.
+Reading navigation follows the read-only source
+`ai-notebooks@2367d4b7a05e7ee127c70ce424f3dcd1db4ca339`:
+`7.1-rl-technical-map.md` sections 2–3 define the reading route, while
+`7.1a-rl-implementation-plan.md` sections 1–2 keep implementation choices
+separate. These logical source references introduce no checkout/runtime
+dependency. The 39 existing programs remain grouped by topic; their filename
+order is not the first-pass curriculum.
+
+1. Establish MDP/ending/value foundations in theory 7.2a sections 1–4, then
+   exploration (`1.x`) and known-model DP (`2.x`).
+2. Read/run MC prediction/control (`3.0/3.1`), then TD prediction and control
+   (`4.0/4.1/4.2`), then return to full-trajectory off-policy MC (`3.2`).
+   This follows 7.2d sections 1–4 before section 5; basic behavior/target-policy
+   definitions are introduced before the long-trajectory importance ratios.
+3. Continue with on-policy n-step TD/Sarsa (`5.0/5.1`) and lambda returns/traces
+   (`5.2`), matching 7.2e sections 1–4. Its section 5 is a later multistep-IS
+   reading return: the existing full-trajectory MC IS entry does not implement
+   off-policy multistep TD/Sarsa. The
+   [classical reading path](1.0_classical_rl/README.md#suggested-reading-path)
+   gives the linked entry sequence and coverage boundary.
+4. Use linear TD/projection and Baird (`8.0/8.1`) before the deep branches:
+   theory 7.2g sections 1 → 2.1 → 3 establish the shared-parameter baseline.
+   Return to sections 2.2–2.3 for stability proofs and double-sampling limits
+   as the related questions arise. Dyna (`6.x`) can run in parallel after
+   tabular control; rollout/MCTS (`7.x`) is an independent selected search
+   branch and does not gate function approximation or deep RL.
+5. DQN/DDQN (7.3a) and policy learning (7.3b/7.3c) then branch independently.
+   Before following the policy branch, read discrete and diagonal-Gaussian
+   policy foundations in 7.3b section 1.3; follow
+   REINFORCE → learned baseline → one-step AC → GAE/PPO.
+   DDPG → TD3 (7.3d) and stochastic maximum-entropy SAC (7.3e) are parallel
+   continuous-control routes; SAC does not require TD3. The
+   [deep guide](2.0_deep_rl/README.md) states the implemented action spaces and
+   gradient conventions.
+
+After the complete SAC base, 7.3e section 6 compares update-to-data ratio (UTD)
+and modern stability mechanisms. REDQ, CrossQ and Scaling CrossQ remain
+reading comparisons. The Gaussian foundation likewise does not select new
+standalone continuous REINFORCE/PPO experiments. Existing continuous PPO-GAIL
+and bounded-Gaussian control remain documented in their own implemented branches.
+See [coverage boundaries](IMPLEMENTATION_COVERAGE.md#curriculum-coverage-boundaries).
+
+### Implementation prerequisites
+
+These execution dependencies remain distinct from that reading route:
+
+1. PPO/GAE support GAIL, SAC supports CQL/MBPO, and TD3 supports goal-conditioned
+   control. BC can start from supervised-learning foundations; PETS needs
+   model/planning foundations, with SAC required by MBPO. Ordinary shared
+   primitives connect them; numbered scripts never import one another.
 2. Prepare the expert set once before either BC or GAIL. Prepare the canonical
    mixed-control log once before IQL/CQL or FQL. Diffusion Policy has its own
    multimodal detour demonstrations and preparation entry.
