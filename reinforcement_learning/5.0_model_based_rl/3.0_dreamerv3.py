@@ -4,7 +4,6 @@ Input: online whole episodes; fixed official algorithm/optimizer settings and
 the CPU widths/budgets below. Output: full boundary checkpoints, replay/RNG,
 losses, real-policy held-out evaluation and costs in a unique run directory.
 Prerequisites: locked PyTorch/NumPy/Matplotlib environment; CPU, no downloads.
-See DREAMERV3.md for fixed-source choices, mappings and declared scale changes.
 """
 
 import time

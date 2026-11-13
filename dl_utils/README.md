@@ -34,10 +34,7 @@ environment or dependency workflow.
 ## Design boundaries
 
 - The RL package map describes reusable responsibilities, not curriculum order
-  or additional algorithm coverage. Follow the
-  [learning route and return reading](../reinforcement_learning/README.md#learning-route-and-return-reading)
-  and [coverage boundaries](../reinforcement_learning/IMPLEMENTATION_COVERAGE.md#curriculum-coverage-boundaries).
-  Gaussian-policy foundations precede policy-method reading, while available
+  or additional algorithm coverage. Available
   bounded-Gaussian utilities retain their existing entry-specific uses. The SAC
   UTD/modern-stability reading bridge adds no REDQ, CrossQ or Scaling CrossQ
   implementation to these packages.
@@ -62,15 +59,11 @@ environment or dependency workflow.
   sequence replay, categorical RSSM,
   losses and optimizer/recovery conventions. [generative_policies](generative_policies/)
   independently implements action-block diffusion and full-flow/one-step FQL.
-  See the linked
-  [coverage table](../reinforcement_learning/IMPLEMENTATION_COVERAGE.md),
-  [Dreamer mapping](../reinforcement_learning/5.0_model_based_rl/DREAMERV3.md) and
-  [generative mapping](../reinforcement_learning/7.0_generative_policies/IMPLEMENTATION_MAPPING.md)
-  for exact theory/version/gradient choices. Generative and Dreamer algorithms
+  Generative and Dreamer algorithms
   retain their own losses instead of substituting SAC/PPO losses.
 
 - [classical_rl/](classical_rl/) supports the eight
-  [classical lesson groups](../reinforcement_learning/README.md#runnable-entries).
+  [classical lesson groups](../reinforcement_learning/1.0_classical_rl/).
   [tabular.py](classical_rl/tabular.py) owns finite transition/reward models,
   terminal masks, Random Walk/Gridworld/Cliff Walking, and exact policy-value
   solves. [policies.py](classical_rl/policies.py) owns epsilon-greedy action

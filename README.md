@@ -26,7 +26,7 @@ by [`pyproject.toml`](pyproject.toml), and exact resolution by
 |---|---|
 | Follow the core deep-learning lessons | [`deep_learning/`](deep_learning/) |
 | Follow the generative-model lessons | [GAN](visual_generation/1.0_generative_adversarial_network/), [VAE](visual_generation/2.0_variational_autoencoder/), [diffusion/flow foundations](visual_generation/3.0_diffusion_model/), or [modern visual generation](visual_generation/4.0_modern_visual_generation/) |
-| Follow the reinforcement-learning lessons | [`reinforcement_learning/README.md`](reinforcement_learning/README.md) |
+| Follow the reinforcement-learning lessons | [`reinforcement_learning/`](reinforcement_learning/) |
 | Find or modify shared utilities | [`dl_utils/README.md`](dl_utils/README.md) |
 | Prepare datasets or run repository tools | [`tool_scripts/README.md`](tool_scripts/README.md) |
 | Check supported GPUs and prepare a cloud host | [`tool_scripts/cloud_gpu/README.md`](tool_scripts/cloud_gpu/README.md) |
@@ -40,11 +40,9 @@ dependencies installed by `uv sync --locked --extra diffusion`.
 
 ## Reinforcement learning
 
-The [RL route](reinforcement_learning/README.md) retains **21 classical entries**
+The [RL lessons](reinforcement_learning/) retain **21 classical entries**
 and adds deep control, imitation, fixed-log learning, learned-model planning,
-goal-conditioned control and generative policies. The selected ten remaining
-algorithm groups and their evidence are mapped in the
-[implementation coverage](reinforcement_learning/IMPLEMENTATION_COVERAGE.md).
+goal-conditioned control and generative policies.
 All supplied short demonstrations use the existing locked CPU environment;
 custom tasks require no Gym installation, external data download or GPU.
 
@@ -57,16 +55,7 @@ uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepa
 uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
 ```
 
-The [learning route and return reading](reinforcement_learning/README.md#learning-route-and-return-reading)
-separate the current theory sequence from the 39 existing entry filenames:
-MC and TD control precede full-trajectory importance sampling, and linear
-TD/Baird introduce the deep branches. Theory 7.1 supplies reading dependencies;
-7.1a supplies implementation choices. Neither changes the recorded test or
-performance evidence, nor turns the SAC modern-stability comparison into new
-implementation units.
-
-The [entry tables and implementation prerequisites](reinforcement_learning/README.md)
-link data preparation, training and independent evaluation. Numbered scripts own
+Numbered scripts own
 their collection, targets, losses and updates; shared themes remain flat under
 [`dl_utils/`](dl_utils/README.md). Configuration, seeds, counters, checkpoints,
 source evidence, raw results and plots are preserved in unique directories
