@@ -40,9 +40,10 @@ dependencies installed by `uv sync --locked --extra diffusion`.
 
 ## Reinforcement learning
 
-The [RL lessons](reinforcement_learning/) retain **21 classical entries**
-and adds deep control, imitation, fixed-log learning, learned-model planning,
-goal-conditioned control and generative policies.
+The [RL lessons](reinforcement_learning/) cover classical prediction/control,
+deep control, imitation, fixed-log learning, learned-model planning,
+goal-conditioned control, generative policies, search/self-play and cooperative
+multi-agent learning.
 All supplied short demonstrations use the existing locked CPU environment;
 custom tasks require no Gym installation, external data download or GPU.
 
@@ -54,6 +55,40 @@ uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/3.0_ppo.py
 uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepare_dataset.py
 uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
 ```
+
+The incremental lessons follow the implementation choices in
+`ai-notebooks@feec2339a` (RL guide 7.1a). The guide is a read-only theoretical
+source, not a runtime dependency. These entries use the existing environment
+and run independently from the repository root:
+
+| Entry | Mechanism and direct comparison | Reading prerequisite |
+|---|---|---|
+| [5.3 Sarsa traces](reinforcement_learning/1.0_classical_rl/5.3_sarsa_lambda.py) | Sarsa(lambda) and Watkins Q(lambda), with Sarsa(0) and Q-learning baselines | Sarsa, then n-step methods and TD(lambda) |
+| [5.4 Off-policy multistep](reinforcement_learning/1.0_classical_rl/5.4_off_policy_multistep.py) | Fixed-policy prediction: Expected Sarsa, ordinary n-step importance sampling, Tree Backup and Retrace | On-policy multistep methods, then off-policy MC |
+| [8.2 Batch value learning](reinforcement_learning/1.0_classical_rl/8.2_batch_value_learning.py) | Fixed-data LSTD versus TD prediction; LSTDQ/LSPI versus tabular FQI control | Linear TD and projected Bellman equations |
+| [1.1 QR-DQN](reinforcement_learning/2.0_deep_rl/1.1_qr_dqn.py) | Quantile return representation versus scalar DQN | DQN; independent of recurrent value learning |
+| [1.2 DRQN](reinforcement_learning/2.0_deep_rl/1.2_drqn.py) | Whole-episode replay and LSTM memory versus current-observation DQN and a memory-reset ablation | DQN and recurrent networks; independent of QR-DQN |
+| [1.0 AlphaZero](reinforcement_learning/8.0_search_and_self_play/1.0_alphazero.py) | Policy/value self-play, network-only action and fixed-budget MCTS | Classical MCTS, policy improvement and neural regression |
+| [1.0 Cooperative value decomposition](reinforcement_learning/9.0_cooperative_multi_agent/1.0_value_decomposition.py) | Independent DQN, VDN and QMIX with the same local execution information | DQN and cooperative task/information definitions |
+
+The classical reading route connects MC prediction/control to TD control before
+returning to off-policy MC; on-policy multistep methods and traces precede
+off-policy corrections. Dyna and search are branches after tabular control.
+Batch value learning branches from linear approximation, while QR-DQN and DRQN
+branch independently from DQN. The script numbers identify entries rather than
+requiring every branch before policy-gradient methods.
+
+These are selected implementations, not a claim to cover every name in the
+theoretical history. C51/IQN/Rainbow, R2D2, neural FQI/NFQ, true-online TD,
+Q(sigma), synchronous multistep A2C/V-trace, MuZero and MAPPO remain outside
+this increment, as do optional
+DAgger, TD3+BC and fixed-options experiments. Earlier implementations and their
+historical results remain available.
+
+The policy-gradient comparison's historical `a2c` result key denotes its
+single-environment, one-step advantage actor-critic; it does not add the
+guide's synchronous multistep A2C procedure. Retrace here evaluates a fixed
+target policy, while the separate trace-control entry improves its policy.
 
 Numbered scripts own
 their collection, targets, losses and updates; shared themes remain flat under

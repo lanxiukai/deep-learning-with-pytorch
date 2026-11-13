@@ -21,13 +21,15 @@ environment or dependency workflow.
 | [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
-| [classical_rl/](classical_rl/) | Classical tasks, policy/target primitives, planning/search state, random streams, and records | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [planning.py](classical_rl/planning.py), [search.py](classical_rl/search.py), and [reporting.py](classical_rl/reporting.py) |
-| [deep_rl/](deep_rl/) | Control environments, replay/PER, neural policies/Q, local targets and complete boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [replay.py](deep_rl/replay.py), [targets.py](deep_rl/targets.py), and [checkpointing.py](deep_rl/checkpointing.py) |
+| [classical_rl/](classical_rl/) | Classical tasks, traces/multistep targets, batch value primitives, planning/search state, random streams, and records | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [planning.py](classical_rl/planning.py), [search.py](classical_rl/search.py), and [reporting.py](classical_rl/reporting.py) |
+| [deep_rl/](deep_rl/) | Control environments, transition/sequence replay, scalar/quantile/recurrent Q, policies, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [replay.py](deep_rl/replay.py), [targets.py](deep_rl/targets.py), and [checkpointing.py](deep_rl/checkpointing.py) |
 | [imitation_learning/](imitation_learning/) | Expert-positive GAIL discriminator/reward primitives | [discriminator.py](imitation_learning/discriminator.py) |
 | [offline_rl/](offline_rl/) | Immutable trajectory datasets, self-contained normalized policies, expectile/AWBC/CQL terms | [datasets.py](offline_rl/datasets.py), [policies.py](offline_rl/policies.py), and [losses.py](offline_rl/losses.py) |
 | [model_based_rl/](model_based_rl/) | Probabilistic ensemble/CEM, model-pool storage and Dreamer RSSM/loss/recovery primitives | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [mbpo.py](model_based_rl/mbpo.py), and [dreamer_model.py](model_based_rl/dreamer_model.py) |
 | [goal_conditioned_rl/](goal_conditioned_rl/) | Sparse goal task and immutable episode/future-goal replay | [environments.py](goal_conditioned_rl/environments.py), [replay.py](goal_conditioned_rl/replay.py) |
 | [generative_policies/](generative_policies/) | Causal demonstration windows, temporal U-Net/flow/student networks and policy generation/evaluation | [data.py](generative_policies/data.py), [networks.py](generative_policies/networks.py), [sampling.py](generative_policies/sampling.py), and [evaluation.py](generative_policies/evaluation.py) |
+| [search_self_play/](search_self_play/) | Fully observed game rules, policy/value networks and player-perspective tree statistics | The [AlphaZero entry](../reinforcement_learning/8.0_search_and_self_play/1.0_alphazero.py) |
+| [multi_agent/](multi_agent/) | Cooperative tasks, aligned joint replay, local utilities and monotonic mixing | The [value-decomposition entry](../reinforcement_learning/9.0_cooperative_multi_agent/1.0_value_decomposition.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
@@ -39,7 +41,7 @@ environment or dependency workflow.
   UTD/modern-stability reading bridge adds no REDQ, CrossQ or Scaling CrossQ
   implementation to these packages.
 
-- The six new RL themes stay flat, without an umbrella package or numbered
+- The RL themes stay flat, without an umbrella package or numbered
   script imports. [deep_rl](deep_rl/) supplies common environment, shape,
   distribution, replay, gradient-boundary and recovery primitives. Its checkpoint
   adapter reuses [training/checkpoints.py](training/checkpoints.py), and ordinary
@@ -62,6 +64,19 @@ environment or dependency workflow.
   Generative and Dreamer algorithms
   retain their own losses instead of substituting SAC/PPO losses.
 
+  [deep_rl/distributional.py](deep_rl/distributional.py) supplies equal-mass
+  quantile locations, mean-action targets and pairwise quantile-Huber loss.
+  [deep_rl/recurrent.py](deep_rl/recurrent.py) supplies observation-only LSTM Q,
+  whole-episode replay and separate observation/loss/bootstrap masks. Each
+  recurrent network reconstructs its own state from saved reset history;
+  lesson entries own collection and full-episode BPTT.
+
+  [search_self_play](search_self_play/) keeps zero-sum player-perspective
+  backups separate from the classical single-agent search helpers.
+  [multi_agent](multi_agent/) separates local utility networks from the
+  state-conditioned training mixer. Its action-selection API receives local
+  observations and legal actions, without global state or a mixer.
+
 - [classical_rl/](classical_rl/) supports the eight
   [classical lesson groups](../reinforcement_learning/1.0_classical_rl/).
   [tabular.py](classical_rl/tabular.py) owns finite transition/reward models,
@@ -71,7 +86,12 @@ environment or dependency workflow.
   contains bandit selection/update rules, including constant-step tracking.
   [returns.py](classical_rl/returns.py) constructs finite trajectory and
   importance-weighted targets; [tabular_updates.py](classical_rl/tabular_updates.py)
-  handles local trace updates. [planning.py](classical_rl/planning.py) supplies
+  handles local trace updates. [off_policy.py](classical_rl/off_policy.py)
+  distinguishes sampled-bootstrap importance ratios from expected-residual
+  trace targets. [least_squares.py](classical_rl/least_squares.py) constructs
+  generally nonsymmetric sample moments and reports the effects of an explicit
+  ridge; LSPI policy improvement and FQI label/refit loops stay in the lesson.
+  [planning.py](classical_rl/planning.py) supplies
   deterministic learned models, predecessor bookkeeping, priority queues, and
   maze tasks; [search.py](classical_rl/search.py) supplies a finite search task,
   its exact oracle, and UCT statistics. These modules do not run experiments.
