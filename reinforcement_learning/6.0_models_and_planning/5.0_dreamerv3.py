@@ -1,7 +1,8 @@
 """Train the selected discrete DreamerV3 on a delayed-cue memory POMDP.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4i-latent-world-models-and-dreamerv3.md sections1–6.
+Current A1 theory reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A1-world-models/A1.0b-latent-world-models-and-dreamerv3.md sections 1-6.
+DreamerV3 is a foundation within the separately selected A1 world-model route.
 
 Input: online whole episodes; fixed official algorithm/optimizer settings and
 the CPU widths/budgets below. Output: full boundary checkpoints, replay/RNG,

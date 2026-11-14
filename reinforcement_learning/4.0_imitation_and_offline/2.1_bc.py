@@ -2,9 +2,10 @@
 
 Train-only normalization is stored inside the policy. Save/load and make real
 resumed offline updates, then evaluate in independent physical environments.
-Prerequisite: run 1.0_prepare_expert.py; no expert queries during optimization.
-Reading route: 7.4a (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
+Prerequisite: run 2.0_prepare_expert.py; no expert queries during optimization.
+Current BC reading: 7.4b section1, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c. This independent expert-only baseline
+is separate from the same-log BC/IQL comparison in 1.1_offline_comparison.py.
 """
 
 import time
@@ -35,6 +36,7 @@ BATCH_SIZE = 128
 HIDDEN_DIM = 64
 LEARNING_RATE = 1e-3
 EVALUATION_EPISODES = 10
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def main():
@@ -44,6 +46,8 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.4b section1 independent BC; retained expert-only comparison",
             "dataset": str(DATA_DIR.relative_to(PROJECT_ROOT))
             if DATA_DIR.is_relative_to(PROJECT_ROOT)
             else "externally supplied frozen expert dataset",
@@ -203,6 +207,7 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "expert_data": dataset.metadata,

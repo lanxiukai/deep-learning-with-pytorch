@@ -1,7 +1,8 @@
 """Fixed midpoint quantiles and pairwise quantile-Huber DQN primitives.
 
-Theory: 7.3f (Optional), QR equations (4.1), (4.3), (4.4), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. TQC remains a separate candidate.
+Historical pinned tutorial: 7.3f, QR equations (4.1), (4.3), (4.4), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. The retained extension is map-only
+in current 7.1 section6.1 at ai-notebooks@a9023af; it is not a curriculum task.
 Positions carry equal mass; actions maximize their mean, without a softmax.
 Callers own replay, exploration, optimizer budgets and target-copy clocks.
 """

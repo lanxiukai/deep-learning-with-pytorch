@@ -1,7 +1,9 @@
 """Independent DQN, VDN and QMIX on one genuinely multi-step cooperative task.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4m-cooperative-multi-agent-rl.md sections1–4 and7.1a cooperative branch.
+Retained extension: current 7.1 section6.5 is a map-only pointer, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c.
+Historical pinned tutorial: 7.4m-cooperative-multi-agent-rl.md sections1-4,
+ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; no longer current.
 Teaching choices: two feedforward agents, sufficient own dynamics/time/role
 input for a memory-free shortest-path policy, coupled shared reward, aligned
 whole-episode replay with padding. Local reward processes are not independent
@@ -53,6 +55,8 @@ EPSILON_FINAL = 0.05
 EPSILON_DECAY_STEPS = 800
 EVALUATION_EPISODES = 40
 RECORD_EVERY = 60
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def new_objects(method):
@@ -134,8 +138,10 @@ def main():
         raise ValueError("Require valid real warmup/resume and exploration budgets.")
     torch.set_num_threads(1)
     protocol = {
-        "theory_source": "ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc",
-        "guide": "7.4m-cooperative-multi-agent-rl.md sections1–4 (Optional; MAPPO section5 is not implemented)",
+        "theory_source": f"ai-notebooks@{THEORY_REF}",
+        "guide": "7.1 section6.5 map-only; retained cooperative value-decomposition extension",
+        "historical_theory_ref": HISTORICAL_THEORY_REF,
+        "historical_guide": "7.4m-cooperative-multi-agent-rl.md sections1-4 (removed current tutorial)",
         "task": "two agents, four cells, fixed shared goal3; synchronous multi-step transitions",
         "reward": "one coupled scalar: .2*change(product(position_i/3))-.02 +joint_success -.5*true_horizon_failure",
         "local_information": "own one-hot position, public remaining task time, own public identity; no other position/global state",

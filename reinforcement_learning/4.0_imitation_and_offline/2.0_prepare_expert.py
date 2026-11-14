@@ -3,8 +3,9 @@
 Whole trajectories define train/validation/test splits. Record raw physical
 actions, actual returns, ending semantics and training-only normalization.
 CPU environment only; existing data is reused without modification.
-Reading route: 7.4a (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
+BC can be studied independently through current 7.4b, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c. This expert-only log supports the
+retained BC/GAIL comparison; the same-log BC/IQL route uses 1.0_prepare_dataset.py.
 """
 
 from pathlib import Path

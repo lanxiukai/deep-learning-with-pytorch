@@ -1,7 +1,8 @@
 """Changing mazes: Dyna-Q versus Dyna-Q+ with a real-time exploration bonus.
 
-Current reading: 7.2f-planning.md section 2.4 marks the Dyna-Q+ extension
-Optional; ordinary Dyna-Q remains the mainline baseline in sections 2.1–2.3.
+Retained extension, without a separate a9023af curriculum task. Historical
+formula reference: 16ff2bc, 7.2f-planning.md section 2.4. Ordinary Dyna-Q is
+the current shared classical baseline in 7.2d-mc-td.md section 6.
 
 Each maze changes after CHANGE_STEP real actions. Dyna-Q+ initializes untried
 actions at observed states as zero-reward self loops, and adds kappa*sqrt(tau)
@@ -29,6 +30,8 @@ EPSILON = 0.1
 KAPPA = 0.001
 SEED = 42
 RECORD_EVERY = 100
+CURRICULUM_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -44,6 +47,11 @@ def main():
         "seed": SEED,
         "record_every": RECORD_EVERY,
         "layouts": ["blocking", "shortcut"],
+        "curriculum_commit": CURRICULUM_COMMIT,
+        "curriculum_scope": "Retained Dyna-Q+ extension; ordinary Dyna-Q is the 7.2d section 6 foundation",
+        "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+        "historical_theory_sections": "7.2f-planning.md section 2.4: Dyna-Q+",
+        "historical_theory_reference_role": "Historical formula reference; not a curriculum task",
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,610+2*layout+method,stream)); action=0,environment=1,planning=2",
     }
     sources = [

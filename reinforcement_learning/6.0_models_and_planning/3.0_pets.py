@@ -1,12 +1,16 @@
 """PETS: learn probability ensembles from real data, then replan with TSinf/CEM.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4h-model-based-rl.md sections1–3.
+Current A1 reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A1-world-models/A1.0a-model-learning-and-planning.md sections 1-4.
+The reference owns shared modeling/MPC/CEM; PETS remains a teaching extension,
+separate from the three RL electives in 7.1a.
 
 Known reward/termination functions are used; true transition_fn is never queried
 by planning. A final frozen model compares CEM with matched-particle-budget
 random shooting. Fresh checkpoint restoration performs further real/model
 updates at an explicit collector boundary before independent real evaluation.
+CEM executes the best scored sequence from its final population, rather than
+the unscored fitted mean; each real step executes only its first action.
 """
 
 from pathlib import Path
@@ -88,6 +92,7 @@ def plan_action(dynamics, task, observation, *, method, generator):
         for name, count in work.items():
             cost[name] += count
         cost["planning_iterations"] += 1
+        chosen = candidates[int(scores.argmax())]
         if method == "cem":
             elites = candidates[scores.topk(ELITES).indices]
             mean, variance = cem_update(
@@ -97,9 +102,6 @@ def plan_action(dynamics, task, observation, *, method, generator):
                 smoothing=CEM_SMOOTHING,
                 minimum_variance=MIN_VARIANCE_FRACTION * half_range.square(),
             )
-            chosen = mean
-        else:
-            chosen = candidates[int(scores.argmax())]
     # Receding horizon executes only the first action, then reads a real observation.
     return chosen[0].clamp(low, high).numpy(), cost
 
@@ -197,6 +199,7 @@ def main():
         "cem_iterations": CEM_ITERATIONS,
         "elites": ELITES,
         "cem_smoothing_old_weight": CEM_SMOOTHING,
+        "cem_action_selection": "best scored sequence in final population; execute first action",
         "minimum_variance_half_range_fraction": MIN_VARIANCE_FRACTION,
         "gamma": GAMMA,
         "evaluation_episodes": EVALUATION_EPISODES,
@@ -505,6 +508,7 @@ def main():
         metadata={
             "comparison": "same frozen probability ensemble for both planners; equal nominal particle-model sample budget",
             "random_shooting_candidates": CANDIDATES * CEM_ITERATIONS,
+            "cem_action_selection": "best scored sequence in final population; execute first action",
             "max_model_samples_per_decision": CANDIDATES
             * CEM_ITERATIONS
             * PARTICLES

@@ -1,7 +1,7 @@
 """Load saved diffusion/Gaussian policies and evaluate real rolling execution.
 
-Optional direction evaluation: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4d-generative-policies-and-flow-q-learning.md sections1–3.
+Current A2 evaluation reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A2-spatial-and-embodied-intelligence/A2.0a-diffusion-policy.md sections 1-3.
 
 Run 1.0_diffusion_policy.py first. CHECKPOINT_RUN=None selects its latest complete
 run directory. Frozen normalization and window settings come from each artifact.

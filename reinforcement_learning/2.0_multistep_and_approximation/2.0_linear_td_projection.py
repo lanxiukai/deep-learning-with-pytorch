@@ -1,5 +1,8 @@
 """Compare on-policy linear TD with Bellman and least-squares projections.
 
+Current a9023af reading: 7.2f-value-learning.md sections 1–3 connect MC
+regression and semi-gradient TD; section 5 points to the full linear theory.
+The exact least-squares projection below is an oracle, not sampled MC training.
 Use an ergodic three-state chain and its actual stationary distribution.
 Save sampled transitions, weight histories, exact projection references and
 across-run learning curves. CPU NumPy; no dataset or pretrained parameters.
@@ -27,6 +30,7 @@ STEP_SIZE = 0.1
 DECAY_SCALE = 1000.0
 DECAY_POWER = 0.7
 SEED = 42
+THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def main():
@@ -84,6 +88,9 @@ def main():
             "decay_scale": DECAY_SCALE,
             "decay_power": DECAY_POWER,
             "seed": SEED,
+            "theory_commit": THEORY_COMMIT,
+            "theory_sections": "7.2f-value-learning.md sections 1–3; section 5 linear-theory references",
+            "theory_reference_role": "Current value-learning foundation; exact projection systems illustrate the referenced linear theory",
             "seed_recipe": "make_rngs(seed,run,80): actions stream draws stationary initial state; rewards stream samples transitions",
             "weighting": "The actual stationary distribution of the on-policy ergodic chain",
         },

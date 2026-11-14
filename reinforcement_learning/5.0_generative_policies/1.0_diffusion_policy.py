@@ -1,7 +1,8 @@
 """Train temporal Diffusion Policy and Gaussian block BC on fixed detour demos.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4d-generative-policies-and-flow-q-learning.md sections1–3.
+Current A2 theory reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A2-spatial-and-embodied-intelligence/A2.0a-diffusion-policy.md sections 1-3.
+This embodied-action route is separate from the three RL electives in 7.1a.
 
 Prerequisite: 0.0_prepare_demonstrations.py. All targets and optimizer updates
 are visible below. Independent real closed-loop evaluation uses checkpoint

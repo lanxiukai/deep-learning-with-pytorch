@@ -1,9 +1,9 @@
-"""Collect immutable mixed-quality ContinuousControl logs for IQL/CQL/FQL.
+"""Prepare the immutable mixed-quality log for the optional BC/IQL comparison.
 
 Run from the repository root. Creates one versioned fixed dataset plus a unique
 collection record. Existing fixed data are read and never replaced.
-Reading route: 7.4b (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
+Current reading: 7.4b, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+Retained CQL/FQL extensions can reuse this same log without recollection.
 """
 
 from pathlib import Path
@@ -26,6 +26,7 @@ NOISE_STD = 0.5
 EXPERT_FRACTION = 0.35
 NOISY_FRACTION = 0.4
 HORIZON = 60
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def main():
@@ -36,6 +37,7 @@ def main():
         )
         return
     config = {
+        "theory_ref": THEORY_REF,
         "episodes": EPISODES,
         "seed": SEED,
         "noise_std": NOISE_STD,

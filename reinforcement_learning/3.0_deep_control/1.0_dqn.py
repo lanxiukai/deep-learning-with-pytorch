@@ -1,10 +1,12 @@
-"""DQN/Double DQN core with selected Optional dueling and PER increments.
+"""DQN/Double DQN mainline with explicitly selectable retained extensions.
 
 Input: finite-horizon DiscreteBalance and constants below. Output: real learning
 curves, initial/post-load independent evaluations, replay/checkpoints and costs.
 CPU PyTorch; no data download. Resume only at declared episode boundaries.
-Reading: 7.3a core and sections3.2-3.3 (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. Existing increments remain selected.
+Current reading: 7.3a, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+Dueling/PER remain code extensions, mapped in current 7.1 section6.1. Their
+removed tutorial sections are pinned historically at ai-notebooks@16ff2bc,
+7.3a sections3.2-3.3.
 """
 
 import time
@@ -38,14 +40,17 @@ UPDATE_EVERY = 2
 TARGET_INTERVAL = 100  # Learner updates, including resumed updates.
 EPSILON_DECAY_EPISODES = 60
 EVALUATION_EPISODES = 10
-VARIANTS = {
-    # Core DQN/Double DQN comparison.
-    "dqn": {"double": False, "dueling": False, "per": False},
-    "ddqn": {"double": True, "dueling": False, "per": False},
-    # Already implemented Optional mechanisms; selection is independent.
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_EXTENSION_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
+EXTENSION_VARIANTS = {
     "dueling_ddqn": {"double": True, "dueling": True, "per": False},
     "per_ddqn": {"double": True, "dueling": False, "per": True},
     "dueling_per_ddqn": {"double": True, "dueling": True, "per": True},
+}
+# Add selected EXTENSION_VARIANTS entries here to run retained mechanisms.
+VARIANTS = {
+    "dqn": {"double": False, "dueling": False, "per": False},
+    "ddqn": {"double": True, "dueling": False, "per": False},
 }
 
 
@@ -73,6 +78,10 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.3a DQN/DDQN mainline; retained extensions are map-only in 7.1 section6.1",
+            "available_extension_variants": EXTENSION_VARIANTS,
+            "historical_extension_ref": HISTORICAL_EXTENSION_REF,
             "seeds": SEEDS,
             "episodes": NUM_EPISODES,
             "resume_episodes": RESUME_EPISODES,
@@ -287,7 +296,7 @@ def main():
         steps=np.arange(1, NUM_EPISODES + RESUME_EPISODES + 1),
         xlabel="Completed training episodes",
         ylabel="Realized training reward",
-        title="DQN mechanisms on finite-horizon balance",
+        title="Selected DQN comparisons on finite-horizon balance",
         name="training",
     )
     save_report(
@@ -303,6 +312,7 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "initial_scores": initial_scores,

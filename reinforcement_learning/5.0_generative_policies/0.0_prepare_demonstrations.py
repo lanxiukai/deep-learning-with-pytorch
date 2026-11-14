@@ -1,7 +1,7 @@
 """Collect balanced upper/lower detour demonstrations, split by whole episode.
 
-Optional direction data preparation: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4d-generative-policies-and-flow-q-learning.md sections1–3.
+Current A2 data preparation reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A2-spatial-and-embodied-intelligence/A2.0a-diffusion-policy.md sections 1-3.
 
 The hidden expert mode never enters the policy observation. The fixed dataset
 contains real trajectories, end flags and executed actions, not synthetic pairs.

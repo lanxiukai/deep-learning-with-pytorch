@@ -2,8 +2,10 @@
 
 Input: fully observed DiscreteBalance; scalar Huber or midpoint quantile-Huber.
 Output: unique config/source/raw records, full recovery state, real evaluation
-and costs. Theory: 7.3f (Optional), QR equations (4.1),(4.3),(4.4), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. TQC remains a separate candidate.
+and costs. Retained extension: current 7.1 section6.1 is a map-only pointer,
+ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+Historical pinned tutorial: 7.3f, QR equations (4.1),(4.3),(4.4), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; it is no longer a current tutorial.
 CPU PyTorch; no data/GPU. Quantile means select actions, not tail-risk scores.
 """
 
@@ -30,7 +32,8 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/qr_dqn"
-THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 METHODS = ("scalar_dqn", "qr_dqn")
 SEEDS = (0, 1)
 REAL_STEPS = 4000
@@ -110,7 +113,9 @@ def main():
         OUTPUT_DIR,
         {
             "theory_ref": THEORY_REF,
-            "theory": "7.3f (Optional), QR-DQN equations4.1,4.3,4.4 only",
+            "theory": "7.1 section6.1 map-only; retained QR-DQN extension",
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
+            "historical_theory": "7.3f QR-DQN equations4.1,4.3,4.4 (removed current tutorial)",
             "methods": METHODS,
             "seeds": SEEDS,
             "real_steps": REAL_STEPS,
@@ -414,6 +419,7 @@ def main():
             "status": "complete",
             "records": records,
             "theory_ref": THEORY_REF,
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
             "parameter_counts": parameter_counts,
             "quantile_minus_scalar_parameters": parameter_difference,
             "recovery": "Update boundary after a recorded external collector cutoff; new seeded reset, no saved environment state",

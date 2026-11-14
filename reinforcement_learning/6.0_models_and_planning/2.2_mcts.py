@@ -1,7 +1,8 @@
 """UCT search versus uniform no-search and fixed-policy rollout on delayed_path.
 
-Optional search branch: 7.2f-planning.md sections 3–5; it is not a prerequisite
-for linear value learning or either deep-RL mainline.
+Retained single-agent search extension, without a separate a9023af curriculum
+task. Historical formula reference: 16ff2bc, 7.2f-planning.md sections 3–5.
+Current 7.4c teaches the distinct known-rule game MCTS/AlphaZero option.
 
 The four search stages remain explicit below: select, expand, simulate, backup.
 Chance outcomes are always sampled from the known model. History-tree edges
@@ -32,6 +33,8 @@ HORIZON = 4
 GAMMA = 0.95
 UCT_EXPLORATION = 0.8
 SEED = 42
+CURRICULUM_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -47,6 +50,11 @@ def main():
         "leaf_value": 0.0,
         "root_action": "maximum visits with uniform exact ties",
         "tree_reuse": False,
+        "curriculum_commit": CURRICULUM_COMMIT,
+        "curriculum_scope": "Retained single-agent UCT extension; current 7.4c separately teaches game MCTS/AlphaZero",
+        "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+        "historical_theory_sections": "7.2f-planning.md sections 3–5",
+        "historical_theory_reference_role": "Historical formula reference; not a curriculum task",
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,710+method*1000+budget,stream)); action=0,environment=1,simulation=2",
     }
     sources = [

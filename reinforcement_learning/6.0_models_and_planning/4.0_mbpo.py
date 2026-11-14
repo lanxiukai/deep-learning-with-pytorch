@@ -1,7 +1,9 @@
 """MBPO: short probability-model branches mixed with real replay for full SAC.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4h-model-based-rl.md sections1 and4.
+Current A1 reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+A1-world-models/A1.0a-model-learning-and-planning.md sections 1 and 4.
+MBPO remains a teaching extension illustrating short model data for SAC, not
+one of the three current RL electives or an additional required A1 unit.
 
 k=0 is the same no-model SAC base at identical real/gradient budgets. Models
 fit real training trajectories only. Synthetic replay is cleared on every model

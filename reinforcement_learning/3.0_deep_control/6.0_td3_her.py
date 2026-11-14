@@ -1,7 +1,9 @@
 """Compare original-goal TD3 with the same TD3 learner plus future HER replay.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4e-goal-her.md sections1–4.
+Retained extension: current 7.1 section6.3 is a map-only pointer, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c.
+Historical pinned tutorial: 7.4e-goal-her.md sections1-4, ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; it is no longer a current tutorial.
 
 Input: deterministic sparse goal reaching; success does not terminate and the
 true finite horizon is in state. Output: full episode-boundary checkpoints,
@@ -57,6 +59,8 @@ TARGET_NOISE_CLIP = 0.5
 EVALUATE_EVERY = 750
 EVALUATION_EPISODES = 30
 RESUME_FROM = {}  # Optional (method,seed) -> complete episode checkpoint.
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def new_objects():
@@ -141,6 +145,10 @@ def main():
         )
     torch.set_num_threads(1)
     recipe = {
+        "theory_ref": THEORY_REF,
+        "theory": "7.1 section6.3 map-only; retained TD3/HER extension",
+        "historical_theory_ref": HISTORICAL_THEORY_REF,
+        "historical_theory": "7.4e-goal-her.md sections1-4 (removed current tutorial)",
         "task": asdict(TASK),
         "methods_replay_k": METHODS,
         "seeds": SEEDS,

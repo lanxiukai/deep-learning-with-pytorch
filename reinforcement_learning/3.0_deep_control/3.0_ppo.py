@@ -3,6 +3,8 @@
 Real balance rollouts retain endpoint observations and both end masks. Save/load
 at learner-update boundaries, resume after an explicit new reset, then evaluate
 in independent environments. CPU; no pretrained models or external dataset.
+Current reading: 7.3c, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+Coverage: GAE/PPO-Clip only; no ordinary unclipped-update comparison is implemented.
 """
 
 import time
@@ -36,6 +38,7 @@ ACTOR_LR = 3e-4
 VALUE_LR = 1e-3
 ENTROPY_COEFFICIENT = 0.005
 EVALUATION_EPISODES = 10
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def new_objects():
@@ -55,6 +58,9 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.3c GAE/PPO mainline",
+            "coverage": "PPO-Clip with frozen GAE; no ordinary unclipped-update comparison",
             "seeds": SEEDS,
             "rollouts": NUM_ROLLOUTS,
             "resume_rollouts": RESUME_ROLLOUTS,
@@ -337,6 +343,7 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "seed_recipe": "torch=seed; shuffle=seed+3000; reset=seed*100000+reset_count; independent evaluation=700000/800000+100*seed+episode",

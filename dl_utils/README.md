@@ -32,10 +32,14 @@ environment or dependency workflow.
 
 - The four RL theme packages remain flat. The
   [lesson navigation](../README.md#reinforcement-learning) separately organizes
-  six teaching topics and the `ai-notebooks@16ff2bc` theory scope. There is no
-  umbrella `rl/` package or production import of a numbered lesson. TQC,
-  DrQ-v2, MPO, Cal-QL, Decision Transformer, RND, Option-Critic, TD-MPC2, MuZero
-  and MAPPO remain implementation candidates.
+  six teaching topics and the `ai-notebooks@a9023af` theory scope: classical
+  small experiments, DQN/DDQN, policy gradients/AC and GAE/PPO, with independent
+  SAC, same-log BC/IQL and small-board search/self-play options. Model learning,
+  MPC/CEM and Dreamer refer to A1; Diffusion Policy refers to A2. There is no
+  umbrella `rl/` package or production import of a numbered lesson. Existing
+  extensions remain supported without turning map-only methods into pending
+  implementation tasks. Removed tutorials are identified as pinned historical
+  references in the relevant source comments.
 
 - [classical_rl/](classical_rl/) keeps finite MDPs, exact evaluation, local
   action probabilities, trajectory targets, trace operations and sample-moment

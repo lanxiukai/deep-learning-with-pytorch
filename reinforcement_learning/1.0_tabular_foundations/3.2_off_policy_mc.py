@@ -1,8 +1,9 @@
 """Fixed-policy MC prediction, plus optional reverse weighted MC control.
 
-Current reading: 7.2d-mc-td.md sections 5.1–5.2 keep ordinary/weighted
-fixed-policy prediction on the mainline; section 5.3 reverse MC control is
-Optional. Both existing experiments are retained with their distinct targets.
+Current reading at a9023af: 7.2d-mc-td.md sections 5.1–5.2 keep basic
+ordinary/weighted fixed-policy prediction. Reverse MC control is a retained
+extension, with its historical formula reference at 16ff2bc, section 5.3.
+Both existing experiments remain available with their distinct targets.
 
 Input: complete random-walk episodes from a fixed covering uniform behavior.
 Output: prediction errors, importance coverage, frozen control evaluation and
@@ -35,6 +36,8 @@ SEED = 42
 ALGORITHM_ID = 3020
 EVALUATION_EPISODES = 50
 EVALUATION_MAX_STEPS = 200
+THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -77,6 +80,11 @@ def main():
             "importance_ratio_clipping": False,
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
+            "theory_commit": THEORY_COMMIT,
+            "theory_sections": "7.2d-mc-td.md sections 5.1–5.2: ordinary/weighted prediction",
+            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+            "historical_theory_sections": "7.2d-mc-td.md section 5.3: reverse MC control",
+            "historical_theory_reference_role": "Historical formula reference for the retained control extension; not a curriculum task",
             "seed_recipe": {
                 "entropy": SEED,
                 "training_id": ALGORITHM_ID,
@@ -248,6 +256,11 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_commit": THEORY_COMMIT,
+            "theory_sections": "7.2d-mc-td.md sections 5.1–5.2: ordinary/weighted prediction",
+            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+            "historical_theory_sections": "7.2d-mc-td.md section 5.3: reverse MC control",
+            "historical_theory_reference_role": "Historical formula reference for the retained control extension; not a curriculum task",
             "training_truncations": 0,
             "evaluation_truncations": int(eval_truncated.sum()),
             "all_runs_retained": True,

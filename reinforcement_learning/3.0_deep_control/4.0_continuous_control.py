@@ -1,8 +1,11 @@
-"""DDPG, delayed/smoothed twin-Q TD3 and automatic-temperature continuous SAC.
+"""Optional automatic-temperature SAC with retained DDPG/TD3 extensions.
 
 Input: shared nonlinear 2D force task and asymmetric bounds. Output: real
 transitions, independent loaded-policy evaluation, full boundary checkpoints,
 costs and curves. CPU PyTorch; no dataset. Equal real-step budgets, not episodes.
+Current reading: 7.4a SAC, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+DDPG/TD3 are map-only in 7.1 section6.1; the removed full tutorial remains
+historically pinned at ai-notebooks@16ff2bc, 7.3d-ddpg-td3.md.
 """
 
 import time
@@ -34,7 +37,9 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/continuous_control"
-METHODS = ("ddpg", "td3", "sac")
+EXTENSION_METHODS = ("ddpg", "td3")
+# Add selected EXTENSION_METHODS entries to METHODS to run retained mechanisms.
+METHODS = ("sac",)
 SEEDS = (7, 19)
 REAL_STEPS = 6000
 RESUME_STEPS = 120
@@ -55,6 +60,8 @@ TARGET_NOISE = 0.2
 TARGET_NOISE_CLIP = 0.5
 RECORD_EVERY = 60
 EVALUATION_EPISODES = 10
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_EXTENSION_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def new_objects(method, env):
@@ -103,6 +110,10 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.4a SAC (Optional); DDPG/TD3 are retained map-only extensions",
+            "available_extension_methods": EXTENSION_METHODS,
+            "historical_extension_ref": HISTORICAL_EXTENSION_REF,
             "methods": METHODS,
             "seeds": SEEDS,
             "real_steps": REAL_STEPS,
@@ -475,13 +486,14 @@ def main():
         steps=np.array([REAL_STEPS + RESUME_STEPS]),
         xlabel="Real training transitions including resumed phase",
         ylabel="Independent post-load deterministic reward prefix",
-        title="DDPG, TD3 and SAC: all training seeds",
+        title="Selected continuous controllers: all training seeds",
         name="evaluation",
     )
     write_json(
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "evaluation": "DDPG/TD3 without noise; SAC tanh of Gaussian mean parameter (not transformed expectation); external cutoffs report observed finite reward prefix",

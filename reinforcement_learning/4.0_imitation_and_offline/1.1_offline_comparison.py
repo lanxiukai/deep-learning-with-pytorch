@@ -1,11 +1,13 @@
-"""BC, IQL, continuous CQL and beta-zero offline SAC on one frozen log.
+"""Optional BC/IQL comparison on one frozen mixed-quality transition log.
 
 No environment transitions enter optimization. Physical action units, train-only
 normalization and whole-trajectory splits match the prepared common data.
 Save/reload/resume updates and independently evaluate loaded policies on CPU.
-Prerequisite: 2.0_prepare_dataset.py. No environment-based checkpoint selection.
-Reading route: 7.4b (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; existing CQL/IQL, not Cal-QL or DT.
+Prerequisite: 1.0_prepare_dataset.py. No environment-based checkpoint selection.
+Current reading: 7.4b, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+CQL/offline SAC remain selectable code extensions, map-only in 7.1 section6.2;
+their removed tutorial is historically pinned at ai-notebooks@16ff2bc,
+7.4b-offline-rl.md. Every selected method uses the same log and transforms.
 """
 
 import time
@@ -41,7 +43,9 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/mixed_control_v1"
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/offline_rl/comparison"
-METHODS = ("bc", "iql", "cql", "offline_sac")
+EXTENSION_METHODS = ("cql", "offline_sac")
+# Add selected EXTENSION_METHODS entries to METHODS to run retained mechanisms.
+METHODS = ("bc", "iql")
 SEEDS = (7, 19)
 NUM_UPDATES = 600
 RESUME_UPDATES = 20
@@ -58,6 +62,8 @@ CQL_TEMPERATURE = 1.0
 CANDIDATES_PER_SOURCE = 8
 INITIAL_ALPHA = 0.2
 EVALUATION_EPISODES = 10
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_EXTENSION_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def new_objects(method, config):
@@ -93,6 +99,10 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.4b same-log BC/IQL (Optional); CQL/offline SAC are retained map-only extensions",
+            "available_extension_methods": EXTENSION_METHODS,
+            "historical_extension_ref": HISTORICAL_EXTENSION_REF,
             "dataset": str(DATA_DIR.relative_to(PROJECT_ROOT))
             if DATA_DIR.is_relative_to(PROJECT_ROOT)
             else "external frozen log",
@@ -457,13 +467,14 @@ def main():
         steps=np.array([NUM_UPDATES + RESUME_UPDATES]),
         xlabel="Fixed offline update budget",
         ylabel="Independent post-load reward prefix",
-        title="Same-log BC, IQL, CQL and beta-zero SAC",
+        title="Same-log selected offline policies",
         name="evaluation",
     )
     write_json(
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "dataset": dataset.metadata,

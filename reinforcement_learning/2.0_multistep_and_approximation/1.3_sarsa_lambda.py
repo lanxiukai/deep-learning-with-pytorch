@@ -1,8 +1,9 @@
 """Action eligibility traces: Sarsa(0)/Sarsa(lambda), Q-learning/Watkins Q(lambda).
 
-Current reading / verified reference: reading-guide commit
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md section 4.3
-(mainline Sarsa(lambda)) and section 6.1 (Optional Watkins Q(lambda)).
+Current reading at a9023af: 7.2e-multistep.md section 4.3 covers mainline
+Sarsa(lambda). Watkins Q(lambda) remains an existing extension; its historical
+formula reference is 16ff2bc, 7.2e-multistep.md section 6.1. Retaining that
+comparison does not add a curriculum task.
 Input: one Cliff Walking task and explicit CPU budgets. Output:
 raw trajectories, final tables, independent frozen-policy evaluation and plots.
 No data dependency. Conventional online traces do not claim frozen-forward
@@ -41,7 +42,8 @@ METHODS = {
     "q_learning": ("maximum", 0.0, 5302),
     "watkins_q_lambda": ("maximum", TRACE_DECAY, 5303),
 }
-THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
+THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -78,8 +80,11 @@ def main():
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
             "theory_commit": THEORY_COMMIT,
-            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
-            "theory_sections": "7.2e4.3,6.1",
+            "theory_reference_role": "Current Sarsa(lambda) curriculum; retained extensions use separate historical references",
+            "theory_sections": "7.2e-multistep.md section 4.3: Sarsa(lambda)",
+            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+            "historical_theory_sections": "7.2e-multistep.md section 6.1: Watkins Q(lambda)",
+            "historical_theory_reference_role": "Historical formula reference for the retained Watkins comparison; not a curriculum task",
             "trace_convention": "Decay then accumulate current pair; Watkins cuts only AFTER current error update when its sampled successor is not an exact old-Q maximizer; reset clears traces",
             "seed_recipe": "make_rngs(seed,run,method_id); independent evaluation method_id+10000",
         },
@@ -322,7 +327,11 @@ def main():
         {
             "status": "complete",
             "theory_commit": THEORY_COMMIT,
-            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
+            "theory_reference_role": "Current Sarsa(lambda) curriculum; retained extensions use separate historical references",
+            "theory_sections": "7.2e-multistep.md section 4.3: Sarsa(lambda)",
+            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+            "historical_theory_sections": "7.2e-multistep.md section 6.1: Watkins Q(lambda)",
+            "historical_theory_reference_role": "Historical formula reference for the retained Watkins comparison; not a curriculum task",
             "counters": counters,
             "all_runs_retained": True,
             "training_caps": {

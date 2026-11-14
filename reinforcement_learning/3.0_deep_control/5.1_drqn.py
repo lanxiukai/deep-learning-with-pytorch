@@ -3,8 +3,10 @@
 Input: unmodified CueMemory episodes; neither model receives previous actions,
 rewards, hidden cue or future observations. Output: whole-episode replay,
 recovery/checkpoints, raw paired evaluations, real costs and plots. CPU only.
-Theory: 7.3g (Optional), (1.2),(2.1),(3.1)-(3.3), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
+Retained extension: current 7.1 section6.1 is a map-only pointer, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c.
+Historical pinned tutorial: 7.3g, (1.2),(2.1),(3.1)-(3.3), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; it is no longer a current tutorial.
 Full-episode BPTT starts at actual reset, with no cached or random hidden state.
 """
 
@@ -31,7 +33,8 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/drqn"
-THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 METHODS = ("observation_dqn", "drqn")
 SEEDS = (0, 1)
 DELAY = 4
@@ -108,7 +111,9 @@ def main():
         OUTPUT_DIR,
         {
             "theory_ref": THEORY_REF,
-            "theory": "7.3g (Optional), equations1.2,2.1,3.1-3.3",
+            "theory": "7.1 section6.1 map-only; retained DRQN extension",
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
+            "historical_theory": "7.3g equations1.2,2.1,3.1-3.3 (removed current tutorial)",
             "methods": METHODS,
             "seeds": SEEDS,
             "task": "Existing CueMemory: cue only at reset, intermediate actions do not affect observations/dynamics, terminal reward +1/-1",
@@ -426,6 +431,7 @@ def main():
         {
             "status": "complete",
             "theory_ref": THEORY_REF,
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
             "records": records,
             "parameter_counts": parameter_counts,
             "history": "Full-episode BPTT from real reset, no midsequence burn-in or cached hidden state; current and target reconstruct separately",

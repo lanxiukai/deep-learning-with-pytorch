@@ -1,7 +1,8 @@
 """Action evaluation by sampled rollouts under a fixed uniform continuation.
 
-Optional search branch: 7.2f-planning.md sections 3–5; it is not a prerequisite
-for linear value learning or either deep-RL mainline.
+Retained single-agent search extension, without a separate a9023af curriculum
+task. Historical formula reference: 16ff2bc, 7.2f-planning.md sections 3–5.
+Current 7.4c teaches the distinct known-rule game MCTS/AlphaZero option.
 
 The known six-state task has a delayed stochastic prize. The exact finite-
 horizon optimum is an evaluator only. Rollout evaluates its fixed continuation
@@ -26,6 +27,8 @@ MODEL_CALL_BUDGETS = (0, 32, 128, 2048)
 HORIZON = 4
 GAMMA = 0.95
 SEED = 42
+CURRICULUM_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -38,6 +41,11 @@ def main():
         "seed": SEED,
         "continuation_policy": "uniform random actions",
         "leaf_value": 0.0,
+        "curriculum_commit": CURRICULUM_COMMIT,
+        "curriculum_scope": "Retained single-agent rollout extension; current 7.4c separately teaches game MCTS/AlphaZero",
+        "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
+        "historical_theory_sections": "7.2f-planning.md sections 3–5",
+        "historical_theory_reference_role": "Historical formula reference; not a curriculum task",
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,700+budget,stream)); action=0,environment=1,simulation=2",
     }
     sources = [

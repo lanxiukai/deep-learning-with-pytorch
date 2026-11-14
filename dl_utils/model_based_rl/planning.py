@@ -1,4 +1,9 @@
-"""TS-infinity particle scoring and CEM distribution updates, without controllers."""
+"""TS-infinity scoring and CEM updates for the A1 modeling/planning interface.
+
+Real termination stops particle propagation; the finite planning horizon uses
+zero leaf value. Callers choose a scored candidate and execute its first action.
+The fitted CEM mean parameterizes the next search population.
+"""
 
 import torch
 

@@ -1,7 +1,8 @@
 """TicTacToe AlphaZero: PUCT self-play, completed-game targets and joint fitting.
 
-Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4k-search-and-self-play.md sections1–5 and7.1a selected-search branch.
+Current RL elective: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+7.4c-search-and-self-play.md sections 3-6 and 7.1a-rl-implementation-plan.md
+section 3. Known-rule MCTS is established within 7.4c; PPO/SAC is not required.
 Teaching choices: width64 MLP, per-round snapshot, fixed32 simulations, fresh
 tree per real move, constant PUCT, training-root Dirichlet once and temperature1.
 This is neither the paper's concurrent schedule nor an AlphaGo Zero promotion
@@ -255,8 +256,8 @@ def main():
             "Collect/train before and after a declared checkpoint boundary."
         )
     protocol = {
-        "theory_source": "ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc",
-        "guide": "7.4k-search-and-self-play.md sections1–5 (Optional)",
+        "theory_source": "ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c",
+        "guide": "7.4c-search-and-self-play.md sections 3-6; 7.1a section 3 (Optional)",
         "game": "alternating deterministic TicTacToe, true terminal global+1 outcome, no intermediate reward/discount",
         "encoding": "current-player board9 + player identity1",
         "search": "fresh history tree, fixed PUCT, all-zero visits choose maximum prior with lowest-index tie",

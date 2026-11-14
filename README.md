@@ -40,123 +40,115 @@ dependencies installed by `uv sync --locked --extra diffusion`.
 
 ## Reinforcement learning
 
-The [RL lessons](reinforcement_learning/) cover classical prediction/control,
-deep control, imitation, fixed-log learning, learned-model planning,
-goal-conditioned control, generative policies, search/self-play and cooperative
-multi-agent learning.
-All supplied short demonstrations use the existing locked CPU environment;
-custom tasks require no Gym installation, external data download or GPU.
+The [RL lessons](reinforcement_learning/) follow the scope of
+`ai-notebooks@a9023af`: classical small experiments, DQN/Double DQN,
+REINFORCE → learned baseline → Actor–Critic, and GAE/PPO. SAC, same-log BC/IQL
+and small-board MCTS/AlphaZero are three independent optional routes.
+The authoritative theory entries are `7.1-rl-technical-map.md` and
+`7.1a-rl-implementation-plan.md` under
+`notebooks/ai-learning/reading-guide/7-reinforcement-learning/` in that
+read-only source repository. It is not a runtime dependency.
 
-The 46 numbered entries are grouped by teaching topic. Shared modules follow
-reuse boundaries instead of mirroring each lesson directory.
+The 46 existing entries remain in six teaching directories. Numbers group
+related entries; the route below gives prerequisites across directories.
+All supplied short demonstrations run in the locked CPU environment without
+Gym, external downloads or a GPU. Shared modules are organized by responsibility
+under [`dl_utils/`](dl_utils/README.md), independently of the lesson numbering.
 
 | Teaching directory | Entries | Contents |
 |---|---:|---|
-| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 11 | Bandits, dynamic programming, MC prediction/control and one-step TD control |
-| [2.0 multistep and approximation](reinforcement_learning/2.0_multistep_and_approximation/) | 8 | Multistep returns, eligibility traces, off-policy correction, linear TD and batch value learning |
-| [3.0 deep control](reinforcement_learning/3.0_deep_control/) | 8 | DQN variants, policy gradients, PPO, continuous control, HER and cooperative value decomposition |
-| [4.0 imitation and offline learning](reinforcement_learning/4.0_imitation_and_offline/) | 5 | Expert/mixed datasets, BC/GAIL and offline IQL/CQL comparisons |
-| [5.0 generative policies](reinforcement_learning/5.0_generative_policies/) | 5 | Demonstrations, Diffusion Policy/FQL training and separate evaluation |
-| [6.0 models and planning](reinforcement_learning/6.0_models_and_planning/) | 9 | Dyna, rollout/MCTS, PETS/MBPO, DreamerV3 and AlphaZero |
+| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 11 | Bandits, dynamic programming, MC and one-step TD control |
+| [2.0 multistep and approximation](reinforcement_learning/2.0_multistep_and_approximation/) | 8 | Multistep returns, traces, linear TD and retained batch/off-policy extensions |
+| [3.0 deep control](reinforcement_learning/3.0_deep_control/) | 8 | DQN/DDQN, policy gradients, PPO, optional SAC, then retained value/goal/cooperative extensions |
+| [4.0 imitation and offline learning](reinforcement_learning/4.0_imitation_and_offline/) | 5 | Same-log BC/IQL first; separate expert BC/GAIL extensions |
+| [5.0 generative policies](reinforcement_learning/5.0_generative_policies/) | 5 | A2 Diffusion Policy and the retained FQL extension |
+| [6.0 models and planning](reinforcement_learning/6.0_models_and_planning/) | 9 | Dyna, optional small-board search, retained single-agent search, and A1 model-based examples |
 
-Numbers organize entries within each topic. Dyna and known-rule search can be
-read after tabular control; the learned-model methods use their own deep-RL
-prerequisites. Core/optional scope remains attached to individual methods.
+### Main route
 
-Configure the entry's constants, then run it from the repository root:
+Use `7.2a-rl-basics.md` for task, return and ending definitions, and
+`7.5-rl-data-and-evaluation.md` alongside each experiment. Theory reading,
+implemented coverage and actual training evidence are separate: a complete
+theory discussion does not require a new script or training run for every variant.
+
+| Learning step | Existing entry | Current theory |
+|---|---|---|
+| Estimation and exploration | [1.0 bandit comparison](reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py), [1.1 nonstationary tracking](reinforcement_learning/1.0_tabular_foundations/1.1_nonstationary_bandit.py) | `7.2b-bandits.md` |
+| Bellman evaluation and improvement | [2.0 policy evaluation](reinforcement_learning/1.0_tabular_foundations/2.0_policy_evaluation.py), [2.1 dynamic programming](reinforcement_learning/1.0_tabular_foundations/2.1_dynamic_programming.py) | `7.2c-bellman-dp.md` |
+| Complete returns, bootstrapping and control | [Tabular entries 3.0–3.1 and 4.0–4.2](reinforcement_learning/1.0_tabular_foundations/) | `7.2d-mc-td.md` |
+| Real and learned-model experience | [1.0 Dyna-Q](reinforcement_learning/6.0_models_and_planning/1.0_dyna_q.py), after tabular Q-learning | `7.2d-mc-td.md`, section 6; no neural world-model prerequisite |
+| Multistep returns and eligibility traces | [Entries 1.0–1.3](reinforcement_learning/2.0_multistep_and_approximation/), including TD(lambda) and Sarsa(lambda) | `7.2e-multistep.md`; Watkins is a retained extension in the same comparison |
+| Approximation and failure conditions | [2.0 linear TD/projection](reinforcement_learning/2.0_multistep_and_approximation/2.0_linear_td_projection.py), [2.1 Baird counterexample](reinforcement_learning/2.0_multistep_and_approximation/2.1_baird_counterexample.py) | `7.2f-value-learning.md` |
+| Neural value learning | [1.0 DQN/DDQN](reinforcement_learning/3.0_deep_control/1.0_dqn.py) | `7.3a-dqn-double-dqn.md` |
+| Policy gradients and a bootstrap critic | [2.0 REINFORCE, baseline and AC](reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py) | `7.3b-policy-gradient.md` |
+| Frozen advantages and policy updates | [3.0 GAE/PPO](reinforcement_learning/3.0_deep_control/3.0_ppo.py) | `7.3c-ppo.md` |
+
+The value and policy branches share classical foundations; neither DQN nor
+continuous control is a prerequisite for policy gradients/PPO. The historical
+`a2c` result key denotes single-environment, one-step advantage actor-critic;
+it does not claim the synchronous multistep A2C flow described in 7.3b.
+PPO implements GAE and clipping, but does not include a matched unclipped-update
+comparison. These are coverage boundaries, not additional main-route tasks.
+
+### Three optional routes
+
+`(Optional)` corresponds to the theory guide's `（选学）` marker. Choose each
+route by its own prerequisites; completing all three is not a common requirement.
+
+| Route | Entry and prerequisite | Current theory |
+|---|---|---|
+| SAC (Optional) | [4.0 continuous control](reinforcement_learning/3.0_deep_control/4.0_continuous_control.py); stochastic AC, TD and bounded-action densities | `7.4a-sac.md`; defaults to SAC, without requiring DDPG/TD3 |
+| Same-log BC/IQL (Optional) | [1.0 prepare mixed data](reinforcement_learning/4.0_imitation_and_offline/1.0_prepare_dataset.py) → [1.1 comparison](reinforcement_learning/4.0_imitation_and_offline/1.1_offline_comparison.py); use the existing prepared log when available | `7.4b-imitation-and-offline-rl.md`; identical data/splits/transforms and evaluation protocol |
+| Small-board MCTS/AlphaZero (Optional) | [2.0 AlphaZero](reinforcement_learning/6.0_models_and_planning/2.0_alphazero.py); known rules, Bellman reasoning and neural classification/regression | `7.4c-search-and-self-play.md`; pure MCTS, network-only and network-guided search under declared budgets |
+
+Configure the entry's constants, then run from the repository root:
 
 ```bash
 uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py
+uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/1.0_dqn.py
+uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py
 uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/3.0_ppo.py
-uv run --locked --no-sync python reinforcement_learning/4.0_imitation_and_offline/2.0_prepare_dataset.py
-uv run --locked --no-sync python reinforcement_learning/4.0_imitation_and_offline/2.1_offline_comparison.py
+uv run --locked --no-sync python reinforcement_learning/4.0_imitation_and_offline/1.1_offline_comparison.py
+uv run --locked --no-sync python reinforcement_learning/6.0_models_and_planning/2.0_alphazero.py
 ```
 
-The reading navigation follows `ai-notebooks@16ff2bc`, specifically
-`notebooks/ai-learning/reading-guide/7-reinforcement-learning/7.1-rl-technical-map.md`
-and `7.1a-rl-implementation-plan.md`. That repository is a read-only theory
-source, not a runtime dependency. Existing code IDs and output paths stay
-independent of theory document numbers. Experiment output paths, algorithm
-seed IDs and historical source snapshots retain their original identities.
+DQN defaults to DQN/DDQN, continuous control to SAC, and the fixed-log comparison
+to BC/IQL. The original Dueling/PER, DDPG/TD3 and CQL/offline-SAC branches remain
+available through each entry's explicit extension configuration. BC on a separate
+expert log is a different experiment from the same-log BC/IQL comparison.
 
-**Theory scope and implementation status are separate.** `(Optional)` below
-corresponds to the guide's `（选学）` marker. It applies to the named document or
-component, not automatically to every method sharing a script. Required theory
-does not create an obligation to add code or run training; implemented optional
-methods and historical results remain available. The guide marks 18 complete
-documents optional (7.2h, 7.3f–7.3i and 7.4a–7.4m), plus selected sections of
-otherwise core documents; its 7.1 section 0 is authoritative for that distinction.
+### A1/A2 routes and retained extensions
 
-The main theory route is 7.2a–7.2g, then both DQN and policy-gradient foundations
-in 7.3a–7.3e, with 7.5 evaluation alongside them. Both DDPG/TD3 and SAC belong
-to that route, although they have independent prerequisites. Linear-TD
-stability and double sampling remain common theory. Classical examples supply
-the mechanism base; the later emphasis is on deep RL since 2013.
+Specialized theory now lives outside the general RL route. Existing code stays
+in its current topic directory; moving theory does not create a new training task.
 
-| Existing entry or group | Current theory and scope | Implemented comparison |
+| Direction | Existing code | Current reference under `reading-guide/` |
 |---|---|---|
-| [Tabular foundations](reinforcement_learning/1.0_tabular_foundations/), [multistep/approximation](reinforcement_learning/2.0_multistep_and_approximation/), [planning](reinforcement_learning/6.0_models_and_planning/) | 7.2b–7.2g main route, with the component exceptions below | Retained classical algorithms, including Dyna-Q, linear TD and Baird |
-| [3.2 Off-policy MC](reinforcement_learning/1.0_tabular_foundations/3.2_off_policy_mc.py) | 7.2d sections 5.1–5.2 core; backward control in 5.3 (Optional) | Ordinary/weighted fixed-policy prediction and backward MC control |
-| [1.3 Action traces](reinforcement_learning/2.0_multistep_and_approximation/1.3_sarsa_lambda.py) | Sarsa(lambda), 7.2e section 4.3 core; Watkins comparison in 6.1 (Optional) | Sarsa(0)/Sarsa(lambda), Q-learning/Watkins Q(lambda) |
-| [1.4 Off-policy multistep (Optional)](reinforcement_learning/2.0_multistep_and_approximation/1.4_off_policy_multistep.py) | 7.2e sections 5–6 (Optional) | Fixed-policy Expected Sarsa, n-step IS, Tree Backup and Retrace; no improving-target Retrace controller |
-| [1.1 Dyna-Q+ (Optional)](reinforcement_learning/6.0_models_and_planning/1.1_dyna_q_plus.py), [1.2 prioritized sweeping (Optional)](reinforcement_learning/6.0_models_and_planning/1.2_prioritized_sweeping.py) | Search-control extensions, 7.2f section 2.4 (Optional) | Changed models/exploration and allocation of planning updates |
-| [2.0 rollout (Optional)](reinforcement_learning/6.0_models_and_planning/2.0_rollout.py), [2.1 MCTS (Optional)](reinforcement_learning/6.0_models_and_planning/2.1_mcts.py) | 7.2f sections 3–5 (Optional) | Known-rule decision-time search; not a prerequisite for all deep methods |
-| [2.2 Batch value learning (Optional)](reinforcement_learning/2.0_multistep_and_approximation/2.2_batch_value_learning.py) | Empirical LSTD in 7.2g section 2.4 and 7.2h (Optional) | Fixed-data LSTD/TD prediction; LSTDQ/LSPI and tabular FQI control |
-| [1.0 DQN](reinforcement_learning/3.0_deep_control/1.0_dqn.py) | DQN/DDQN core; Dueling/PER in 7.3a sections 3.2–3.3 (Optional) | Independent structure and replay variants retained |
-| [2.0 policy gradient](reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py), [3.0 PPO](reinforcement_learning/3.0_deep_control/3.0_ppo.py), [4.0 continuous control](reinforcement_learning/3.0_deep_control/4.0_continuous_control.py) | Core portions of 7.3b–7.3e | REINFORCE, learned baseline, one-step AC, GAE/PPO, DDPG/TD3/SAC |
-| [1.1 QR-DQN (Optional)](reinforcement_learning/3.0_deep_control/1.1_qr_dqn.py) | `7.3f-distributional-value-learning.md` (Optional) | Quantile versus scalar DQN; does not include TQC |
-| [1.2 DRQN (Optional)](reinforcement_learning/3.0_deep_control/1.2_drqn.py) | `7.3g-recurrent-value-learning.md` (Optional) | Whole-episode LSTM replay, current-observation baseline and memory-reset ablation |
+| Dynamics learning and MPC/CEM | [3.0 PETS](reinforcement_learning/6.0_models_and_planning/3.0_pets.py), with [4.0 MBPO](reinforcement_learning/6.0_models_and_planning/4.0_mbpo.py) as a model-for-learning extension | `A1-world-models/A1.0a-model-learning-and-planning.md`; model fitting, planning and their different uses |
+| Latent imagination and behavior | [5.0 DreamerV3](reinforcement_learning/6.0_models_and_planning/5.0_dreamerv3.py) | `A1-world-models/A1.0b-latent-world-models-and-dreamerv3.md` |
+| Action-chunk behavior cloning | [0.0 prepare demonstrations](reinforcement_learning/5.0_generative_policies/0.0_prepare_demonstrations.py) → [1.0 Diffusion Policy](reinforcement_learning/5.0_generative_policies/1.0_diffusion_policy.py) → [1.1 evaluation](reinforcement_learning/5.0_generative_policies/1.1_evaluate_diffusion_policy.py) | `A2-spatial-and-embodied-intelligence/A2.0a-diffusion-policy.md`; no IQL prerequisite |
 
-MC prediction/control connects to TD control before returning to off-policy MC;
-on-policy multistep methods and traces precede optional off-policy corrections.
-Dyna can be studied after tabular control. QR-DQN and DRQN are parallel branches
-after DQN, and batch value learning is a background branch after linear TD.
-The policy-gradient comparison's historical `a2c` result key still means
-single-environment, one-step advantage actor-critic. Synchronous multistep A2C
-in 7.3b section 4.3 is **core theory but not implemented here**; it remains an
-implementation candidate, separate from optional A3C/V-trace.
+Retained extensions include contextual bandits, off-policy MC/control and traces,
+batch value learning, Dyna-Q+/prioritized sweeping, single-agent rollout/MCTS,
+QR-DQN/DRQN, DDPG/TD3/HER, expert BC/GAIL, CQL/offline SAC, FQL and cooperative
+value decomposition. The deep-control extensions follow the main/optional
+entries at 5.x–7.x; expert BC/GAIL occupy 2.x in the imitation/offline directory.
+Single-agent rollout/MCTS at 2.1–2.2 in models/planning use discounted MDP returns,
+distinct from the zero-sum player-perspective search inside 2.0 AlphaZero.
 
-The following direction navigation uses the current **theory** order and maps
-it to the six code topics. It distinguishes implemented methods from new
-candidates. All rows inherit `(Optional)`; data preparation and evaluation
-entries belong to their direction and keep their declared prerequisites.
+These methods are maintained examples, not an implementation backlog. Methods
+only located in the new 7.1 map do not become pending additions. Where a full
+tutorial was removed, source comments distinguish the current map location from
+the pinned historical derivation at `ai-notebooks@16ff2bc`; historical references
+are not presented as files in the current guide.
 
-| Current theory document (Optional) | Existing code | Candidate additions, not implemented |
-|---|---|---|
-| `7.4a-imitation.md` | [4.0 imitation, entries 1.x](reinforcement_learning/4.0_imitation_and_offline/): BC/GAIL | DAgger |
-| `7.4b-offline-rl.md` | [4.0 offline RL, entries 2.x](reinforcement_learning/4.0_imitation_and_offline/): BC/IQL/CQL/offline SAC | Cal-QL, compared with CQL fine-tuning from the same initialization; TD3+BC |
-| `7.4c-decision-transformer.md` | No sequence-return policy entry | Decision Transformer, with same-trajectory BC and removed-return-conditioning controls |
-| `7.4d-generative-policies-and-flow-q-learning.md` | [5.0 generative policies](reinforcement_learning/5.0_generative_policies/): Diffusion Policy/FQL | Existing optional mechanism diagnostics remain candidates |
-| `7.4e-goal-her.md` | [3.0 goal-conditioned control, entry 5.0](reinforcement_learning/3.0_deep_control/5.0_td3_her.py): TD3 with/without HER | Fixed options and reach/hold diagnostics |
-| `7.4f-deep-exploration-rnd.md` | No intrinsic-reward entry | RND on PPO, compared with the same external-reward-only PPO |
-| `7.4g-options-and-option-critic.md` | No learned-option entry | Option-Critic, compared with fixed options or primitive-action AC |
-| `7.4h-model-based-rl.md` | [6.0 entry 3.0 PETS](reinforcement_learning/6.0_models_and_planning/3.0_pets.py), [entry 4.0 MBPO](reinforcement_learning/6.0_models_and_planning/4.0_mbpo.py) | Model/planning/reward diagnostic controls |
-| `7.4i-latent-world-models-and-dreamerv3.md` | [6.0 entry 5.0](reinforcement_learning/6.0_models_and_planning/5.0_dreamerv3.py): DreamerV3 | Additional memory/model diagnostics |
-| `7.4j-td-mpc2.md` | No TD-MPC2 entry | TD-MPC2, compared with same-task SAC/TD3 and its policy without planning |
-| `7.4k-search-and-self-play.md` | [6.0 self-play, entry 6.0](reinforcement_learning/6.0_models_and_planning/6.0_alphazero.py): AlphaZero, network-only and pure MCTS | Existing small-game scope retained |
-| `7.4l-muzero.md` | No learned-search-model entry | MuZero, with direct-network/no-search controls and explicit known-rule information differences |
-| `7.4m-cooperative-multi-agent-rl.md` | [3.0 cooperation, entry 6.0](reinforcement_learning/3.0_deep_control/6.0_value_decomposition.py): independent DQN/VDN/QMIX | MAPPO, compared with independent PPO under matched local actor information |
+Numbered entries keep collection, targets, losses, updates and evaluation visible.
+Configuration, seeds, costs, checkpoints, source snapshots, raw results and plots
+go to unique directories under `output/reinforcement_learning/`. Renumbering does
+not change dataset locations, result keys or historical output/source snapshots.
+Recovery claims apply only to the declared saved boundaries. Short CPU runs,
+including weak results, are teaching evidence rather than paper-scale reproductions.
 
-Cal-QL and Decision Transformer candidates need explicit return and ending
-conventions. The existing mixed-control log contains external cutoffs and does
-not automatically supply complete-return reference values or return-to-go labels.
-
-Additional modern candidates are **TQC** (7.3f section 7: pooled quantile
-critic targets versus SAC), **DrQ-v2** (`7.3h-drq-v2.md`: the same pixel task
-without augmentation), and **MPO** (`7.3i-mpo.md`: E/M policy improvement versus
-an ordinary actor update), all `(Optional)`. Recording these candidates does
-not create new scripts, packages or training claims. C51/IQN/Rainbow, R2D2,
-neural FQI/NFQ, true-online TD, Q(sigma), V-trace and the other previously
-unimplemented alternatives remain outside current code coverage.
-
-Numbered scripts own
-their collection, targets, losses and updates; shared themes remain flat under
-[`dl_utils/`](dl_utils/README.md). Configuration, seeds, counters, checkpoints,
-source evidence, raw results and plots are preserved in unique directories
-under `output/reinforcement_learning/`. Declared recovery boundaries include
-actual resumed updates; unsaved environments do not imply arbitrary-step exact
-continuation. Short-run results and weaknesses remain distinct from paper-scale
-reproductions. Existing classical results and source snapshots are retained.
 
 ## Modern visual generation
 

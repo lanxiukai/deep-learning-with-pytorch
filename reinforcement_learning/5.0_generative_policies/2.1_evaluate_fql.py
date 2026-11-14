@@ -1,7 +1,11 @@
 """Evaluate loaded Gaussian/flow BC/FQL policies without changing fixed logs.
 
-Optional direction evaluation: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
-7.4d-generative-policies-and-flow-q-learning.md sections4–6.
+Current map reference: ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c,
+7.1-rl-technical-map.md section 6.2. FQL is a retained extension, not a current
+implementation candidate. Pinned historical derivation:
+ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4d-generative-policies-and-flow-q-learning.md sections 4-6 (removed from the
+current curriculum).
 
 Run 2.0_fql.py first. FQL deployment calls only the one-step student; full flow
 BC calls every teacher integration step. Zero-noise deployment is a named ablation.

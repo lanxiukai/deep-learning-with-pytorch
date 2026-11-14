@@ -3,9 +3,11 @@
 Collect current on-policy data, fit balanced discrimination, freeze softplus
 proxy rewards/GAE, then optimize PPO. True task rewards are logged/evaluated,
 never used for learning. Same fixed expert trajectories and capacity as BC.
-CPU; prerequisite: 1.0_prepare_expert.py. Resume at PPO-update boundaries.
-Reading route: 7.4a (Optional), ai-notebooks
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
+CPU; prerequisite: 2.0_prepare_expert.py. Resume at PPO-update boundaries.
+Retained extension: current 7.1 section6.2, ai-notebooks
+a9023afa71ebca097dffabf786d770534a16848c, is a map-only pointer.
+Historical pinned tutorial: 7.4a-imitation.md, ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; it is no longer a current tutorial.
 """
 
 import time
@@ -53,6 +55,8 @@ VALUE_LR = 1e-3
 DISCRIMINATOR_LR = 3e-4
 ENTROPY_COEFFICIENT = 0.001
 EVALUATION_EPISODES = 10
+THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def new_objects(config):
@@ -96,6 +100,10 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "theory_ref": THEORY_REF,
+            "theory": "7.1 section6.2 map-only; retained GAIL extension",
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
+            "historical_theory": "7.4a-imitation.md (removed current tutorial)",
             "dataset": str(DATA_DIR.relative_to(PROJECT_ROOT))
             if DATA_DIR.is_relative_to(PROJECT_ROOT)
             else "external fixed expert dataset",
@@ -420,6 +428,8 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
+            "theory_ref": THEORY_REF,
+            "historical_theory_ref": HISTORICAL_THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "expert_data": dataset.metadata,
