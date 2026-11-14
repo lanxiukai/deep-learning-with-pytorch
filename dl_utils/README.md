@@ -21,95 +21,81 @@ environment or dependency workflow.
 | [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
-| [classical_rl/](classical_rl/) | Classical tasks, traces/multistep targets, batch value primitives, planning/search state, random streams, and records | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [planning.py](classical_rl/planning.py), [search.py](classical_rl/search.py), and [reporting.py](classical_rl/reporting.py) |
-| [deep_rl/](deep_rl/) | Control environments, transition/sequence replay, scalar/quantile/recurrent Q, policies, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [replay.py](deep_rl/replay.py), [targets.py](deep_rl/targets.py), and [checkpointing.py](deep_rl/checkpointing.py) |
-| [imitation_learning/](imitation_learning/) | Expert-positive GAIL discriminator/reward primitives | [discriminator.py](imitation_learning/discriminator.py) |
-| [offline_rl/](offline_rl/) | Immutable trajectory datasets, self-contained normalized policies, expectile/AWBC/CQL terms | [datasets.py](offline_rl/datasets.py), [policies.py](offline_rl/policies.py), and [losses.py](offline_rl/losses.py) |
-| [model_based_rl/](model_based_rl/) | Probabilistic ensemble/CEM, model-pool storage and Dreamer RSSM/loss/recovery primitives | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [mbpo.py](model_based_rl/mbpo.py), and [dreamer_model.py](model_based_rl/dreamer_model.py) |
-| [goal_conditioned_rl/](goal_conditioned_rl/) | Sparse goal task and immutable episode/future-goal replay | [environments.py](goal_conditioned_rl/environments.py), [replay.py](goal_conditioned_rl/replay.py) |
-| [generative_policies/](generative_policies/) | Causal demonstration windows, temporal U-Net/flow/student networks and policy generation/evaluation | [data.py](generative_policies/data.py), [networks.py](generative_policies/networks.py), [sampling.py](generative_policies/sampling.py), and [evaluation.py](generative_policies/evaluation.py) |
-| [search_self_play/](search_self_play/) | Fully observed game rules, policy/value networks and player-perspective tree statistics | The [AlphaZero entry](../reinforcement_learning/8.0_search_and_self_play/1.0_alphazero.py) |
-| [multi_agent/](multi_agent/) | Cooperative tasks, aligned joint replay, local utilities and monotonic mixing | The [value-decomposition entry](../reinforcement_learning/9.0_cooperative_multi_agent/1.0_value_decomposition.py) |
+| [classical_rl/](classical_rl/) | NumPy bandits, tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
+| [deep_rl/](deep_rl/) | Neural control, recurrent/goal/cooperative tasks and replay, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [recurrent.py](deep_rl/recurrent.py), [goal_replay.py](deep_rl/goal_replay.py), and [cooperative.py](deep_rl/cooperative.py) |
+| [policy_learning/](policy_learning/) | Demonstrations and fixed logs, imitation/offline objectives, normalized policies and diffusion/flow policy components | [datasets.py](policy_learning/datasets.py), [imitation.py](policy_learning/imitation.py), [offline_losses.py](policy_learning/offline_losses.py), [generative_networks.py](policy_learning/generative_networks.py), and [sampling.py](policy_learning/sampling.py) |
+| [model_based_rl/](model_based_rl/) | Probabilistic models/MPC, synthetic replay, Dreamer and known-rule self-play components | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [dreamer_model.py](model_based_rl/dreamer_model.py), [game_search.py](model_based_rl/game_search.py), and [self_play.py](model_based_rl/self_play.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
 ## Design boundaries
 
-- The RL package map describes reusable responsibilities. The
-  [code-side reading navigation](../README.md#reinforcement-learning) maps
-  `ai-notebooks@16ff2bc` theory numbers and `(Optional)` markers to retained
-  lessons. A shared primitive or a required theory section does not imply a
-  complete implemented algorithm. TQC, DrQ-v2, MPO, Cal-QL, Decision Transformer,
-  RND, Option-Critic, TD-MPC2, MuZero and MAPPO are recorded implementation
-  candidates; the existing packages retain their declared algorithms.
-  Available bounded-Gaussian utilities keep their entry-specific uses. The SAC
-  UTD/modern-stability bridge still adds no REDQ, CrossQ or Scaling CrossQ code.
+- The four RL theme packages remain flat. The
+  [lesson navigation](../README.md#reinforcement-learning) separately organizes
+  six teaching topics and the `ai-notebooks@16ff2bc` theory scope. There is no
+  umbrella `rl/` package or production import of a numbered lesson. TQC,
+  DrQ-v2, MPO, Cal-QL, Decision Transformer, RND, Option-Critic, TD-MPC2, MuZero
+  and MAPPO remain implementation candidates.
 
-- The RL themes stay flat, without an umbrella package or numbered
-  script imports. [deep_rl](deep_rl/) supplies common environment, shape,
-  distribution, replay, gradient-boundary and recovery primitives. Its checkpoint
-  adapter reuses [training/checkpoints.py](training/checkpoints.py), and ordinary
-  recorders reuse [classical_rl/reporting.py](classical_rl/reporting.py).
-  Numbered entries retain collection, targets, losses, update ordering, counters,
-  resumption and evaluation; there is no generic algorithm Trainer.
+- [classical_rl/](classical_rl/) keeps finite MDPs, exact evaluation, local
+  action probabilities, trajectory targets, trace operations and sample-moment
+  solves together. [planning.py](classical_rl/planning.py) and
+  [search.py](classical_rl/search.py) retain classical models and single-agent
+  discounted search; known-rule zero-sum backups remain separately defined in
+  [model_based_rl/game_search.py](model_based_rl/game_search.py).
+  [randomness.py](classical_rl/randomness.py) retains independent NumPy streams
+  and stable algorithm IDs without changing global RNGs or requiring Torch.
 
-  [offline_rl/datasets.py](offline_rl/datasets.py) owns whole-trajectory splits,
-  training-only normalization and immutable source data shared by IQL/CQL/FQL.
-  [offline_rl/policies.py](offline_rl/policies.py) stores transforms inside loaded
-  actors. [imitation_learning](imitation_learning/) uses the same expert data for
-  BC/GAIL and the core PPO primitives. [goal_conditioned_rl](goal_conditioned_rl/)
-  adds valid same-episode goal labels while reusing the full TD3 components.
+- [deep_rl/](deep_rl/) supplies the scalar, quantile and recurrent value
+  primitives alongside bounded policies and targets. Its
+  [environments.py](deep_rl/environments.py) also owns the shared delayed-cue
+  task used by DRQN and Dreamer. Goal relabeling stays explicit in
+  [goal_replay.py](deep_rl/goal_replay.py), with reward/ending definitions in
+  [goal_env.py](deep_rl/goal_env.py). Cooperative utilities and target selection
+  are grouped in [cooperative.py](deep_rl/cooperative.py); the
+  [joint replay](deep_rl/joint_replay.py) and
+  [cooperative task](deep_rl/cooperative_env.py) preserve synchronized data and
+  local-only execution. Transition, recurrent, goal and joint replay retain
+  their different semantics. [evaluation.py](deep_rl/evaluation.py) shares
+  frozen original-goal and paired-cue evaluation, with task settings and seeds
+  supplied by the entries; its record writers receive already computed results.
 
-  [model_based_rl](model_based_rl/) reuses the core continuous environment for
-  PETS; MBPO additionally uses SAC primitives. Dreamer has its own memory task,
-  sequence replay, categorical RSSM,
-  losses and optimizer/recovery conventions. [generative_policies](generative_policies/)
-  independently implements action-block diffusion and full-flow/one-step FQL.
-  Generative and Dreamer algorithms
-  retain their own losses instead of substituting SAC/PPO losses.
+- [policy_learning/](policy_learning/) groups reusable data and policy
+  components for imitation, offline and generative lessons. Whole-trajectory
+  splitting and training-only normalization remain in
+  [datasets.py](policy_learning/datasets.py); obstacle demonstrations and causal
+  action windows live in [demonstrations.py](policy_learning/demonstrations.py).
+  [normalized_policies.py](policy_learning/normalized_policies.py) retains the
+  bounded, state-dependent Gaussian policies used by offline methods, while
+  [generative_networks.py](policy_learning/generative_networks.py) retains the
+  distinct Gaussian BC, temporal U-Net and flow/student parameterizations.
+  Their learning objectives and optimizer ordering stay in the lessons.
 
-  [deep_rl/distributional.py](deep_rl/distributional.py) supplies equal-mass
-  quantile locations, mean-action targets and pairwise quantile-Huber loss.
-  [deep_rl/recurrent.py](deep_rl/recurrent.py) supplies observation-only LSTM Q,
-  whole-episode replay and separate observation/loss/bootstrap masks. Each
-  recurrent network reconstructs its own state from saved reset history;
-  lesson entries own collection and full-episode BPTT.
+- [model_based_rl/](model_based_rl/) keeps PETS/MBPO and Dreamer-specific
+  distributions, losses, replay and optimization contracts explicit. Game rules
+  are isolated in [game_rules.py](model_based_rl/game_rules.py); policy/value
+  prediction and completed-game replay are in
+  [self_play.py](model_based_rl/self_play.py). Keeping these components in one
+  package does not equate learned-dynamics control with known-rule self-play.
+  [mbpo_records.py](model_based_rl/mbpo_records.py) packages transition logs,
+  checkpoint extras and reports. Real collection, model fitting, short model
+  branches and SAC updates remain visible in the MBPO entry.
 
-  [search_self_play](search_self_play/) keeps zero-sum player-perspective
-  backups separate from the classical single-agent search helpers.
-  [multi_agent](multi_agent/) separates local utility networks from the
-  state-conditioned training mixer. Its action-selection API receives local
-  observations and legal actions, without global state or a mixer.
+- Shared experiment records live in
+  [training/experiment_reporting.py](training/experiment_reporting.py): unique
+  directories, configuration/source snapshots, raw arrays, per-run summaries
+  and plots. This helper remains NumPy-based and accepts caller-selected paths
+  and budgets. The existing
+  [training/checkpoints.py](training/checkpoints.py) provides checkpoint I/O;
+  algorithm-specific adapters retain replay, RNG and recovery boundaries.
+  Numbered entries keep collection, targets, losses, optimization and update
+  order visible, without a generic experiment runner or Trainer.
 
-- [classical_rl/](classical_rl/) supports the eight
-  [classical lesson groups](../reinforcement_learning/1.0_classical_rl/).
-  [tabular.py](classical_rl/tabular.py) owns finite transition/reward models,
-  terminal masks, Random Walk/Gridworld/Cliff Walking, and exact policy-value
-  solves. [policies.py](classical_rl/policies.py) owns epsilon-greedy action
-  probabilities and exact-tie sampling; [bandits.py](classical_rl/bandits.py)
-  contains bandit selection/update rules, including constant-step tracking.
-  [returns.py](classical_rl/returns.py) constructs finite trajectory and
-  importance-weighted targets; [tabular_updates.py](classical_rl/tabular_updates.py)
-  handles local trace updates. [off_policy.py](classical_rl/off_policy.py)
-  distinguishes sampled-bootstrap importance ratios from expected-residual
-  trace targets. [least_squares.py](classical_rl/least_squares.py) constructs
-  generally nonsymmetric sample moments and reports the effects of an explicit
-  ridge; LSPI policy improvement and FQI label/refit loops stay in the lesson.
-  [planning.py](classical_rl/planning.py) supplies
-  deterministic learned models, predecessor bookkeeping, priority queues, and
-  maze tasks; [search.py](classical_rl/search.py) supplies a finite search task,
-  its exact oracle, and UCT statistics. These modules do not run experiments.
-
-  [randomness.py](classical_rl/randomness.py) constructs caller-selected local
-  streams. [evaluation.py](classical_rl/evaluation.py) and
-  [artifacts.py](classical_rl/artifacts.py) retain the stationary bandit's
-  metric/table/plot format. [reporting.py](classical_rl/reporting.py) creates
-  unique caller-specified run directories and writes prepared raw arrays,
-  per-run finals, mean/dispersion tables, figures, versions, and source copies
-  for the other entries. The numbered scripts own configuration, budgets,
-  interaction/algorithm loops, targets, aggregation, and save order. Helpers
-  accept explicit inputs and paths, do not own whole learning runs, and never
-  import numbered lesson scripts.
+- Small probability, random-stream and focused loss helpers may be shorter
+  than a typical module because their contracts are narrow and reusable.
+  Short dataset preparation entries remain separate to make data creation an
+  explicit prerequisite. Complex integrated algorithms may remain longer when
+  their model, behavior and recovery boundaries need to be read together.
 
 - [data/datasets/](data/datasets/) owns dataset readers, labels, preparation
   rules, and the named download catalog. CelebA separates image/attribute
