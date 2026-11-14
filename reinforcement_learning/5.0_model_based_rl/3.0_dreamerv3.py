@@ -1,5 +1,8 @@
 """Train the selected discrete DreamerV3 on a delayed-cue memory POMDP.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4i-latent-world-models-and-dreamerv3.md sections1–6.
+
 Input: online whole episodes; fixed official algorithm/optimizer settings and
 the CPU widths/budgets below. Output: full boundary checkpoints, replay/RNG,
 losses, real-policy held-out evaluation and costs in a unique run directory.

@@ -4,6 +4,8 @@ Collect current on-policy data, fit balanced discrimination, freeze softplus
 proxy rewards/GAE, then optimize PPO. True task rewards are logged/evaluated,
 never used for learning. Same fixed expert trajectories and capacity as BC.
 CPU; prerequisite: 0.0_prepare_expert.py. Resume at PPO-update boundaries.
+Reading route: 7.4a (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
 """
 
 import time

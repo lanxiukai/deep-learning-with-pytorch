@@ -1,5 +1,8 @@
 """Action evaluation by sampled rollouts under a fixed uniform continuation.
 
+Optional search branch: 7.2f-planning.md sections 3–5; it is not a prerequisite
+for linear value learning or either deep-RL mainline.
+
 The known six-state task has a delayed stochastic prize. The exact finite-
 horizon optimum is an evaluator only. Rollout evaluates its fixed continuation
 policy, so increasing simulations cannot remove that policy's bias. Budgets are

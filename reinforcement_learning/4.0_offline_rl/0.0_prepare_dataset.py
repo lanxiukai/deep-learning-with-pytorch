@@ -2,6 +2,8 @@
 
 Run from the repository root. Creates one versioned fixed dataset plus a unique
 collection record. Existing fixed data are read and never replaced.
+Reading route: 7.4b (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
 """
 
 from pathlib import Path

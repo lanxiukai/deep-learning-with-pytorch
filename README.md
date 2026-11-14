@@ -56,39 +56,81 @@ uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/0.0_prepa
 uv run --locked --no-sync python reinforcement_learning/4.0_offline_rl/1.0_offline_comparison.py
 ```
 
-The incremental lessons follow the implementation choices in
-`ai-notebooks@feec2339a` (RL guide 7.1a). The guide is a read-only theoretical
-source, not a runtime dependency. These entries use the existing environment
-and run independently from the repository root:
+The reading navigation follows `ai-notebooks@16ff2bc`, specifically
+`notebooks/ai-learning/reading-guide/7-reinforcement-learning/7.1-rl-technical-map.md`
+and `7.1a-rl-implementation-plan.md`. That repository is a read-only theory
+source, not a runtime dependency. Existing code IDs and output paths stay
+stable when the guide renumbers its documents.
 
-| Entry | Mechanism and direct comparison | Reading prerequisite |
+**Theory scope and implementation status are separate.** `(Optional)` below
+corresponds to the guide's `（选学）` marker. It applies to the named document or
+component, not automatically to every method sharing a script. Required theory
+does not create an obligation to add code or run training; implemented optional
+methods and historical results remain available. The guide marks 18 complete
+documents optional (7.2h, 7.3f–7.3i and 7.4a–7.4m), plus selected sections of
+otherwise core documents; its 7.1 section 0 is authoritative for that distinction.
+
+The main theory route is 7.2a–7.2g, then both DQN and policy-gradient foundations
+in 7.3a–7.3e, with 7.5 evaluation alongside them. Both DDPG/TD3 and SAC belong
+to that route, although they have independent prerequisites. Linear-TD
+stability and double sampling remain common theory. Classical examples supply
+the mechanism base; the later emphasis is on deep RL since 2013.
+
+| Existing entry or group | Current theory and scope | Implemented comparison |
 |---|---|---|
-| [5.3 Sarsa traces](reinforcement_learning/1.0_classical_rl/5.3_sarsa_lambda.py) | Sarsa(lambda) and Watkins Q(lambda), with Sarsa(0) and Q-learning baselines | Sarsa, then n-step methods and TD(lambda) |
-| [5.4 Off-policy multistep](reinforcement_learning/1.0_classical_rl/5.4_off_policy_multistep.py) | Fixed-policy prediction: Expected Sarsa, ordinary n-step importance sampling, Tree Backup and Retrace | On-policy multistep methods, then off-policy MC |
-| [8.2 Batch value learning](reinforcement_learning/1.0_classical_rl/8.2_batch_value_learning.py) | Fixed-data LSTD versus TD prediction; LSTDQ/LSPI versus tabular FQI control | Linear TD and projected Bellman equations |
-| [1.1 QR-DQN](reinforcement_learning/2.0_deep_rl/1.1_qr_dqn.py) | Quantile return representation versus scalar DQN | DQN; independent of recurrent value learning |
-| [1.2 DRQN](reinforcement_learning/2.0_deep_rl/1.2_drqn.py) | Whole-episode replay and LSTM memory versus current-observation DQN and a memory-reset ablation | DQN and recurrent networks; independent of QR-DQN |
-| [1.0 AlphaZero](reinforcement_learning/8.0_search_and_self_play/1.0_alphazero.py) | Policy/value self-play, network-only action and fixed-budget MCTS | Classical MCTS, policy improvement and neural regression |
-| [1.0 Cooperative value decomposition](reinforcement_learning/9.0_cooperative_multi_agent/1.0_value_decomposition.py) | Independent DQN, VDN and QMIX with the same local execution information | DQN and cooperative task/information definitions |
+| [Classical foundations](reinforcement_learning/1.0_classical_rl/) | 7.2b–7.2g main route, with the component exceptions below | Bandits, DP, MC/TD, tabular control, on-policy multistep/traces, Dyna-Q, linear TD and Baird |
+| [3.2 Off-policy MC](reinforcement_learning/1.0_classical_rl/3.2_off_policy_mc.py) | 7.2d sections 5.1–5.2 core; backward control in 5.3 (Optional) | Ordinary/weighted fixed-policy prediction and backward MC control |
+| [5.3 Action traces](reinforcement_learning/1.0_classical_rl/5.3_sarsa_lambda.py) | Sarsa(lambda), 7.2e section 4.3 core; Watkins comparison in 6.1 (Optional) | Sarsa(0)/Sarsa(lambda), Q-learning/Watkins Q(lambda) |
+| [5.4 Off-policy multistep (Optional)](reinforcement_learning/1.0_classical_rl/5.4_off_policy_multistep.py) | 7.2e sections 5–6 (Optional) | Fixed-policy Expected Sarsa, n-step IS, Tree Backup and Retrace; no improving-target Retrace controller |
+| [6.1 Dyna-Q+ (Optional)](reinforcement_learning/1.0_classical_rl/6.1_dyna_q_plus.py), [6.2 prioritized sweeping (Optional)](reinforcement_learning/1.0_classical_rl/6.2_prioritized_sweeping.py) | Search-control extensions, 7.2f section 2.4 (Optional) | Changed models/exploration and allocation of planning updates |
+| [7.0 rollout (Optional)](reinforcement_learning/1.0_classical_rl/7.0_rollout.py), [7.1 MCTS (Optional)](reinforcement_learning/1.0_classical_rl/7.1_mcts.py) | 7.2f sections 3–5 (Optional) | Known-rule decision-time search; not a prerequisite for all deep methods |
+| [8.2 Batch value learning (Optional)](reinforcement_learning/1.0_classical_rl/8.2_batch_value_learning.py) | Empirical LSTD in 7.2g section 2.4 and 7.2h (Optional) | Fixed-data LSTD/TD prediction; LSTDQ/LSPI and tabular FQI control |
+| [1.0 DQN](reinforcement_learning/2.0_deep_rl/1.0_dqn.py) | DQN/DDQN core; Dueling/PER in 7.3a sections 3.2–3.3 (Optional) | Independent structure and replay variants retained |
+| [2.0 policy gradient](reinforcement_learning/2.0_deep_rl/2.0_policy_gradient.py), [3.0 PPO](reinforcement_learning/2.0_deep_rl/3.0_ppo.py), [4.0 continuous control](reinforcement_learning/2.0_deep_rl/4.0_continuous_control.py) | Core portions of 7.3b–7.3e | REINFORCE, learned baseline, one-step AC, GAE/PPO, DDPG/TD3/SAC |
+| [1.1 QR-DQN (Optional)](reinforcement_learning/2.0_deep_rl/1.1_qr_dqn.py) | `7.3f-distributional-value-learning.md` (Optional) | Quantile versus scalar DQN; does not include TQC |
+| [1.2 DRQN (Optional)](reinforcement_learning/2.0_deep_rl/1.2_drqn.py) | `7.3g-recurrent-value-learning.md` (Optional) | Whole-episode LSTM replay, current-observation baseline and memory-reset ablation |
 
-The classical reading route connects MC prediction/control to TD control before
-returning to off-policy MC; on-policy multistep methods and traces precede
-off-policy corrections. Dyna and search are branches after tabular control.
-Batch value learning branches from linear approximation, while QR-DQN and DRQN
-branch independently from DQN. The script numbers identify entries rather than
-requiring every branch before policy-gradient methods.
+MC prediction/control connects to TD control before returning to off-policy MC;
+on-policy multistep methods and traces precede optional off-policy corrections.
+Dyna can be studied after tabular control. QR-DQN and DRQN are parallel branches
+after DQN, and batch value learning is a background branch after linear TD.
+The policy-gradient comparison's historical `a2c` result key still means
+single-environment, one-step advantage actor-critic. Synchronous multistep A2C
+in 7.3b section 4.3 is **core theory but not implemented here**; it remains an
+implementation candidate, separate from optional A3C/V-trace.
 
-These are selected implementations, not a claim to cover every name in the
-theoretical history. C51/IQN/Rainbow, R2D2, neural FQI/NFQ, true-online TD,
-Q(sigma), synchronous multistep A2C/V-trace, MuZero and MAPPO remain outside
-this increment, as do optional
-DAgger, TD3+BC and fixed-options experiments. Earlier implementations and their
-historical results remain available.
+The following direction navigation uses the new **theory** order. It preserves
+the existing code directories and distinguishes implemented methods from new
+candidates. All rows inherit `(Optional)`; data preparation and evaluation
+entries belong to their direction and keep their declared prerequisites.
 
-The policy-gradient comparison's historical `a2c` result key denotes its
-single-environment, one-step advantage actor-critic; it does not add the
-guide's synchronous multistep A2C procedure. Retrace here evaluates a fixed
-target policy, while the separate trace-control entry improves its policy.
+| Current theory document (Optional) | Existing code | Candidate additions, not implemented |
+|---|---|---|
+| `7.4a-imitation.md` | [3.0 imitation](reinforcement_learning/3.0_imitation_learning/): BC/GAIL | DAgger |
+| `7.4b-offline-rl.md` | [4.0 offline RL](reinforcement_learning/4.0_offline_rl/): BC/IQL/CQL/offline SAC | Cal-QL, compared with CQL fine-tuning from the same initialization; TD3+BC |
+| `7.4c-decision-transformer.md` | No sequence-return policy entry | Decision Transformer, with same-trajectory BC and removed-return-conditioning controls |
+| `7.4d-generative-policies-and-flow-q-learning.md` | [7.0 generative policies](reinforcement_learning/7.0_generative_policies/): Diffusion Policy/FQL | Existing optional mechanism diagnostics remain candidates |
+| `7.4e-goal-her.md` | [6.0 goal-conditioned RL](reinforcement_learning/6.0_goal_conditioned_rl/): TD3 with/without HER | Fixed options and reach/hold diagnostics |
+| `7.4f-deep-exploration-rnd.md` | No intrinsic-reward entry | RND on PPO, compared with the same external-reward-only PPO |
+| `7.4g-options-and-option-critic.md` | No learned-option entry | Option-Critic, compared with fixed options or primitive-action AC |
+| `7.4h-model-based-rl.md` | [5.0 model-based entries 1.0/2.0](reinforcement_learning/5.0_model_based_rl/): PETS/MBPO | Model/planning/reward diagnostic controls |
+| `7.4i-latent-world-models-and-dreamerv3.md` | [5.0 entry 3.0](reinforcement_learning/5.0_model_based_rl/3.0_dreamerv3.py): DreamerV3 | Additional memory/model diagnostics |
+| `7.4j-td-mpc2.md` | No TD-MPC2 entry | TD-MPC2, compared with same-task SAC/TD3 and its policy without planning |
+| `7.4k-search-and-self-play.md` | [8.0 self-play](reinforcement_learning/8.0_search_and_self_play/): AlphaZero, network-only and pure MCTS | Existing small-game scope retained |
+| `7.4l-muzero.md` | No learned-search-model entry | MuZero, with direct-network/no-search controls and explicit known-rule information differences |
+| `7.4m-cooperative-multi-agent-rl.md` | [9.0 cooperation](reinforcement_learning/9.0_cooperative_multi_agent/): independent DQN/VDN/QMIX | MAPPO, compared with independent PPO under matched local actor information |
+
+Cal-QL and Decision Transformer candidates need explicit return and ending
+conventions. The existing mixed-control log contains external cutoffs and does
+not automatically supply complete-return reference values or return-to-go labels.
+
+Additional modern candidates are **TQC** (7.3f section 7: pooled quantile
+critic targets versus SAC), **DrQ-v2** (`7.3h-drq-v2.md`: the same pixel task
+without augmentation), and **MPO** (`7.3i-mpo.md`: E/M policy improvement versus
+an ordinary actor update), all `(Optional)`. Recording these candidates does
+not create new scripts, packages or training claims. C51/IQN/Rainbow, R2D2,
+neural FQI/NFQ, true-online TD, Q(sigma), V-trace and the other previously
+unimplemented alternatives remain outside current code coverage.
 
 Numbered scripts own
 their collection, targets, losses and updates; shared themes remain flat under

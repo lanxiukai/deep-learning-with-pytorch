@@ -1,7 +1,8 @@
 """Observation-only recurrent Q and whole-episode sequence replay primitives.
 
-Theory: 7.3g (1.2), (2.1), (3.1)-(3.3), ai-notebooks feec2339a. Each model
-reconstructs its own hidden/cell state from raw reset history. Full-episode
+Theory: 7.3g (Optional), (1.2), (2.1), (3.1)-(3.3), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. Each model reconstructs its own
+hidden/cell state from raw reset history. Full-episode
 BPTT needs no midsequence burn-in and makes no cached-hidden approximation.
 """
 

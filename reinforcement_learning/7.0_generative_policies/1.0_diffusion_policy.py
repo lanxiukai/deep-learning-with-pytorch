@@ -1,5 +1,8 @@
 """Train temporal Diffusion Policy and Gaussian block BC on fixed detour demos.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4d-generative-policies-and-flow-q-learning.md sections1–3.
+
 Prerequisite: 0.0_prepare_demonstrations.py. All targets and optimizer updates
 are visible below. Independent real closed-loop evaluation uses checkpoint
 reloads and execution-window ablations; final checkpoints are budget-selected.

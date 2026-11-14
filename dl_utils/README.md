@@ -35,11 +35,15 @@ environment or dependency workflow.
 
 ## Design boundaries
 
-- The RL package map describes reusable responsibilities, not curriculum order
-  or additional algorithm coverage. Available
-  bounded-Gaussian utilities retain their existing entry-specific uses. The SAC
-  UTD/modern-stability reading bridge adds no REDQ, CrossQ or Scaling CrossQ
-  implementation to these packages.
+- The RL package map describes reusable responsibilities. The
+  [code-side reading navigation](../README.md#reinforcement-learning) maps
+  `ai-notebooks@16ff2bc` theory numbers and `(Optional)` markers to retained
+  lessons. A shared primitive or a required theory section does not imply a
+  complete implemented algorithm. TQC, DrQ-v2, MPO, Cal-QL, Decision Transformer,
+  RND, Option-Critic, TD-MPC2, MuZero and MAPPO are recorded implementation
+  candidates; the existing packages retain their declared algorithms.
+  Available bounded-Gaussian utilities keep their entry-specific uses. The SAC
+  UTD/modern-stability bridge still adds no REDQ, CrossQ or Scaling CrossQ code.
 
 - The RL themes stay flat, without an umbrella package or numbered
   script imports. [deep_rl](deep_rl/) supplies common environment, shape,

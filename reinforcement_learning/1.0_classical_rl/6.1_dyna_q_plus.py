@@ -1,5 +1,8 @@
 """Changing mazes: Dyna-Q versus Dyna-Q+ with a real-time exploration bonus.
 
+Current reading: 7.2f-planning.md section 2.4 marks the Dyna-Q+ extension
+Optional; ordinary Dyna-Q remains the mainline baseline in sections 2.1–2.3.
+
 Each maze changes after CHANGE_STEP real actions. Dyna-Q+ initializes untried
 actions at observed states as zero-reward self loops, and adds kappa*sqrt(tau)
 only during model planning. Model queries never reset the real-action clock.

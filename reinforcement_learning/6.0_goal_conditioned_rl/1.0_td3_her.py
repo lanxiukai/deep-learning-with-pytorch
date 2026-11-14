@@ -1,5 +1,8 @@
 """Compare original-goal TD3 with the same TD3 learner plus future HER replay.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4e-goal-her.md sections1–4.
+
 Input: deterministic sparse goal reaching; success does not terminate and the
 true finite horizon is in state. Output: full episode-boundary checkpoints,
 raw replay, original-goal evaluations, update budgets, losses and plots.

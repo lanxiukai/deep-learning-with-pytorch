@@ -1,5 +1,8 @@
 """Train Gaussian BC, full flow BC, and FQL with two mechanism ablations.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4d-generative-policies-and-flow-q-learning.md sections4–6.
+
 Prerequisite: ../4.0_offline_rl/0.0_prepare_dataset.py. All methods read the same
 frozen multi-step mixed-quality data. FQL uses one parameter snapshot for critic,
 flow matching and student losses; target twin Q is copied then softly updated.

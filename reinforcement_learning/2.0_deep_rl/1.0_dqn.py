@@ -1,8 +1,10 @@
-"""DQN/DDQN with independently configured dueling and proportional PER.
+"""DQN/Double DQN core with selected Optional dueling and PER increments.
 
 Input: finite-horizon DiscreteBalance and constants below. Output: real learning
 curves, initial/post-load independent evaluations, replay/checkpoints and costs.
 CPU PyTorch; no data download. Resume only at declared episode boundaries.
+Reading: 7.3a core and sections3.2-3.3 (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. Existing increments remain selected.
 """
 
 import time
@@ -37,8 +39,10 @@ TARGET_INTERVAL = 100  # Learner updates, including resumed updates.
 EPSILON_DECAY_EPISODES = 60
 EVALUATION_EPISODES = 10
 VARIANTS = {
+    # Core DQN/Double DQN comparison.
     "dqn": {"double": False, "dueling": False, "per": False},
     "ddqn": {"double": True, "dueling": False, "per": False},
+    # Already implemented Optional mechanisms; selection is independent.
     "dueling_ddqn": {"double": True, "dueling": True, "per": False},
     "per_ddqn": {"double": True, "dueling": False, "per": True},
     "dueling_per_ddqn": {"double": True, "dueling": True, "per": True},

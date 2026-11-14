@@ -3,6 +3,8 @@
 Train-only normalization is stored inside the policy. Save/load and make real
 resumed offline updates, then evaluate in independent physical environments.
 Prerequisite: run 0.0_prepare_expert.py; no expert queries during optimization.
+Reading route: 7.4a (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
 """
 
 import time

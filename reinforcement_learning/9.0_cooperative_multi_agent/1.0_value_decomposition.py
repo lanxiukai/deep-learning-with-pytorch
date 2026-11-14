@@ -1,7 +1,7 @@
 """Independent DQN, VDN and QMIX on one genuinely multi-step cooperative task.
 
-Theory: ai-notebooks@feec2339a7331a02f97dadf3df1f686a3d19e3b6,
-7.4h-cooperative-multi-agent-rl.md sections1–4 and7.1a cooperative branch.
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4m-cooperative-multi-agent-rl.md sections1–4 and7.1a cooperative branch.
 Teaching choices: two feedforward agents, sufficient own dynamics/time/role
 input for a memory-free shortest-path policy, coupled shared reward, aligned
 whole-episode replay with padding. Local reward processes are not independent
@@ -129,8 +129,8 @@ def main():
         raise ValueError("Require valid real warmup/resume and exploration budgets.")
     torch.set_num_threads(1)
     protocol = {
-        "theory_source": "ai-notebooks@feec2339a7331a02f97dadf3df1f686a3d19e3b6",
-        "guide": "7.4h-cooperative-multi-agent-rl.md sections1–4",
+        "theory_source": "ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc",
+        "guide": "7.4m-cooperative-multi-agent-rl.md sections1–4 (Optional; MAPPO section5 is not implemented)",
         "task": "two agents, four cells, fixed shared goal3; synchronous multi-step transitions",
         "reward": "one coupled scalar: .2*change(product(position_i/3))-.02 +joint_success -.5*true_horizon_failure",
         "local_information": "own one-hot position, public remaining task time, own public identity; no other position/global state",

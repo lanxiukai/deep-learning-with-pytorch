@@ -1,5 +1,8 @@
 """MBPO: short probability-model branches mixed with real replay for full SAC.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4h-model-based-rl.md sections1 and4.
+
 k=0 is the same no-model SAC base at identical real/gradient budgets. Models
 fit real training trajectories only. Synthetic replay is cleared on every model
 refit; each branch starts at a recorded real state and respects true endings.

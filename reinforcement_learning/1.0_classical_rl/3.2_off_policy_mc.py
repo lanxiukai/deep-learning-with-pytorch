@@ -1,4 +1,8 @@
-"""Ordinary/weighted MC prediction and weighted off-policy MC control.
+"""Fixed-policy MC prediction, plus optional reverse weighted MC control.
+
+Current reading: 7.2d-mc-td.md sections 5.1–5.2 keep ordinary/weighted
+fixed-policy prediction on the mainline; section 5.3 reverse MC control is
+Optional. Both existing experiments are retained with their distinct targets.
 
 Input: complete random-walk episodes from a fixed covering uniform behavior.
 Output: prediction errors, importance coverage, frozen control evaluation and

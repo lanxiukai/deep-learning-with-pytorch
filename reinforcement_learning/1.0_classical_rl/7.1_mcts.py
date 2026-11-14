@@ -1,5 +1,8 @@
 """UCT search versus uniform no-search and fixed-policy rollout on delayed_path.
 
+Optional search branch: 7.2f-planning.md sections 3–5; it is not a prerequisite
+for linear value learning or either deep-RL mainline.
+
 The four search stages remain explicit below: select, expand, simulate, backup.
 Chance outcomes are always sampled from the known model. History-tree edges
 receive their own discounted suffix returns; the real root action maximizes

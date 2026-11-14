@@ -1,6 +1,8 @@
-"""Same-data fixed-policy Q prediction: Expected Sarsa, n-step IS, Retrace, TB.
+"""Optional same-data Q prediction: Expected Sarsa, n-step IS, Retrace, TB.
 
-Theory: reading-guide feec2339a7331a02f97dadf3df1f686a3d19e3b6, 7.2e sections5–6.
+Current reading / verified reference: reading-guide commit
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md sections 5–6
+(Optional multistep IS and off-policy traces).
 Each behavior fragment is shared by all predictors. Freeze Q and target pi
 before constructing every label, then update tables; no control-policy change
 is claimed. Nonterminal sampled bootstrap includes A_L and its recorded ratio.
@@ -35,7 +37,7 @@ EVALUATION_MAX_STEPS = 200
 SEED = 42
 ALGORITHM_ID = 5400
 METHODS = ("expected_sarsa", "n_step_is", "retrace", "tree_backup")
-THEORY_COMMIT = "feec2339a7331a02f97dadf3df1f686a3d19e3b6"
+THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -89,6 +91,7 @@ def main():
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
             "theory_commit": THEORY_COMMIT,
+            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
             "theory_sections": "7.2e5,6",
             "snapshot": "One Q snapshot per method per fragment; all labels computed before table updates; target pi fixed for whole experiment",
             "ordinary_is": "Ratios t+1..window_end INCLUDE sampled bootstrap action; true termination excludes nonexistent A_T; weights multiply the live-table error without clipping",
@@ -332,6 +335,7 @@ def main():
         {
             "status": "complete",
             "theory_commit": THEORY_COMMIT,
+            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
             "counters": counters,
             "all_runs_retained": True,
             "unique_behavior_transitions": sum(

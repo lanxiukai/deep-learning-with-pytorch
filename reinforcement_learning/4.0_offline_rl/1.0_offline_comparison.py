@@ -4,6 +4,8 @@ No environment transitions enter optimization. Physical action units, train-only
 normalization and whole-trajectory splits match the prepared common data.
 Save/reload/resume updates and independently evaluate loaded policies on CPU.
 Prerequisite: 0.0_prepare_dataset.py. No environment-based checkpoint selection.
+Reading route: 7.4b (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc; existing CQL/IQL, not Cal-QL or DT.
 """
 
 import time

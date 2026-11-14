@@ -1,5 +1,8 @@
 """PETS: learn probability ensembles from real data, then replan with TSinf/CEM.
 
+Optional theory route: ai-notebooks@16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc,
+7.4h-model-based-rl.md sections1–3.
+
 Known reward/termination functions are used; true transition_fn is never queried
 by planning. A final frozen model compares CEM with matched-particle-budget
 random shooting. Fresh checkpoint restoration performs further real/model

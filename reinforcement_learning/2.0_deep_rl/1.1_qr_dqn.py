@@ -2,7 +2,8 @@
 
 Input: fully observed DiscreteBalance; scalar Huber or midpoint quantile-Huber.
 Output: unique config/source/raw records, full recovery state, real evaluation
-and costs. Theory: 7.3f (4.1),(4.3),(4.4), ai-notebooks feec2339a7331a02f97dadf3df1f686a3d19e3b6.
+and costs. Theory: 7.3f (Optional), QR equations (4.1),(4.3),(4.4), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc. TQC remains a separate candidate.
 CPU PyTorch; no data/GPU. Quantile means select actions, not tail-risk scores.
 """
 
@@ -29,7 +30,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/qr_dqn"
-THEORY_REF = "feec2339a7331a02f97dadf3df1f686a3d19e3b6"
+THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 METHODS = ("scalar_dqn", "qr_dqn")
 SEEDS = (0, 1)
 REAL_STEPS = 4000
@@ -109,7 +110,7 @@ def main():
         OUTPUT_DIR,
         {
             "theory_ref": THEORY_REF,
-            "theory": "7.3f equations4.1,4.3,4.4",
+            "theory": "7.3f (Optional), QR-DQN equations4.1,4.3,4.4 only",
             "methods": METHODS,
             "seeds": SEEDS,
             "real_steps": REAL_STEPS,

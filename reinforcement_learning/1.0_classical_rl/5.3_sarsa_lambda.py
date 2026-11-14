@@ -1,7 +1,9 @@
 """Action eligibility traces: Sarsa(0)/Sarsa(lambda), Q-learning/Watkins Q(lambda).
 
-Theory: reading-guide feec2339a7331a02f97dadf3df1f686a3d19e3b6, 7.2e section4.3
-and section6.1. Input: one Cliff Walking task and explicit CPU budgets. Output:
+Current reading / verified reference: reading-guide commit
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md section 4.3
+(mainline Sarsa(lambda)) and section 6.1 (Optional Watkins Q(lambda)).
+Input: one Cliff Walking task and explicit CPU budgets. Output:
 raw trajectories, final tables, independent frozen-policy evaluation and plots.
 No data dependency. Conventional online traces do not claim frozen-forward
 step equivalence. Sample the next action before updating, and carry that action.
@@ -39,7 +41,7 @@ METHODS = {
     "q_learning": ("maximum", 0.0, 5302),
     "watkins_q_lambda": ("maximum", TRACE_DECAY, 5303),
 }
-THEORY_COMMIT = "feec2339a7331a02f97dadf3df1f686a3d19e3b6"
+THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -76,6 +78,7 @@ def main():
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
             "theory_commit": THEORY_COMMIT,
+            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
             "theory_sections": "7.2e4.3,6.1",
             "trace_convention": "Decay then accumulate current pair; Watkins cuts only AFTER current error update when its sampled successor is not an exact old-Q maximizer; reset clears traces",
             "seed_recipe": "make_rngs(seed,run,method_id); independent evaluation method_id+10000",
@@ -324,6 +327,7 @@ def main():
         {
             "status": "complete",
             "theory_commit": THEORY_COMMIT,
+            "theory_reference_role": "Current reading and verified reference; historical result snapshots retain their original reference",
             "counters": counters,
             "all_runs_retained": True,
             "training_caps": {

@@ -1,5 +1,8 @@
 """Uniform Dyna-Q and prioritized sweeping on one deterministic maze.
 
+Optional search-control extension: 7.2f-planning.md section 2.4. The ordinary
+Dyna-Q baseline remains part of the mainline model/planning foundation.
+
 Uniform Dyna-Q makes a direct real update, then n model backups. Standard
 prioritized sweeping queues the real transition residual and performs up to n
 model backups, propagating changes through predecessors. Both keep the same

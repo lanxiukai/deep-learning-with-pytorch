@@ -3,7 +3,8 @@
 Input: unmodified CueMemory episodes; neither model receives previous actions,
 rewards, hidden cue or future observations. Output: whole-episode replay,
 recovery/checkpoints, raw paired evaluations, real costs and plots. CPU only.
-Theory: 7.3g (1.2),(2.1),(3.1)-(3.3), ai-notebooks feec2339a7331a02f97dadf3df1f686a3d19e3b6.
+Theory: 7.3g (Optional), (1.2),(2.1),(3.1)-(3.3), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
 Full-episode BPTT starts at actual reset, with no cached or random hidden state.
 """
 
@@ -29,7 +30,7 @@ from dl_utils.model_based_rl.dreamer_env import CueMemory
 
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/drqn"
-THEORY_REF = "feec2339a7331a02f97dadf3df1f686a3d19e3b6"
+THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 METHODS = ("observation_dqn", "drqn")
 SEEDS = (0, 1)
 DELAY = 4
@@ -175,7 +176,7 @@ def main():
         OUTPUT_DIR,
         {
             "theory_ref": THEORY_REF,
-            "theory": "7.3g equations1.2,2.1,3.1-3.3",
+            "theory": "7.3g (Optional), equations1.2,2.1,3.1-3.3",
             "methods": METHODS,
             "seeds": SEEDS,
             "task": "Existing CueMemory: cue only at reset, intermediate actions do not affect observations/dynamics, terminal reward +1/-1",

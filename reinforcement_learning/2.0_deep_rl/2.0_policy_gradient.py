@@ -4,7 +4,8 @@ Input: one true finite-horizon balance task; output: real learning/evaluation,
 checkpoint reload/resumed updates, losses and counters. CPU PyTorch only.
 REINFORCE uses gamma^t and episode-summed loss; baseline is frozen before fit.
 The historical key "a2c" names this single-environment online one-step method;
-it does not denote synchronous multi-environment multistep A2C (7.3b section4.3).
+synchronous multi-environment multistep A2C (7.3b section4.3) belongs to the
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc theory mainline and is not implemented here.
 """
 
 import time
@@ -68,7 +69,7 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "objective": "Initial-state discounted finite-task return; gamma^t time weights; MC loss sums within each episode",
             "baseline_timing": "Freeze prior value predictions before current return fitting; actor updated before critic fits current episode",
-            "historical_method_key": "a2c means single-environment online one-step advantage actor-critic, not synchronous multienvironment multistep A2C",
+            "historical_method_key": "a2c means single-environment online one-step advantage actor-critic; synchronous multienvironment multistep A2C is a 16ff2bc theory-mainline topic not implemented here",
         },
         sources=[
             Path(__file__).relative_to(PROJECT_ROOT),
@@ -287,7 +288,7 @@ def main():
             "records": records,
             "seed_recipe": "torch=seed; episode reset=seed*10000+episode; independent initial/final evaluation=800000/900000+100*seed+episode",
             "baseline": "Prior value snapshot, never fitted to current episode before actor weights",
-            "a2c": "Historical key: single-environment online one-step advantage actor-critic; old critic signal, critic then actor, gamma^t; not synchronous multienvironment multistep A2C",
+            "a2c": "Historical key: single-environment online one-step advantage actor-critic; old critic signal, critic then actor, gamma^t; synchronous multienvironment multistep A2C is theory-mainline coverage not implemented here",
         },
     )
     print(output)

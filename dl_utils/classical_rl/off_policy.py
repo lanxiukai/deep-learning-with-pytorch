@@ -1,7 +1,9 @@
 """Frozen finite-fragment Q targets, without collection or table-update loops.
 
-Theory: reading-guide feec2339a, 7.2e sections 5 and 6. Ordinary sampled
-bootstrap IS and expected-residual trace operators are different estimators.
+Current reading / verified reference: reading-guide commit
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md sections 5–6
+(Optional). Ordinary sampled-bootstrap IS and expected-residual trace operators
+are different estimators.
 """
 
 import numpy as np

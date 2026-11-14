@@ -3,6 +3,8 @@
 Whole trajectories define train/validation/test splits. Record raw physical
 actions, actual returns, ending semantics and training-only normalization.
 CPU environment only; existing data is reused without modification.
+Reading route: 7.4a (Optional), ai-notebooks
+16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc.
 """
 
 from pathlib import Path
