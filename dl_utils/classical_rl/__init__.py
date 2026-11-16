@@ -1,1 +1,1 @@
-"""Reinforcement-learning tasks, update rules, metrics, and artifact helpers."""
+"""Shared tabular tasks, policies, returns, and classical planning helpers."""

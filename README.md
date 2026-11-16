@@ -44,14 +44,14 @@ The [RL lessons](reinforcement_learning/) follow the scope of
 `ai-notebooks@a9023af`: classical small experiments, DQN/Double DQN,
 REINFORCE → learned baseline → Actor–Critic, and GAE/PPO. SAC, same-log BC/IQL
 and small-board MCTS/AlphaZero are three independent optional routes.
-The bandit and PPO evaluation details also follow the later 7.2b, 7.3c and 7.5
+The exploration and PPO teaching details also follow the later 7.2b, 7.3c and 7.5
 clarifications at `ai-notebooks@9313f2c`.
 The authoritative theory entries are `7.1-rl-technical-map.md` and
 `7.1a-rl-implementation-plan.md` under
 `notebooks/ai-learning/reading-guide/7-reinforcement-learning/` in that
 read-only source repository. It is not a runtime dependency.
 
-The 46 existing entries remain in six teaching directories. Numbers group
+The 44 entries are organized in six teaching directories. Numbers group
 related entries; the route below gives prerequisites across directories.
 All supplied short demonstrations run in the locked CPU environment without
 Gym, external downloads or a GPU. Shared modules are organized by responsibility
@@ -59,7 +59,7 @@ under [`dl_utils/`](dl_utils/README.md), independently of the lesson numbering.
 
 | Teaching directory | Entries | Contents |
 |---|---:|---|
-| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 11 | Bandits, dynamic programming, MC and one-step TD control |
+| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 9 | A stationary bandit, dynamic programming, MC and one-step TD control |
 | [2.0 multistep and approximation](reinforcement_learning/2.0_multistep_and_approximation/) | 8 | Multistep returns, traces, linear TD and retained batch/off-policy extensions |
 | [3.0 deep control](reinforcement_learning/3.0_deep_control/) | 8 | DQN/DDQN, policy gradients, PPO, optional SAC, then retained value/goal/cooperative extensions |
 | [4.0 imitation and offline learning](reinforcement_learning/4.0_imitation_and_offline/) | 5 | Same-log BC/IQL first; separate expert BC/GAIL extensions |
@@ -75,7 +75,7 @@ theory discussion does not require a new script or training run for every varian
 
 | Learning step | Existing entry | Current theory |
 |---|---|---|
-| Estimation and exploration | [1.0 bandit comparison](reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py), [1.1 nonstationary tracking](reinforcement_learning/1.0_tabular_foundations/1.1_nonstationary_bandit.py) | `7.2b-bandits.md` |
+| Estimation and exploration | [1.0 bandit comparison](reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py) | `7.2b-bandits.md` |
 | Bellman evaluation and improvement | [2.0 policy evaluation](reinforcement_learning/1.0_tabular_foundations/2.0_policy_evaluation.py), [2.1 dynamic programming](reinforcement_learning/1.0_tabular_foundations/2.1_dynamic_programming.py) | `7.2c-bellman-dp.md` |
 | Complete returns, bootstrapping and control | [Tabular entries 3.0–3.1 and 4.0–4.2](reinforcement_learning/1.0_tabular_foundations/) | `7.2d-mc-td.md` |
 | Real and learned-model experience | [1.0 Dyna-Q](reinforcement_learning/6.0_models_and_planning/1.0_dyna_q.py), after tabular Q-learning | `7.2d-mc-td.md`, section 6; no neural world-model prerequisite |
@@ -90,13 +90,21 @@ continuous control is a prerequisite for policy gradients/PPO. The historical
 `a2c` result key denotes single-environment, one-step advantage actor-critic;
 it does not claim the synchronous multistep A2C flow described in 7.3b.
 
-The bandit comparison separates cumulative learning rewards and pseudo-regret
-from final frozen-policy evaluation. Final epsilon-greedy/UCB policies are greedy
-in learned values, Thompson sampling uses greedy posterior means, and gradient
-bandit retains its stochastic softmax policy; exact greedy ties are uniform.
-The same entry compares historical-mean, EMA and zero baselines, using the old
-baseline for the preference update before incorporating the current reward.
-Evaluation uses separate random streams and never updates the learners.
+The bandit lesson keeps its four algorithms and experiment loop in one script.
+It uses a fixed, stationary 10-arm Bernoulli task with independent 0/1 rewards
+and no context. Edit `EPSILONS`, `UCB_COEFFICIENTS`, `THOMPSON_PRIORS`, and
+`GRADIENT_STEP_SIZES` at the top to compare parameter settings within each
+algorithm. UCB uses `Q + c * sqrt(log(t + 1) / N)` after sampling every arm once;
+`c=sqrt(2)` gives the UCB1 bonus. Gradient bandit uses a historical-mean baseline,
+updating preferences before incorporating the current reward into the baseline.
+
+Each algorithm saves an average-reward plot and an optimal-action-percentage
+plot, for eight PNGs in total. At each step, reward and optimal-action indicators
+are averaged across independent runs; the latter is multiplied by 100. These
+are learning curves that include exploration, with each line showing one
+parameter setting. The experiment uses a fixed seed and separate local action
+and reward generators per run. Nonstationary/contextual tasks, frozen-policy
+evaluation, and additional experiment archives are outside this simple lesson.
 
 PPO compares clipped and unclipped probability-ratio surrogates under the same
 initialization, GAE settings and interaction/optimization budgets. Each variant
@@ -144,7 +152,7 @@ in its current topic directory; moving theory does not create a new training tas
 | Latent imagination and behavior | [5.0 DreamerV3](reinforcement_learning/6.0_models_and_planning/5.0_dreamerv3.py) | `A1-world-models/A1.0b-latent-world-models-and-dreamerv3.md` |
 | Action-chunk behavior cloning | [0.0 prepare demonstrations](reinforcement_learning/5.0_generative_policies/0.0_prepare_demonstrations.py) → [1.0 Diffusion Policy](reinforcement_learning/5.0_generative_policies/1.0_diffusion_policy.py) → [1.1 evaluation](reinforcement_learning/5.0_generative_policies/1.1_evaluate_diffusion_policy.py) | `A2-spatial-and-embodied-intelligence/A2.0a-diffusion-policy.md`; no IQL prerequisite |
 
-Retained extensions include contextual bandits, off-policy MC/control and traces,
+Retained extensions include off-policy MC/control and traces,
 batch value learning, Dyna-Q+/prioritized sweeping, single-agent rollout/MCTS,
 QR-DQN/DRQN, DDPG/TD3/HER, expert BC/GAIL, CQL/offline SAC, FQL and cooperative
 value decomposition. The deep-control extensions follow the main/optional
@@ -159,9 +167,11 @@ the pinned historical derivation at `ai-notebooks@16ff2bc`; historical reference
 are not presented as files in the current guide.
 
 Numbered entries keep collection, targets, losses, updates and evaluation visible.
-Configuration, seeds, costs, checkpoints, source snapshots, raw results and plots
-go to unique directories under `output/reinforcement_learning/`. Renumbering does
-not change dataset locations, result keys or historical output/source snapshots.
+The simple bandit lesson writes its eight named PNGs directly under
+`output/reinforcement_learning/multi_armed_bandit/`; reruns replace those plots.
+Other experiments save configuration, seeds, costs, checkpoints, source snapshots,
+raw results and plots in unique directories under `output/reinforcement_learning/`.
+Renumbering does not change dataset locations, result keys or historical output/source snapshots.
 Recovery claims apply only to the declared saved boundaries. Short CPU runs,
 including weak results, are teaching evidence rather than paper-scale reproductions.
 

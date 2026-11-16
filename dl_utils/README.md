@@ -21,7 +21,7 @@ environment or dependency workflow.
 | [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
-| [classical_rl/](classical_rl/) | NumPy bandits, tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [bandits.py](classical_rl/bandits.py), [returns.py](classical_rl/returns.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
+| [classical_rl/](classical_rl/) | NumPy tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [returns.py](classical_rl/returns.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
 | [deep_rl/](deep_rl/) | Neural control, recurrent/goal/cooperative tasks and replay, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [recurrent.py](deep_rl/recurrent.py), [goal_replay.py](deep_rl/goal_replay.py), and [cooperative.py](deep_rl/cooperative.py) |
 | [policy_learning/](policy_learning/) | Demonstrations and fixed logs, imitation/offline objectives, normalized policies and diffusion/flow policy components | [datasets.py](policy_learning/datasets.py), [imitation.py](policy_learning/imitation.py), [offline_losses.py](policy_learning/offline_losses.py), [generative_networks.py](policy_learning/generative_networks.py), and [sampling.py](policy_learning/sampling.py) |
 | [model_based_rl/](model_based_rl/) | Probabilistic models/MPC, synthetic replay, Dreamer and known-rule self-play components | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [dreamer_model.py](model_based_rl/dreamer_model.py), [game_search.py](model_based_rl/game_search.py), and [self_play.py](model_based_rl/self_play.py) |
@@ -49,6 +49,9 @@ environment or dependency workflow.
   [model_based_rl/game_search.py](model_based_rl/game_search.py).
   [randomness.py](classical_rl/randomness.py) retains independent NumPy streams
   and stable algorithm IDs without changing global RNGs or requiring Torch.
+  The introductory [10-arm bandit lesson](../reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py)
+  keeps its four small learners, interaction loop, per-step averages and eight
+  plots together in the teaching script.
 
 - [deep_rl/](deep_rl/) supplies the scalar, quantile and recurrent value
   primitives alongside bounded policies and targets. Its
