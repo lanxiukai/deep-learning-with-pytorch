@@ -10,7 +10,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from dl_utils.classical_rl.policies import random_argmax
+from dl_utils.classical_rl.policies import epsilon_greedy_probabilities, random_argmax
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
@@ -80,6 +80,10 @@ class EpsilonGreedy:
     def state(self) -> dict:
         return {"counts": self.counts.tolist(), "values": self.values.tolist()}
 
+    def frozen_action_probabilities(self) -> FloatArray:
+        """Deploy final values greedily, with uniform exact ties and no epsilon."""
+        return epsilon_greedy_probabilities(self.values, 0.0)
+
 
 class ConstantStepEpsilonGreedy(EpsilonGreedy):
     """Reuse epsilon-greedy selection while tracking rewards with fixed alpha."""
@@ -118,6 +122,10 @@ class UCB1:
     def state(self) -> dict:
         return {"counts": self.counts.tolist(), "values": self.values.tolist()}
 
+    def frozen_action_probabilities(self) -> FloatArray:
+        """Deploy final values greedily, without the exploration bonus."""
+        return epsilon_greedy_probabilities(self.values, 0.0)
+
 
 class ThompsonSampling:
     """Sample unknown Bernoulli means from independent Beta posteriors."""
@@ -140,16 +148,37 @@ class ThompsonSampling:
     def state(self) -> dict:
         return {"alpha": self.alpha.tolist(), "beta": self.beta.tolist()}
 
+    def frozen_action_probabilities(self) -> FloatArray:
+        """Deploy posterior means greedily, rather than drawing new parameters."""
+        posterior_means = self.alpha / (self.alpha + self.beta)
+        return epsilon_greedy_probabilities(posterior_means, 0.0)
+
 
 class GradientBandit:
-    """Softmax preferences; the baseline contains only previous rewards."""
+    """Softmax preferences with a history-average, EMA, or zero baseline."""
 
-    def __init__(self, num_arms: int, step_size: float):
+    def __init__(
+        self,
+        num_arms: int,
+        step_size: float,
+        *,
+        baseline_mode: str = "history_average",
+        baseline_step_size: float = 0.1,
+        initial_baseline: float = 0.0,
+    ):
         positive_integer(num_arms, "num_arms")
         positive_number(step_size, "step_size")
+        if baseline_mode not in ("history_average", "ema", "none"):
+            raise ValueError("baseline_mode must be history_average, ema, or none.")
+        if not np.isfinite(baseline_step_size) or not 0 < baseline_step_size <= 1:
+            raise ValueError("baseline_step_size must lie in (0, 1].")
+        if not np.isfinite(initial_baseline):
+            raise ValueError("initial_baseline must be finite.")
         self.step_size = step_size
+        self.baseline_mode = baseline_mode
+        self.baseline_step_size = baseline_step_size
         self.preferences = np.zeros(num_arms, dtype=np.float64)
-        self.baseline = 0.0
+        self.baseline = 0.0 if baseline_mode == "none" else float(initial_baseline)
         self.observations = 0
 
     def select_action(self, action_rng: np.random.Generator) -> int:
@@ -164,7 +193,10 @@ class GradientBandit:
         self.preferences[action] += self.step_size * advantage
         # Incorporate this reward only after using the prior-reward baseline.
         self.observations += 1
-        self.baseline += (reward - self.baseline) / self.observations
+        if self.baseline_mode == "history_average":
+            self.baseline += (reward - self.baseline) / self.observations
+        elif self.baseline_mode == "ema":
+            self.baseline += self.baseline_step_size * (reward - self.baseline)
 
     def state(self) -> dict:
         return {
@@ -174,6 +206,10 @@ class GradientBandit:
             "observations": self.observations,
         }
 
+    def frozen_action_probabilities(self) -> FloatArray:
+        """Retain the final stochastic softmax policy without further learning."""
+        return softmax(self.preferences)
+
 
 class Learner(Protocol):
     def select_action(self, action_rng: np.random.Generator) -> int: ...
@@ -181,3 +217,5 @@ class Learner(Protocol):
     def update(self, action: int, reward: int) -> None: ...
 
     def state(self) -> dict: ...
+
+    def frozen_action_probabilities(self) -> FloatArray: ...

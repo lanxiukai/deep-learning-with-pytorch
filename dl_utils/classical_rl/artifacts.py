@@ -97,15 +97,24 @@ def save_summary_plot(
     title: str,
     caption: str,
     metric_limits: Mapping[str, tuple[float, float]],
+    x_label: str = "Observed pulls per learning run",
 ) -> None:
     """Plot caller-prepared means and q10/q90 bands with explicit labels."""
     from dl_utils.plot._backend import pyplot as plt
 
     figure, axes = plt.subplots(1, len(metric_labels), figsize=(16, 5.5), squeeze=False)
-    colors = ("tab:blue", "tab:orange", "tab:green", "tab:red")
+    colors = (
+        "tab:blue",
+        "tab:orange",
+        "tab:green",
+        "tab:red",
+        "tab:purple",
+        "tab:brown",
+    )
     styles = ("-", "--", "-.", ":")
     for axis, (metric, label) in zip(axes[0], metric_labels.items()):
-        for (algorithm, metrics), color, style in zip(curves.items(), colors, styles):
+        for index, (algorithm, metrics) in enumerate(curves.items()):
+            color, style = colors[index % len(colors)], styles[index % len(styles)]
             statistics = metrics[metric]
             axis.plot(
                 steps,
@@ -118,7 +127,7 @@ def save_summary_plot(
             axis.fill_between(
                 steps, statistics["q10"], statistics["q90"], color=color, alpha=0.13
             )
-        axis.set_xlabel("Observed pulls per learning run")
+        axis.set_xlabel(x_label)
         axis.set_ylabel(label)
         axis.set_xlim(0, steps[-1])
         axis.set_ylim(bottom=0)

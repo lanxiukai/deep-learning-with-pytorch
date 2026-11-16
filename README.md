@@ -44,6 +44,8 @@ The [RL lessons](reinforcement_learning/) follow the scope of
 `ai-notebooks@a9023af`: classical small experiments, DQN/Double DQN,
 REINFORCE → learned baseline → Actor–Critic, and GAE/PPO. SAC, same-log BC/IQL
 and small-board MCTS/AlphaZero are three independent optional routes.
+The bandit and PPO evaluation details also follow the later 7.2b, 7.3c and 7.5
+clarifications at `ai-notebooks@9313f2c`.
 The authoritative theory entries are `7.1-rl-technical-map.md` and
 `7.1a-rl-implementation-plan.md` under
 `notebooks/ai-learning/reading-guide/7-reinforcement-learning/` in that
@@ -87,8 +89,22 @@ The value and policy branches share classical foundations; neither DQN nor
 continuous control is a prerequisite for policy gradients/PPO. The historical
 `a2c` result key denotes single-environment, one-step advantage actor-critic;
 it does not claim the synchronous multistep A2C flow described in 7.3b.
-PPO implements GAE and clipping, but does not include a matched unclipped-update
-comparison. These are coverage boundaries, not additional main-route tasks.
+
+The bandit comparison separates cumulative learning rewards and pseudo-regret
+from final frozen-policy evaluation. Final epsilon-greedy/UCB policies are greedy
+in learned values, Thompson sampling uses greedy posterior means, and gradient
+bandit retains its stochastic softmax policy; exact greedy ties are uniform.
+The same entry compares historical-mean, EMA and zero baselines, using the old
+baseline for the preference update before incorporating the current reward.
+Evaluation uses separate random streams and never updates the learners.
+
+PPO compares clipped and unclipped probability-ratio surrogates under the same
+initialization, GAE settings and interaction/optimization budgets. Each variant
+collects its own fresh rollouts, then freezes old log probabilities, advantages
+and value targets throughout the minibatch epochs. Final greedy evaluation
+reports both undiscounted returns and returns discounted with the training gamma;
+neither is the collected-reward training curve. These small comparisons do not
+establish a general ranking or replace task-specific hyperparameter studies.
 
 ### Three optional routes
 

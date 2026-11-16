@@ -84,6 +84,15 @@ def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay)
     return advantage, advantage + values
 
 
+def ppo_unclipped_objective(log_prob, old_log_prob, advantage):
+    """Ordinary ratio surrogate with the same frozen data as PPO-Clip."""
+    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
+        raise ValueError(
+            "PPO log probabilities and advantages must have identical shapes."
+        )
+    return (log_prob - old_log_prob.detach()).exp() * advantage.detach()
+
+
 def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
     if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
         raise ValueError(
