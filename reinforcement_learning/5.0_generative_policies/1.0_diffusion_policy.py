@@ -26,7 +26,7 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/detour_demonstrations_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/diffusion_policy_training"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/generative_policies/diffusion_policy_training"
 SEEDS = (11, 29, 47)
 METHODS = ("gaussian_bc", "diffusion_policy")
 UPDATES = 400

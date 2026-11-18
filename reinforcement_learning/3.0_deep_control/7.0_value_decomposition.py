@@ -35,7 +35,7 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = (
     PROJECT_ROOT
-    / "output/reinforcement_learning/cooperative_multi_agent/value_decomposition"
+    / "output/rl/cooperative_multi_agent/value_decomposition"
 )
 METHODS = ("independent_dqn", "vdn", "qmix")
 SEEDS = (17, 31)

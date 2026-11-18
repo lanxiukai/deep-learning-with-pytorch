@@ -19,7 +19,7 @@ from dl_utils.training.experiment_reporting import create_run, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/mixed_control_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/offline_data"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/offline_rl/offline_data"
 EPISODES = 120
 SEED = 702
 NOISE_STD = 0.5

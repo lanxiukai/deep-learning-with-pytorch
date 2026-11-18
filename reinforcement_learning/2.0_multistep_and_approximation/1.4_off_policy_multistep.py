@@ -23,7 +23,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/off_policy_multistep"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/off_policy_multistep"
 NUM_RUNS = 20
 NUM_EPISODES = 300
 NUM_NONTERMINAL = 7

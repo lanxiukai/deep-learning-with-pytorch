@@ -39,7 +39,7 @@ from dl_utils.model_based_rl.mbpo_records import (
 from dl_utils.training.experiment_reporting import create_run
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/model_based/mbpo"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/model_based/mbpo"
 SEEDS = (17, 31)
 BRANCH_LENGTHS = (0, 1, 3)
 REAL_STEPS = 600

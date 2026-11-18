@@ -38,7 +38,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/td3_her"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/td3_her"
 TASK = GoalTask()
 METHODS = {"td3_original": 0, "td3_her": 4}
 SEEDS = (0, 1)

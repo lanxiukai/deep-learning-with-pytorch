@@ -20,7 +20,7 @@ from dl_utils.classical_rl.search import delayed_path, finite_horizon_oracle
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/rollout"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/search_self_play/rollout"
 NUM_RUNS = 20
 EPISODES_PER_RUN = 40
 MODEL_CALL_BUDGETS = (0, 32, 128, 2048)

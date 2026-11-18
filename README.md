@@ -167,10 +167,12 @@ the pinned historical derivation at `ai-notebooks@16ff2bc`; historical reference
 are not presented as files in the current guide.
 
 Numbered entries keep collection, targets, losses, updates and evaluation visible.
-The simple bandit lesson writes its eight named PNGs directly under
-`output/reinforcement_learning/multi_armed_bandit/`; reruns replace those plots.
+Reinforcement-learning outputs are grouped by algorithm family under
+`output/rl/<category>/<experiment>/`.
+The bandit lesson writes its eight named PNGs directly to
+`output/rl/classical_rl/multi_armed_bandit/`. Reruns replace those plots.
 Other experiments save configuration, seeds, costs, checkpoints, source snapshots,
-raw results and plots in unique directories under `output/reinforcement_learning/`.
+raw results and plots in unique run directories within their experiment directory.
 Renumbering does not change dataset locations, result keys or historical output/source snapshots.
 Recovery claims apply only to the declared saved boundaries. Short CPU runs,
 including weak results, are teaching evidence rather than paper-scale reproductions.

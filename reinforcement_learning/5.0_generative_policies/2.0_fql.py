@@ -29,7 +29,7 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/mixed_control_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/fql_training"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/generative_policies/fql_training"
 SEEDS = (11, 29, 47)
 METHODS = ("gaussian_bc", "flow_bc", "fql", "fql_no_q", "fql_independent_noise")
 UPDATES = 600

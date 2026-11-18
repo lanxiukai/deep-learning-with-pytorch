@@ -31,7 +31,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/deep_rl/qr_dqn"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/qr_dqn"
 THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
 HISTORICAL_THEORY_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 METHODS = ("scalar_dqn", "qr_dqn")

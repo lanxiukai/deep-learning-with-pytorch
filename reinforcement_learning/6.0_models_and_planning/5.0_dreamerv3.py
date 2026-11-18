@@ -33,7 +33,7 @@ from dl_utils.plot.curves import save_loss_panels
 from dl_utils.training.experiment_reporting import create_run, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/dreamerv3"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/model_based/dreamerv3"
 SEEDS = (0, 1)
 MODEL = DreamerConfig()
 DELAY = 4

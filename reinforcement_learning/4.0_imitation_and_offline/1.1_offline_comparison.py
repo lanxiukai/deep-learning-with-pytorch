@@ -42,7 +42,7 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/mixed_control_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/offline_rl/comparison"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/offline_rl/comparison"
 EXTENSION_METHODS = ("cql", "offline_sac")
 # Add selected EXTENSION_METHODS entries to METHODS to run retained mechanisms.
 METHODS = ("bc", "iql")

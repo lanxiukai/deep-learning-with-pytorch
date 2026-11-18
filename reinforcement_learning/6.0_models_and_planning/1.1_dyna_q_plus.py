@@ -19,7 +19,7 @@ from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/dyna_q_plus"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/model_based/dyna_q_plus"
 NUM_RUNS = 20
 REAL_STEPS = 5000
 CHANGE_STEP = 2000

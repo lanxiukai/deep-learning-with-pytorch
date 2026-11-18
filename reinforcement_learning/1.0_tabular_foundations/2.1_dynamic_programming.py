@@ -14,7 +14,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/dynamic_programming"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/dynamic_programming"
 ROWS = 4
 COLS = 4
 GAMMA = 0.9

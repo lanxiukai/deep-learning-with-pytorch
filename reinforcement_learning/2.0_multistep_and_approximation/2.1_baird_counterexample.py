@@ -16,7 +16,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/baird_counterexample"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/baird_counterexample"
 GAMMA = 0.99
 STEP_SIZE = 0.01
 NUM_RUNS = 20

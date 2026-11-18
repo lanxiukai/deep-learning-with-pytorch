@@ -16,7 +16,7 @@ from tqdm import tqdm
 
 OUTPUT_DIR = (
     Path(__file__).resolve().parents[2]
-    / "output/reinforcement_learning/multi_armed_bandit"
+    / "output/rl/classical_rl/multi_armed_bandit"
 )
 PROBABILITIES = (0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.65, 0.70, 0.75, 0.80)
 NUM_RUNS = 100

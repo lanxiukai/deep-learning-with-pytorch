@@ -18,7 +18,7 @@ from dl_utils.classical_rl.tabular import exact_policy_value
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/dyna_q"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/model_based/dyna_q"
 NUM_RUNS = 20
 REAL_STEPS = 3000
 PLANNING_STEPS = (0, 5, 20)

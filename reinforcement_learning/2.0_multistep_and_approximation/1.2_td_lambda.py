@@ -18,7 +18,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/td_lambda"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/td_lambda"
 NUM_RUNS = 20
 NUM_EPISODES = 300
 MAX_EPISODE_STEPS = 500

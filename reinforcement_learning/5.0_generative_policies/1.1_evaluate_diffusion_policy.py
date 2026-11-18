@@ -17,8 +17,8 @@ from dl_utils.policy_learning.evaluation import evaluate_diffusion
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-TRAINING_ROOT = PROJECT_ROOT / "output/reinforcement_learning/diffusion_policy_training"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/diffusion_policy_evaluation"
+TRAINING_ROOT = PROJECT_ROOT / "output/rl/generative_policies/diffusion_policy_training"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/generative_policies/diffusion_policy_evaluation"
 CHECKPOINT_RUN = None
 EPISODES = 12
 SEED = 27000

@@ -26,7 +26,7 @@ from dl_utils.model_based_rl.planning import cem_update, particle_returns
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/model_based/pets"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/model_based/pets"
 SEEDS = (17, 31)
 REAL_STEPS = 600
 RESUME_STEPS = 30

@@ -14,7 +14,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/policy_evaluation"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/policy_evaluation"
 ROWS = 4
 COLS = 4
 GAMMA = 0.9

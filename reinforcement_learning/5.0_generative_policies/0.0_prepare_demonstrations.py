@@ -16,7 +16,7 @@ from dl_utils.training.experiment_reporting import create_run, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/detour_demonstrations_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/detour_data"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/generative_policies/detour_data"
 EPISODES = 160
 SEED = 704
 

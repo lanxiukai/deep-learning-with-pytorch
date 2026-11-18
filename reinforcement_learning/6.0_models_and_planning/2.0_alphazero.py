@@ -28,7 +28,7 @@ from dl_utils.model_based_rl.self_play import (
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/search_self_play/alphazero"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/search_self_play/alphazero"
 SEEDS = (17, 31)
 ROUNDS = 6
 RESUME_ROUNDS = 1

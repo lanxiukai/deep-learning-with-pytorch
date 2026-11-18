@@ -18,7 +18,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/linear_td_projection"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/linear_td_projection"
 TRANSITIONS = ((0.8, 0.2, 0.0), (0.0, 0.6, 0.4), (0.3, 0.0, 0.7))
 REWARDS = (1.0, -1.0, 0.5)
 FEATURES = ((1.0, -1.0), (1.0, 0.0), (1.0, 1.0))

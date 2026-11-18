@@ -37,7 +37,7 @@ from dl_utils.training.experiment_reporting import create_run, save_report, writ
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/expert_control_v1"
-OUTPUT_DIR = PROJECT_ROOT / "output/reinforcement_learning/imitation_learning/gail"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/imitation_learning/gail"
 SEEDS = (7, 19)
 NUM_ROLLOUTS = 20
 RESUME_ROLLOUTS = 2
