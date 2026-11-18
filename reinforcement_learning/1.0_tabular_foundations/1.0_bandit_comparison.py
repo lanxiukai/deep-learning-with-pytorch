@@ -43,8 +43,6 @@ class EpsilonGreedy:
     """Explore uniformly with probability epsilon; estimate sample means."""
 
     def __init__(self, num_arms, epsilon):
-        if not 0 <= epsilon <= 1:
-            raise ValueError("epsilon must lie in [0, 1].")
         self.epsilon = epsilon
         self.counts = np.zeros(num_arms, dtype=int)  # (K,)
         self.values = np.zeros(num_arms)  # (K,)
@@ -66,8 +64,6 @@ class UCB:
     """
 
     def __init__(self, num_arms, c=2**0.5):
-        if not np.isfinite(c) or c < 0:
-            raise ValueError("c must be finite and nonnegative.")
         self.c = c
         self.counts = np.zeros(num_arms, dtype=int)
         self.values = np.zeros(num_arms)
@@ -89,11 +85,6 @@ class ThompsonSampling:
     """Draw one Bernoulli success probability per arm from its Beta posterior."""
 
     def __init__(self, num_arms, prior_alpha=1.0, prior_beta=1.0):
-        if (
-            not np.isfinite([prior_alpha, prior_beta]).all()
-            or min(prior_alpha, prior_beta) <= 0
-        ):
-            raise ValueError("Beta prior parameters must be finite and positive.")
         self.alpha = np.full(num_arms, prior_alpha, dtype=float)
         self.beta = np.full(num_arms, prior_beta, dtype=float)
 
@@ -109,40 +100,28 @@ class GradientBandit:
     """Learn softmax preferences using the mean of previous rewards as baseline."""
 
     def __init__(self, num_arms, step_size):
-        if not np.isfinite(step_size) or step_size <= 0:
-            raise ValueError("step_size must be finite and positive.")
         self.step_size = step_size
         self.preferences = np.zeros(num_arms)
+        self.probabilities = np.full(num_arms, 1.0 / num_arms)
         self.baseline = 0.0
-        self.observations = 0
+        self.reward_count = 0
 
     def select_action(self, rng):
-        return int(rng.choice(self.preferences.size, p=softmax(self.preferences)))
+        return int(rng.choice(self.probabilities.size, p=self.probabilities))
 
     def update(self, action, reward):
-        probabilities = softmax(self.preferences)  # Policy used to select action.
         advantage = reward - self.baseline
-        self.preferences -= self.step_size * advantage * probabilities
+        self.preferences -= self.step_size * advantage * self.probabilities
         self.preferences[action] += self.step_size * advantage
+        self.probabilities = softmax(self.preferences)
         # Update the baseline last, after using only past rewards above.
-        self.observations += 1
-        self.baseline += (reward - self.baseline) / self.observations
+        self.reward_count += 1
+        self.baseline += advantage / self.reward_count
 
 
 def simulate(learner_type, *, progress=None, **parameters):
     """Return two (T,) curves by averaging (R, T) observations over runs."""
     probabilities = np.asarray(PROBABILITIES, dtype=float)  # (K,), default K=10.
-    if (
-        probabilities.ndim != 1
-        or probabilities.size == 0
-        or not np.isfinite(probabilities).all()
-        or np.any((probabilities < 0) | (probabilities > 1))
-        or NUM_RUNS < 1
-        or NUM_STEPS < 1
-    ):
-        raise ValueError(
-            "Require valid arm probabilities and positive run/step counts."
-        )
     rewards = np.empty((NUM_RUNS, NUM_STEPS), dtype=np.int8)  # (R, T)
     optimal_actions = np.empty_like(rewards, dtype=bool)  # (R, T)
     best_probability = probabilities.max()
