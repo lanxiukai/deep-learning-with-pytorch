@@ -6,12 +6,13 @@ Edit the constants below, then run from the repository root:
 Each algorithm saves two PNGs: average reward and optimal-action percentage.
 Each line uses a different parameter setting. Both metrics average independent
 runs at each step, including exploration. Reruns replace the eight named PNGs.
-Only NumPy and Matplotlib are needed; no data downloads or GPU are required.
+Only NumPy, Matplotlib, and tqdm are needed. No data downloads or GPU are required.
 """
 
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 OUTPUT_DIR = (
     Path(__file__).resolve().parents[2]
@@ -128,7 +129,7 @@ class GradientBandit:
         self.baseline += (reward - self.baseline) / self.observations
 
 
-def simulate(learner_type, **parameters):
+def simulate(learner_type, *, progress=None, **parameters):
     """Return two (T,) curves by averaging (R, T) observations over runs."""
     probabilities = np.asarray(PROBABILITIES, dtype=float)  # (K,), default K=10.
     if (
@@ -156,6 +157,8 @@ def simulate(learner_type, **parameters):
             learner.update(action, reward)
             rewards[run, step] = reward
             optimal_actions[run, step] = probabilities[action] == best_probability
+        if progress is not None:
+            progress.update(1)
     return rewards.mean(axis=0), 100 * optimal_actions.mean(axis=0)
 
 
@@ -191,28 +194,43 @@ def plot_curves(algorithm, title, curves):
 
 
 def main():
-    curves = {
-        f"epsilon={epsilon:g}": simulate(EpsilonGreedy, epsilon=epsilon)
-        for epsilon in EPSILONS
-    }
-    plot_curves("epsilon_greedy", "Epsilon-greedy", curves)
+    total_runs = NUM_RUNS * (
+        len(EPSILONS)
+        + len(UCB_COEFFICIENTS)
+        + len(THOMPSON_PRIORS)
+        + len(GRADIENT_STEP_SIZES)
+    )
+    with tqdm(total=total_runs, desc="Bandit simulations", unit="run") as progress:
+        curves = {
+            f"epsilon={epsilon:g}": simulate(
+                EpsilonGreedy, epsilon=epsilon, progress=progress
+            )
+            for epsilon in EPSILONS
+        }
+        plot_curves("epsilon_greedy", "Epsilon-greedy", curves)
 
-    curves = {f"c={c:.3g}": simulate(UCB, c=c) for c in UCB_COEFFICIENTS}
-    plot_curves("ucb", "UCB", curves)
+        curves = {
+            f"c={c:.3g}": simulate(UCB, c=c, progress=progress)
+            for c in UCB_COEFFICIENTS
+        }
+        plot_curves("ucb", "UCB", curves)
 
-    curves = {
-        f"Beta({alpha:g}, {beta:g})": simulate(
-            ThompsonSampling, prior_alpha=alpha, prior_beta=beta
-        )
-        for alpha, beta in THOMPSON_PRIORS
-    }
-    plot_curves("thompson_sampling", "Thompson sampling", curves)
+        curves = {
+            f"Beta({alpha:g}, {beta:g})": simulate(
+                ThompsonSampling, prior_alpha=alpha, prior_beta=beta, progress=progress
+            )
+            for alpha, beta in THOMPSON_PRIORS
+        }
+        plot_curves("thompson_sampling", "Thompson sampling", curves)
 
-    curves = {
-        f"step_size={step_size:g}": simulate(GradientBandit, step_size=step_size)
-        for step_size in GRADIENT_STEP_SIZES
-    }
-    plot_curves("gradient_bandit", "Gradient bandit (mean baseline)", curves)
+        curves = {
+            f"step_size={step_size:g}": simulate(
+                GradientBandit, step_size=step_size, progress=progress
+            )
+            for step_size in GRADIENT_STEP_SIZES
+        }
+        plot_curves("gradient_bandit", "Gradient bandit (mean baseline)", curves)
+
     print(f"Saved eight learning-curve PNGs in {OUTPUT_DIR}")
     return OUTPUT_DIR
 
