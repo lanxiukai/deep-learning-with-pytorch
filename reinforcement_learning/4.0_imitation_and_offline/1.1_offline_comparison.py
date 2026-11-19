@@ -88,8 +88,6 @@ def new_objects(method, config):
 
 
 def main():
-    if min(NUM_UPDATES, RESUME_UPDATES, BATCH_SIZE, CANDIDATES_PER_SOURCE) < 1:
-        raise ValueError("Require positive offline/resume/candidate budgets.")
     torch.set_num_threads(1)
     dataset = load_dataset(DATA_DIR)
     config = dataset_policy_config(dataset, hidden_dim=HIDDEN_DIM)

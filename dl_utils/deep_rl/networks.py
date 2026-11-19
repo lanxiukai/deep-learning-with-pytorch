@@ -2,7 +2,6 @@
 
 import math
 
-import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -70,16 +69,6 @@ class _BoundedActor(nn.Module):
             torch.as_tensor(action_low, dtype=torch.float32),
             torch.as_tensor(action_high, dtype=torch.float32),
         )
-        if (
-            low.ndim != 1
-            or low.shape != high.shape
-            or not torch.isfinite(low).all()
-            or not torch.isfinite(high).all()
-            or not torch.all(high > low)
-        ):
-            raise ValueError(
-                "Action bounds must be finite, one-dimensional and ordered."
-            )
         self.register_buffer("action_scale", (high - low) / 2)
         self.register_buffer("action_bias", (high + low) / 2)
         self.action_dim = low.numel()
@@ -172,8 +161,6 @@ class TwinQ(nn.Module):
 class EntropyTemperature(nn.Module):
     def __init__(self, initial_alpha=0.2):
         super().__init__()
-        if not np.isfinite(initial_alpha) or initial_alpha <= 0:
-            raise ValueError("initial_alpha must be positive.")
         self.log_alpha = nn.Parameter(
             torch.tensor(math.log(initial_alpha), dtype=torch.float32)
         )

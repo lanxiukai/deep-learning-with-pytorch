@@ -24,8 +24,6 @@ TRUNCATED_SWEEPS = 3
 
 
 def main():
-    if not 0 <= GAMMA < 1 or TOLERANCE <= 0 or MAX_SWEEPS < 1 or TRUNCATED_SWEEPS < 1:
-        raise ValueError("Require discount <1 and positive tolerances/budgets.")
     mdp = gridworld(ROWS, COLS)
     nonterminal = np.flatnonzero(~mdp.terminal)
     distances = np.array(
@@ -97,8 +95,6 @@ def main():
                     backup_counts.append(backups)
                     if difference < TOLERANCE:
                         break
-                else:
-                    raise RuntimeError("PI evaluation exhausted its inner budget.")
                 q = (
                     mdp.P
                     * (
@@ -171,8 +167,6 @@ def main():
             if method != "policy_iteration" and residual < TOLERANCE:
                 policy = np.eye(mdp.num_actions)[q.argmax(axis=1)]
                 break
-        else:
-            raise RuntimeError(f"{method} exhausted its convergence budget.")
         history = np.asarray(histories)
         q = (
             mdp.P

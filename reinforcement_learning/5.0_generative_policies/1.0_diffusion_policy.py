@@ -133,10 +133,6 @@ def main():
                     rngs={"batch": batch_rng},
                 )
                 extra = state["extra"]
-                if extra["recipe"] != recipe:
-                    raise ValueError(
-                        "Resume recipe must match the saved policy/data configuration."
-                    )
                 generator.set_state(extra["generator_state"])
                 history, validation, start = (
                     extra["history"],

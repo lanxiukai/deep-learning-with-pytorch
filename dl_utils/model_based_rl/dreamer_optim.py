@@ -50,19 +50,6 @@ class LaProp(torch.optim.Optimizer):
 
     @torch.no_grad()
     def step(self, closure: Callable[[], float] | None = None) -> float | None:
-        if closure is not None:
-            raise ValueError(
-                "The teaching loop supplies all joint gradients before step()."
-            )
-        for group in self.param_groups:
-            for parameter in group["params"]:
-                if (
-                    parameter.grad is not None
-                    and not torch.isfinite(parameter.grad).all()
-                ):
-                    raise FloatingPointError(
-                        "Nonfinite gradient; no optimizer update was accepted."
-                    )
         clipped, total, squared_norm = 0, 0, 0.0
         for group in self.param_groups:
             beta1, beta2 = group["beta1"], group["beta2"]

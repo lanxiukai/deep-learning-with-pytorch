@@ -18,31 +18,6 @@ class GoalTask:
     failure_bound: float | None = None
     cutoff: int | None = None
 
-    def __post_init__(self):
-        if (
-            isinstance(self.horizon, bool)
-            or not isinstance(self.horizon, int)
-            or self.horizon < 2
-        ):
-            raise ValueError("horizon must be an integer of at least two.")
-        if (
-            not 0 < self.tolerance
-            or not 0 < self.dt
-            or not 0 <= self.damping < 1
-            or not 0 < self.acceleration
-        ):
-            raise ValueError(
-                "Tolerance, dt and acceleration must be positive; damping in [0,1)."
-            )
-        if not self.goal_low < self.goal_high or self.initial_position_range < 0:
-            raise ValueError("Original goal and initial-state ranges must be valid.")
-        if self.failure_bound is not None and self.failure_bound <= 0:
-            raise ValueError("failure_bound must be positive or None.")
-        if self.cutoff is not None and (
-            not isinstance(self.cutoff, int) or self.cutoff < 1
-        ):
-            raise ValueError("cutoff must be positive or None.")
-
 
 def transition_labels(
     next_states, goals, physical_failure, external_cutoff, task: GoalTask
@@ -109,16 +84,7 @@ class GoalReach:
         return np.concatenate((self.state, self.desired_goal)).astype(np.float32)
 
     def step(self, action):
-        if self.done:
-            raise RuntimeError("Reset before stepping a finished goal episode.")
         action = np.asarray(action, dtype=np.float32)
-        if (
-            action.shape != (1,)
-            or not np.isfinite(action).all()
-            or (action < self.action_low).any()
-            or (action > self.action_high).any()
-        ):
-            raise ValueError("Action must be a finite one-vector within [-1,1].")
         position, velocity = self.state[:2]
         velocity = self.task.damping * velocity + self.task.acceleration * action[0]
         position = position + self.task.dt * velocity

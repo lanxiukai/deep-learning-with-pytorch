@@ -92,22 +92,6 @@ def evaluate(model, method, seed, phase=0):
 
 
 def main():
-    if (
-        not SEEDS
-        or not WARMUP >= BATCH_SIZE > 0
-        or not WARMUP < AUTO_RESTORE_STEP < REAL_STEPS
-    ):
-        raise ValueError(
-            "Require seeds, replay warmup and an intermediate recovery budget."
-        )
-    if (
-        min(TARGET_INTERVAL, EVALUATE_EVERY, RECORD_WINDOW, EVALUATION_EPISODES) < 1
-        or REAL_STEPS % EVALUATE_EVERY
-        or REAL_STEPS % RECORD_WINDOW
-    ):
-        raise ValueError(
-            "Use positive copy/evaluation intervals and aligned fixed report budgets."
-        )
     torch.set_num_threads(1)
     output = create_run(
         OUTPUT_DIR,

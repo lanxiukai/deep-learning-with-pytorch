@@ -13,19 +13,6 @@ class JointReplay:
         return len(self.episodes)
 
     def add(self, episode):
-        length = len(episode["rewards"])
-        if (
-            not 1 <= length <= self.horizon
-            or any(len(value) != length for value in episode.values())
-            or not (episode["terminated"][-1] or episode["truncated"][-1])
-        ):
-            raise ValueError(
-                "Store one aligned joint episode with a genuine end or declared cutoff."
-            )
-        if np.any(np.asarray(episode["terminated"])[:-1]) or np.any(
-            np.asarray(episode["truncated"])[:-1]
-        ):
-            raise ValueError("Joint episodes cannot cross a reset.")
         self.episodes.append(
             {name: np.array(value, copy=True) for name, value in episode.items()}
         )
@@ -64,6 +51,4 @@ class JointReplay:
         }
 
     def load_state_dict(self, state):
-        if state["capacity"] != self.capacity or state["horizon"] != self.horizon:
-            raise ValueError("Joint replay configuration differs from the checkpoint.")
         self.episodes = state["episodes"]

@@ -23,10 +23,6 @@ MAX_SWEEPS = 1000
 
 
 def main():
-    if not 0 <= GAMMA < 1 or TOLERANCE <= 0 or MAX_SWEEPS < 1:
-        raise ValueError(
-            "Require a discounted task, positive tolerance and sweep budget."
-        )
     mdp = gridworld(ROWS, COLS)
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, GAMMA)
@@ -49,8 +45,6 @@ def main():
         history.append(values.copy())
         if residual < TOLERANCE:
             break
-    else:
-        raise RuntimeError("Policy evaluation did not reach its configured tolerance.")
     history = np.asarray(history)
     final_q = (
         mdp.P

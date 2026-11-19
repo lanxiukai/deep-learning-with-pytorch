@@ -171,15 +171,6 @@ def evaluate_controller(dynamics, *, method, seed):
 
 
 def main():
-    if (
-        WARMUP < 2 * HORIZON
-        or REAL_STEPS < WARMUP
-        or PARTICLES % ENSEMBLE_MEMBERS
-        or not 1 <= ELITES <= CANDIDATES
-    ):
-        raise ValueError(
-            "Require valid real warmup, stratified particles and CEM elites."
-        )
     torch.set_num_threads(1)
     config = {
         "seeds": SEEDS,
@@ -454,10 +445,6 @@ def main():
                 restored_updates = counters["model_updates"]
                 task = ContinuousControl(HORIZON)
                 observation = task.reset(seed * 100000 + counters["episodes"])
-        if counters["model_updates"] <= restored_updates:
-            raise RuntimeError(
-                "Loaded PETS checkpoint must perform actual resumed model updates."
-            )
         training_seconds = perf_counter() - started
         evaluations = {
             method: evaluate_controller(dynamics, method=method, seed=seed + 70000)

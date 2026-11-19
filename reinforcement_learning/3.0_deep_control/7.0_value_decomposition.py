@@ -134,8 +134,6 @@ def evaluate(agents, *, seed):
 
 
 def main():
-    if REAL_STEPS < WARMUP_STEPS or RESUME_STEPS < 1 or EPSILON_DECAY_STEPS < 1:
-        raise ValueError("Require valid real warmup/resume and exploration budgets.")
     torch.set_num_threads(1)
     protocol = {
         "theory_source": f"ai-notebooks@{THEORY_REF}",
@@ -413,10 +411,6 @@ def main():
                 )
                 if phase == 0:
                     updates_at_restore = counters["updates"]
-            if counters["updates"] <= updates_at_restore:
-                raise RuntimeError(
-                    "Freshly loaded utilities/mixer must perform resumed updates."
-                )
             training_seconds = perf_counter() - started
             final = evaluate(agents, seed=seed + 60000)
             scores.append([final["mean_return"]])

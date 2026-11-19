@@ -49,10 +49,6 @@ def new_objects(method):
 
 
 def main():
-    if NUM_EPISODES < 1 or RESUME_EPISODES < 1 or VALUE_FIT_STEPS < 1:
-        raise ValueError(
-            "Training, resumed episodes and value fitting must be positive."
-        )
     torch.set_num_threads(1)
     output = create_run(
         OUTPUT_DIR,
@@ -158,10 +154,6 @@ def main():
                     counters["environment_steps"] += 1
                     obs, step = next_obs, step + 1
                     if terminated or truncated:
-                        if truncated:
-                            raise RuntimeError(
-                                "REINFORCE comparison requires complete true finite-task episodes."
-                            )
                         break
                 if method != "a2c":
                     # Actor stayed fixed during the complete episode.

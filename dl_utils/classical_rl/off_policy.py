@@ -20,35 +20,6 @@ def _fragment(q, policy, states, actions, rewards):
         np.asarray(actions),
         np.asarray(rewards, dtype=float),
     )
-    if (
-        q.ndim != 2
-        or policy.shape != q.shape
-        or not np.isfinite(q).all()
-        or not np.isfinite(policy).all()
-        or np.any(policy < 0)
-        or not np.allclose(policy.sum(axis=1), 1)
-    ):
-        raise ValueError(
-            "Q and target policy must be finite matching state-action tables."
-        )
-    if rewards.ndim != 1:
-        raise ValueError("Rewards must be a one-dimensional vector.")
-    length = len(rewards)
-    if (
-        length < 1
-        or not np.isfinite(rewards).all()
-        or states.shape != (length + 1,)
-        or actions.ndim != 1
-        or len(actions) not in (length, length + 1)
-    ):
-        raise ValueError("A fragment needs H rewards, H+1 states and H or H+1 actions.")
-    if (
-        states.dtype.kind not in "iu"
-        or actions.dtype.kind not in "iu"
-        or np.any((states < 0) | (states >= len(q)))
-        or np.any((actions[:length] < 0) | (actions[:length] >= q.shape[1]))
-    ):
-        raise ValueError("States and executed actions must be integer indices.")
     return q, policy, states, actions, rewards
 
 
@@ -72,25 +43,10 @@ def expected_trace_targets(
     TB ignores behavior probabilities entirely. A cutoff retains E_pi Q(S_H).
     """
     q, policy, states, actions, rewards = _fragment(q, policy, states, actions, rewards)
-    if (
-        not 0 <= gamma <= 1
-        or not 0 <= trace_decay <= 1
-        or kind not in ("expected", "retrace", "tree_backup")
-    ):
-        raise ValueError("Invalid trace operator or discount/decay.")
     length = len(rewards)
     selected = policy[states[:length], actions[:length]]
     if kind == "retrace":
         behavior = np.asarray(behavior_probabilities, dtype=float)
-        if (
-            behavior.ndim != 1
-            or len(behavior) < length
-            or not np.isfinite(behavior[:length]).all()
-            or np.any((behavior[:length] <= 0) | (behavior[:length] > 1))
-        ):
-            raise ValueError(
-                "Retrace needs recorded positive executed behavior probabilities."
-            )
         coefficients = trace_decay * np.minimum(1, selected / behavior[:length])
     elif kind == "tree_backup":
         coefficients = trace_decay * selected
@@ -135,27 +91,8 @@ def n_step_is_q_targets(
     Even fragments shorter than n produce one target for every executed start.
     """
     q, policy, states, actions, rewards = _fragment(q, policy, states, actions, rewards)
-    if (
-        isinstance(n_steps, bool)
-        or not isinstance(n_steps, int)
-        or n_steps < 1
-        or not 0 <= gamma <= 1
-    ):
-        raise ValueError("n_steps must be positive and gamma in [0,1].")
     length = len(rewards)
-    needed = length if terminated else length + 1
     behavior = np.asarray(behavior_probabilities, dtype=float)
-    if (
-        len(actions) < needed
-        or behavior.ndim != 1
-        or len(behavior) < needed
-        or not np.isfinite(behavior[:needed]).all()
-        or np.any((behavior[:needed] <= 0) | (behavior[:needed] > 1))
-        or np.any((actions[:needed] < 0) | (actions[:needed] >= q.shape[1]))
-    ):
-        raise ValueError(
-            "A nonterminal sampled bootstrap needs A_H and its behavior probability."
-        )
     targets, weights, spans = (
         np.empty(length),
         np.empty(length),
@@ -173,8 +110,4 @@ def n_step_is_q_targets(
         for index in range(time + 1, last_ratio + 1):
             weight *= policy[states[index], actions[index]] / behavior[index]
         weights[time], spans[time] = weight, end - time
-    if not np.isfinite(weights).all():
-        raise FloatingPointError(
-            "Ordinary IS product overflowed; ratios were not clipped."
-        )
     return targets, weights, spans

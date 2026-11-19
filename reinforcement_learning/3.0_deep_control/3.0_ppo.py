@@ -68,8 +68,6 @@ def new_objects():
 
 
 def main():
-    if min(NUM_ROLLOUTS, RESUME_ROLLOUTS, ROLLOUT_STEPS, EPOCHS, MINIBATCH_SIZE) < 1:
-        raise ValueError("All collection and learner budgets must be positive.")
     torch.set_num_threads(1)
     output = create_run(
         OUTPUT_DIR,

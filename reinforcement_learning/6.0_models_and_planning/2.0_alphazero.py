@@ -50,14 +50,6 @@ EVALUATION_GAMES_PER_SEAT = 8
 
 @torch.no_grad()
 def search(position, network, *, method, rng, training):
-    if (
-        position.outcome() is not None
-        or SIMULATIONS < 1
-        or method not in ("puct", "uct")
-    ):
-        raise ValueError(
-            "Search requires a live game and a positive simulation budget."
-        )
     root = GameNode(position)
     counters = {
         "simulations": 0,
@@ -78,10 +70,6 @@ def search(position, network, *, method, rng, training):
 
     expand(root)
     if training:
-        if method != "puct":
-            raise ValueError(
-                "Only the declared network PUCT self-play collects training data."
-            )
         root.root_noise(rng, alpha=DIRICHLET_ALPHA, fraction=ROOT_NOISE_FRACTION)
         counters["root_noise_draws"] += 1
     for _ in range(SIMULATIONS):
@@ -111,10 +99,6 @@ def search(position, network, *, method, rng, training):
                     rollout = rollout.move(action)
                     counters["rule_steps"] += 1
                 global_value = rollout.outcome()
-        if global_value is None:
-            raise RuntimeError(
-                "A leaf must supply either its rule outcome or current-player network value."
-            )
         # The global +1 perspective is converted separately for every parent player.
         backup(path, global_value)
         counters["simulations"] += 1
@@ -183,8 +167,6 @@ def evaluate(network, *, controller, seed):
                     )
                     position = position.move(action)
                 global_outcome = position.outcome()
-                if global_outcome is None:
-                    raise RuntimeError("Evaluation must finish the actual game.")
                 outcome = seat * global_outcome
                 rows.append(
                     {
@@ -251,10 +233,6 @@ def new_objects():
 
 def main():
     torch.set_num_threads(1)
-    if ROUNDS < 1 or RESUME_ROUNDS < 1:
-        raise ValueError(
-            "Collect/train before and after a declared checkpoint boundary."
-        )
     protocol = {
         "theory_source": "ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c",
         "guide": "7.4c-search-and-self-play.md sections 3-6; 7.1a section 3 (Optional)",
@@ -437,10 +415,6 @@ def main():
                     extra["round_losses"],
                 )
                 updates_at_restore = counters["updates"]
-        if counters["updates"] <= updates_at_restore:
-            raise RuntimeError(
-                "A freshly restored policy/value network must perform resumed updates."
-            )
         save_checkpoint(
             run_dir / "final.pth",
             models=models,

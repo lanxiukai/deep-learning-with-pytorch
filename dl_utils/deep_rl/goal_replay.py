@@ -12,8 +12,6 @@ from dl_utils.deep_rl.goal_env import GoalTask, transition_labels
 
 class GoalEpisodeReplay:
     def __init__(self, task: GoalTask, capacity_episodes=256):
-        if capacity_episodes < 1:
-            raise ValueError("capacity_episodes must be positive.")
         self.task, self.capacity_episodes = task, capacity_episodes
         self.episodes = []
 
@@ -31,46 +29,13 @@ class GoalEpisodeReplay:
             "physical_failure": np.array(physical_failure, dtype=bool, copy=True),
             "truncated": np.array(truncated, dtype=bool, copy=True),
         }
-        length = len(data["actions"])
-        if (
-            length < 1
-            or data["states"].shape != (length + 1, 3)
-            or data["actions"].shape != (length, 1)
-            or data["goal"].shape != (1,)
-        ):
-            raise ValueError(
-                "Replay needs raw states[T+1,3], actions[T,1] and one original goal."
-            )
-        if any(
-            data[key].shape != (length,)
-            for key in ("rewards", "physical_failure", "truncated")
-        ):
-            raise ValueError(
-                "Scalar transition records must match the real episode length."
-            )
-        if any(not np.isfinite(value).all() for value in data.values()):
-            raise ValueError("Raw goal episodes must be finite.")
-        if not np.isclose(data["states"][0, 2], 1) or not np.allclose(
-            np.diff(data["states"][:, 2]), -1 / self.task.horizon, atol=1e-6
-        ):
-            raise ValueError(
-                "Replay must begin at reset and preserve the real time sequence."
-            )
-        expected, success, terminated, cutoffs = transition_labels(
+        _, success, terminated, cutoffs = transition_labels(
             data["states"][1:],
             data["goal"],
             data["physical_failure"],
             data["truncated"],
             self.task,
         )
-        if (
-            not np.array_equal(expected, data["rewards"])
-            or (terminated | cutoffs)[:-1].any()
-            or not (terminated | cutoffs)[-1]
-        ):
-            raise ValueError(
-                "Raw rewards and the episode's physical/time boundary must match the task."
-            )
         data["success"], data["terminated"], data["truncated"] = (
             success,
             terminated,
@@ -83,10 +48,6 @@ class GoalEpisodeReplay:
             self.episodes.pop(0)
 
     def sample(self, batch_size: int, rng, relabel_rng, *, replay_k=4):
-        if not self.episodes or batch_size < 1 or replay_k < 0:
-            raise ValueError(
-                "Sample a positive batch from nonempty replay with replay_k>=0."
-            )
         episode_indices = rng.integers(len(self.episodes), size=batch_size)
         times = np.array(
             [
@@ -162,11 +123,6 @@ class GoalEpisodeReplay:
         )
 
     def load_state_dict(self, state):
-        if (
-            state["task"] != asdict(self.task)
-            or state["capacity_episodes"] != self.capacity_episodes
-        ):
-            raise ValueError("Checkpoint goal task and replay capacity must match.")
         self.episodes = copy.deepcopy(state["episodes"])
         for episode in self.episodes:
             for values in episode.values():

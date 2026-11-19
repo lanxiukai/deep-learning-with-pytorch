@@ -16,16 +16,6 @@ class NormalizedGaussianPolicy(nn.Module):
         super().__init__()
         mean = torch.as_tensor(observation_mean, dtype=torch.float32)
         std = torch.as_tensor(observation_std, dtype=torch.float32)
-        if (
-            mean.ndim != 1
-            or mean.shape != std.shape
-            or not torch.isfinite(mean).all()
-            or not torch.isfinite(std).all()
-            or not torch.all(std > 0)
-        ):
-            raise ValueError(
-                "Normalization needs finite matching vectors and positive scales."
-            )
         self.register_buffer("observation_mean", mean)
         self.register_buffer("observation_std", std)
         self.distribution = SquashedGaussianActor(

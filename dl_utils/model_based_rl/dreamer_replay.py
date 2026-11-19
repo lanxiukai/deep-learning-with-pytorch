@@ -16,8 +16,6 @@ class EpisodeReplay:
     """
 
     def __init__(self, observation_dim: int, num_actions: int, capacity=1000, seed=0):
-        if capacity < 1:
-            raise ValueError("capacity must be positive.")
         self.observation_dim, self.num_actions, self.capacity = (
             observation_dim,
             num_actions,
@@ -33,52 +31,6 @@ class EpisodeReplay:
 
     def add(self, episode):
         episode = {key: np.asarray(value).copy() for key, value in episode.items()}
-        required = {
-            "observation",
-            "previous_action",
-            "reward",
-            "is_first",
-            "is_last",
-            "is_terminal",
-            "truncated",
-        }
-        if set(episode) != required:
-            raise ValueError(
-                "An episode must contain exactly the arrival-aligned replay fields."
-            )
-        length = len(episode["reward"])
-        if (
-            length < 2
-            or episode["observation"].shape != (length, self.observation_dim)
-            or episode["previous_action"].shape != (length, self.num_actions)
-        ):
-            raise ValueError(
-                "An episode needs an initial observation and at least one real transition."
-            )
-        if any(
-            episode[key].shape != (length,)
-            for key in required - {"observation", "previous_action"}
-        ):
-            raise ValueError("Scalar replay fields must match the episode length.")
-        first, last = episode["is_first"].astype(bool), episode["is_last"].astype(bool)
-        terminal, truncated = (
-            episode["is_terminal"].astype(bool),
-            episode["truncated"].astype(bool),
-        )
-        if not first[0] or first[1:].any() or not last[-1] or last[:-1].any():
-            raise ValueError(
-                "Each stored episode must begin at a real reset and end at exactly one boundary."
-            )
-        if (terminal & truncated).any() or not np.array_equal(
-            last, terminal | truncated
-        ):
-            raise ValueError(
-                "Terminal and cutoff identities must remain separate and match the last flag."
-            )
-        if episode["reward"][0] != 0 or np.any(episode["previous_action"][0] != 0):
-            raise ValueError("Reset reward and previous action must be zero.")
-        if any(not np.isfinite(value).all() for value in episode.values()):
-            raise ValueError("Replay fields must be finite.")
         if len(self.episodes) == self.capacity:
             removed = next(iter(self.episodes))
             del self.episodes[removed]
@@ -88,8 +40,6 @@ class EpisodeReplay:
         self.next_id += 1
 
     def sample(self, batch_size: int):
-        if not self.episodes or batch_size < 1:
-            raise ValueError("Sample a positive batch from nonempty replay.")
         indices = []
         while self.online and len(indices) < batch_size:
             indices.append(self.online.popleft())
@@ -127,12 +77,6 @@ class EpisodeReplay:
         )
 
     def load_state_dict(self, state):
-        if (state["observation_dim"], state["num_actions"], state["capacity"]) != (
-            self.observation_dim,
-            self.num_actions,
-            self.capacity,
-        ):
-            raise ValueError("Replay shape/capacity must match the saved boundary.")
         state = copy.deepcopy(state)
         self.episodes = state["episodes"]
         self.online = deque(state["online"])

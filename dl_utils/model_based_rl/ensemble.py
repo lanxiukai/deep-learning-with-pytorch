@@ -71,13 +71,6 @@ class ProbabilisticEnsemble(nn.Module):
 
     @torch.no_grad()
     def sample(self, observations, actions, member_ids, *, generator):
-        if len(member_ids) != len(observations) or (
-            len(member_ids)
-            and (member_ids.min() < 0 or member_ids.max() >= self.num_members)
-        ):
-            raise ValueError(
-                "One valid ensemble member is required per state particle."
-            )
         successors = torch.empty_like(observations)
         calls = 0
         for member in range(self.num_members):

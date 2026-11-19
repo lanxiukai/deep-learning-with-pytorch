@@ -28,22 +28,11 @@ THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def main():
-    if (
-        NUM_RUNS < 2
-        or NUM_STEPS < 1
-        or RECORD_EVERY < 1
-        or NUM_STEPS % RECORD_EVERY
-        or STEP_SIZE <= 0
-        or not 0 <= GAMMA < 1
-    ):
-        raise ValueError("Require positive aligned budgets and a discounted TD step.")
     features = np.zeros((7, 8))
     features[np.arange(6), np.arange(6)] = 2
     features[:6, 7] = 1
     features[6, 6:] = [1, 2]
     initial = np.asarray(INITIAL_WEIGHTS, dtype=float)
-    if initial.shape != (8,) or not np.isfinite(initial).all():
-        raise ValueError("The eight initial weights must be finite.")
     output = create_run(
         OUTPUT_DIR,
         {

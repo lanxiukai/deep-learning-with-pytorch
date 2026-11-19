@@ -123,10 +123,6 @@ class TemporalUNet(nn.Module):
         )
 
     def forward(self, actions, timestep, observations, *, encoded=False):
-        if actions.shape[1] % 2:
-            raise ValueError(
-                "Prediction horizon must be even for this one-level U-Net."
-            )
         condition = self.encode_condition(observations, timestep, encoded=encoded)
         skip = self.encoder(actions.transpose(1, 2), condition)
         hidden = self.middle(self.downsample(skip), condition)

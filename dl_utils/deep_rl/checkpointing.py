@@ -10,8 +10,6 @@ from dl_utils.training.checkpoints import (
 def save_checkpoint(
     path, *, models, optimizers, counters, boundary, rngs=None, replay=None, extra=None
 ):
-    if boundary not in ("episode", "update"):
-        raise ValueError("Declare an episode or update boundary.")
     training_state = {
         "counters": dict(counters),
         "rngs": {name: rng.bit_generator.state for name, rng in (rngs or {}).items()},
@@ -44,12 +42,8 @@ def load_checkpoint(path, *, models, optimizers, boundary, rngs=None, replay=Non
         },
     )
     state = checkpoint["training_state"]
-    if set(state["rngs"]) != set(rngs or {}):
-        raise ValueError("The saved and supplied local RNG names must match.")
     for name, rng in (rngs or {}).items():
         rng.bit_generator.state = state["rngs"][name]
     if replay is not None:
-        if state["replay"] is None:
-            raise ValueError("The checkpoint does not contain replay.")
         replay.load_state_dict(state["replay"])
     return state

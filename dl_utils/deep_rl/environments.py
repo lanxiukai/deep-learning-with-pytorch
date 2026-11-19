@@ -23,22 +23,6 @@ class ContinuousControl:
     ):
         self.action_low = np.asarray(action_low, dtype=np.float32)
         self.action_high = np.asarray(action_high, dtype=np.float32)
-        if (
-            self.action_low.shape != (2,)
-            or self.action_high.shape != (2,)
-            or not np.isfinite(self.action_low).all()
-            or not np.isfinite(self.action_high).all()
-            or np.any(self.action_high <= self.action_low)
-        ):
-            raise ValueError("Use two finite, strictly ordered action bounds.")
-        if (
-            isinstance(horizon, bool)
-            or not isinstance(horizon, int)
-            or horizon < 1
-            or not np.isfinite(dt)
-            or dt <= 0
-        ):
-            raise ValueError("horizon must be positive and dt finite and positive.")
         self.action_dim = 2
         self.horizon, self.dt = horizon, dt
         self._rng = np.random.default_rng()
@@ -56,20 +40,6 @@ class ContinuousControl:
 
     def _validate(self, observations, actions):
         observations, actions = np.asarray(observations), np.asarray(actions)
-        if (
-            observations.shape[-1:] != (4,)
-            or actions.shape[-1:] != (2,)
-            or observations.shape[:-1] != actions.shape[:-1]
-            or not np.isfinite(observations).all()
-            or not np.isfinite(actions).all()
-        ):
-            raise ValueError(
-                "Expected finite matching [...,4] observations and [...,2] actions."
-            )
-        if np.any(actions < self.action_low - 1e-6) or np.any(
-            actions > self.action_high + 1e-6
-        ):
-            raise ValueError("Action lies outside the declared bounds.")
         return observations, actions
 
     def transition_fn(self, observations, actions):
@@ -86,11 +56,6 @@ class ContinuousControl:
     def reward_fn(self, observations, actions, next_observations):
         _, actions = self._validate(observations, actions)
         next_observations = np.asarray(next_observations)
-        if (
-            next_observations.shape != np.asarray(observations).shape
-            or not np.isfinite(next_observations).all()
-        ):
-            raise ValueError("next_observations must match the finite input shape.")
         return (
             1.0
             - 0.5 * (next_observations[..., :2] ** 2).sum(axis=-1)
@@ -100,14 +65,10 @@ class ContinuousControl:
 
     def termination_fn(self, observations):
         observations = np.asarray(observations)
-        if observations.shape[-1:] != (4,) or not np.isfinite(observations).all():
-            raise ValueError("Expected finite [...,4] observations.")
         return (np.abs(observations[..., :2]) > 3).any(axis=-1)
 
     def expert(self, observations):
         observations = np.asarray(observations)
-        if observations.shape[-1:] != (4,) or not np.isfinite(observations).all():
-            raise ValueError("Expected finite [...,4] observations.")
         position, velocity = observations[..., :2], observations[..., 2:]
         return np.clip(
             -2 * position - 1.2 * velocity - 0.25 * np.sin(position),
@@ -116,11 +77,7 @@ class ContinuousControl:
         ).astype(np.float32)
 
     def step(self, action):
-        if self._finished:
-            raise RuntimeError("reset() is required before another step.")
         action = np.asarray(action, dtype=np.float32)
-        if action.shape != (2,):
-            raise ValueError("One environment action must have shape (2,).")
         old_state = self._state
         self._state = self.transition_fn(old_state, action)
         reward = float(self.reward_fn(old_state, action, self._state))
@@ -143,12 +100,6 @@ class DiscreteBalance:
     num_actions = 3
 
     def __init__(self, horizon=80, cutoff=None):
-        if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
-            raise ValueError("horizon must be a positive integer.")
-        if cutoff is not None and (
-            not isinstance(cutoff, int) or not 0 < cutoff < horizon
-        ):
-            raise ValueError("cutoff must be an earlier positive sampling limit.")
         self.horizon, self.cutoff = horizon, cutoff
         self._rng = np.random.default_rng()
         self._state = np.zeros(2)
@@ -173,10 +124,6 @@ class DiscreteBalance:
         )
 
     def step(self, action):
-        if self._finished:
-            raise RuntimeError("reset() is required before another step.")
-        if not isinstance(action, (int, np.integer)) or not 0 <= action < 3:
-            raise ValueError("Action must be an integer in {0,1,2}.")
         x, velocity = self._state
         force = float(action - 1)
         velocity = 0.92 * velocity + 0.15 * (0.25 * x + force)
@@ -213,10 +160,6 @@ class CueMemory:
     discrete = True
 
     def __init__(self, delay: int = 4, cutoff: int | None = None):
-        if isinstance(delay, bool) or not isinstance(delay, int) or delay < 2:
-            raise ValueError("delay must be an integer of at least two.")
-        if cutoff is not None and (not isinstance(cutoff, int) or cutoff < 1):
-            raise ValueError("cutoff must be positive or None.")
         self.delay, self.cutoff = delay, cutoff
         self.rng = np.random.default_rng()
         self.done = True
@@ -242,14 +185,6 @@ class CueMemory:
         )
 
     def step(self, action):
-        if self.done:
-            raise RuntimeError("Reset before stepping a finished episode.")
-        if (
-            isinstance(action, bool)
-            or not isinstance(action, (int, np.integer))
-            or not 0 <= action < 2
-        ):
-            raise ValueError("action must be integer 0 or 1.")
         decision = self.time == self.delay
         success = decision and action == self.cue
         reward = (1.0 if success else -1.0) if decision else 0.0

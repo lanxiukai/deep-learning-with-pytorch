@@ -25,8 +25,6 @@ def particle_returns(
     the fixed PETS TSinf reference. Known reward and true termination functions
     operate on physical states. No true environment dynamics are queried.
     """
-    if particles < 1 or particles % model.num_members:
-        raise ValueError("Particle count must be a positive multiple of ensemble size.")
     candidates, horizon, action_dim = sequences.shape
     states = (
         torch.as_tensor(observation, dtype=torch.float32)

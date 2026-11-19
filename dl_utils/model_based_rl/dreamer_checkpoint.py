@@ -19,10 +19,6 @@ def save_checkpoint(
     at_episode_boundary: bool,
     history=(),
 ):
-    if not at_episode_boundary:
-        raise ValueError(
-            "Environment state is not saved; checkpoints require a completed episode and update boundary."
-        )
     payload = {
         "schema": 1,
         "boundary": "Between complete episodes and complete optimizer updates",
@@ -52,17 +48,6 @@ def save_checkpoint(
 def load_checkpoint(path: Path, model, optimizer, replay, generators, numpy_generators):
     # These are locally generated training checkpoints, including replay arrays.
     payload = torch.load(path, map_location="cpu", weights_only=False)
-    if payload["schema"] != 1 or payload["config"] != asdict(model.config):
-        raise ValueError(
-            "Checkpoint schema and selected model configuration must match."
-        )
-    if (
-        payload["generators"].keys() != generators.keys()
-        or payload["numpy_generators"].keys() != numpy_generators.keys()
-    ):
-        raise ValueError(
-            "All saved RNG streams must be supplied for boundary recovery."
-        )
     model.load_state_dict(payload["model"])
     optimizer.load_state_dict(payload["optimizer"])
     replay.load_state_dict(payload["replay"])

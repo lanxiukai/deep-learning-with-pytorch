@@ -47,21 +47,6 @@ HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
-    if (
-        min(
-            NUM_RUNS,
-            NUM_EPISODES,
-            MAX_EPISODE_STEPS,
-            EVALUATION_EPISODES,
-            EVALUATION_MAX_STEPS,
-        )
-        < 1
-        or not 0 <= GAMMA < 1
-        or not 0 < ALPHA <= 1
-        or not 0 <= EPSILON <= 1
-        or any(not 0 <= decay <= 1 for _, decay, _ in METHODS.values())
-    ):
-        raise ValueError("Invalid control, trace or evaluation configuration.")
     mdp = cliff_walking(ROWS, COLS)
     output = create_run(
         OUTPUT_DIR,

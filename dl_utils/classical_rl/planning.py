@@ -63,8 +63,6 @@ class DeterministicModel:
 
     def transition(self, state: int, action: int) -> tuple[int, float, bool]:
         next_state = int(self.next_states[state, action])
-        if next_state < 0:
-            raise ValueError("The requested state-action pair has no model.")
         return (
             next_state,
             float(self.rewards[state, action]),
@@ -126,8 +124,6 @@ def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
     elif layout == "blocking":
         walls = {(3, col) for col in (range(1, 9) if changed else range(8))}
         start, goal = (5, 3), (0, 8)
-    else:
-        raise ValueError("layout must be stationary, shortcut, or blocking.")
     states = rows * cols
     transitions = np.zeros((states, 4, states))
     rewards = np.zeros_like(transitions)

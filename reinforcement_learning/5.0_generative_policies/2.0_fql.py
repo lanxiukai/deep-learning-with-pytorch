@@ -49,8 +49,6 @@ RESUME_FROM = {}
 
 def main():
     torch.set_num_threads(1)
-    if TARGET_Q_AGGREGATION not in ("mean", "min"):
-        raise ValueError("Target aggregation must be explicitly mean or min.")
     dataset = load_dataset(DATA_DIR)
     config = {
         "seeds": SEEDS,
@@ -134,10 +132,6 @@ def main():
                     rngs={"batch": batch_rng},
                 )
                 extra = state["extra"]
-                if extra["recipe"] != recipe:
-                    raise ValueError(
-                        "Resume recipe must match all FQL/data/gradient choices."
-                    )
                 generator.set_state(extra["generator_state"])
                 history, components, start = (
                     extra["history"],

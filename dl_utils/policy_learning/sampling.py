@@ -80,8 +80,6 @@ class ActionDDPM:
 
 @torch.no_grad()
 def integrate_flow(teacher, observations, noise, *, steps: int):
-    if steps < 1:
-        raise ValueError("Flow integration requires at least one complete Euler step.")
     actions = noise.clone()
     for index in range(steps):
         time = torch.full(
@@ -93,12 +91,4 @@ def integrate_flow(teacher, observations, noise, *, steps: int):
 
 def execution_window(actions, *, observation_horizon: int, execution_horizon: int):
     start = observation_horizon - 1
-    if (
-        start < 0
-        or execution_horizon < 1
-        or start + execution_horizon > actions.shape[-2]
-    ):
-        raise ValueError(
-            "Require observation_horizon-1+execution_horizon <= prediction_horizon."
-        )
     return actions[..., start : start + execution_horizon, :]

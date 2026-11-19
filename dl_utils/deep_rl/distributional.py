@@ -18,8 +18,6 @@ class QuantileQ(nn.Module):
 
     def __init__(self, observation_dim, num_actions, num_quantiles=32, hidden_dim=64):
         super().__init__()
-        if num_actions < 1 or num_quantiles < 2:
-            raise ValueError("Use at least one action and two quantile positions.")
         self.num_actions = num_actions
         self.num_quantiles = num_quantiles
         # Exactly the existing scalar DQN feature trunk; only the head grows.
@@ -45,21 +43,6 @@ def quantile_huber_loss(prediction: Tensor, target: Tensor, taus: Tensor, kappa=
     The indicator and target locations are fixed labels; the prediction index
     selects tau. Matching only diagonal quantiles defines a different loss.
     """
-    if (
-        prediction.ndim != 2
-        or target.ndim != 2
-        or prediction.shape[0] != target.shape[0]
-        or taus.shape != (prediction.shape[1],)
-    ):
-        raise ValueError("Need prediction[B,K], target[B,K_target] and taus[K].")
-    if (
-        not kappa > 0
-        or not torch.isfinite(torch.tensor(kappa))
-        or not ((taus > 0) & (taus < 1)).all()
-    ):
-        raise ValueError(
-            "kappa must be finite positive and quantile levels inside (0,1)."
-        )
     residual = target.detach()[:, None, :] - prediction[:, :, None]
     magnitude = residual.abs()
     huber = torch.where(
@@ -76,8 +59,6 @@ def quantile_targets(target_network, next_observations, rewards, terminated, gam
     True terminal rows retain only their reward and do not query successors;
     external cutoffs remain live. This is not a Double-DQN variant.
     """
-    if rewards.ndim != 2 or rewards.shape[1] != 1 or terminated.shape != rewards.shape:
-        raise ValueError("Rewards and termination flags must have shape [B,1].")
     result = rewards.expand(-1, target_network.num_quantiles).clone()
     live = ~terminated[:, 0].bool()
     if live.any():

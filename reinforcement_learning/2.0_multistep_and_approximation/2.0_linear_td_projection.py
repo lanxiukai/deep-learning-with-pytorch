@@ -34,19 +34,6 @@ THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
 
 
 def main():
-    if (
-        NUM_RUNS < 2
-        or NUM_STEPS < 1
-        or RECORD_EVERY < 1
-        or NUM_STEPS % RECORD_EVERY
-        or not 0 <= GAMMA < 1
-        or STEP_SIZE <= 0
-        or DECAY_SCALE <= 0
-        or not 0.5 < DECAY_POWER <= 1
-    ):
-        raise ValueError(
-            "Require positive aligned budgets and a valid diminishing TD step size."
-        )
     transition = np.asarray(TRANSITIONS, dtype=float)
     features = np.asarray(FEATURES, dtype=float)
     reward = np.asarray(REWARDS, dtype=float)
@@ -60,12 +47,6 @@ def main():
     stationary_system = transition.T - np.eye(3)
     stationary_system[-1] = 1
     distribution = np.linalg.solve(stationary_system, [0, 0, 1])
-    if not np.allclose(distribution @ transition, distribution) or np.any(
-        distribution <= 0
-    ):
-        raise ValueError(
-            "The configured chain needs a positive stationary distribution."
-        )
     gram = features.T @ (distribution[:, None] * features)
     A = features.T @ (
         distribution[:, None] * ((np.eye(3) - GAMMA * transition) @ features)

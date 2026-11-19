@@ -57,8 +57,6 @@ class FrozenDataset:
 def split_trajectories(episode_ids, *, seed: int):
     """70/15/15 split by complete episode, with all three sets nonempty."""
     episodes = np.unique(episode_ids)
-    if len(episodes) < 7:
-        raise ValueError("At least seven complete trajectories are required.")
     episodes = np.random.default_rng(seed).permutation(episodes)
     train_end = min(len(episodes) - 2, int(0.7 * len(episodes)))
     validation_end = min(
@@ -112,8 +110,6 @@ def collect_mixed_dataset(
     Each episode keeps its behavior class. Reset observations are never used as
     predecessor-episode successors. Noise is in physical action units.
     """
-    if min(expert_fraction, noisy_fraction, 1 - expert_fraction - noisy_fraction) < 0:
-        raise ValueError("Behavior fractions must define a probability distribution.")
     rng = np.random.default_rng(seed)
     arrays = {name: [] for name in FIELDS if name != "split"}
     qualities = []
@@ -216,14 +212,6 @@ def load_dataset(directory: Path) -> FrozenDataset:
     with np.load(directory / "dataset.npz", allow_pickle=False) as source:
         arrays = {name: np.array(source[name], copy=True) for name in source.files}
     metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
-    if any(name not in arrays for name in FIELDS):
-        raise ValueError("Dataset is missing required transition fields.")
-    size = len(arrays["rewards"])
-    if any(len(array) != size for array in arrays.values()):
-        raise ValueError("Every transition array must have the same leading dimension.")
-    for episode in np.unique(arrays["episode_ids"]):
-        if len(np.unique(arrays["split"][arrays["episode_ids"] == episode])) != 1:
-            raise ValueError("A trajectory crosses dataset splits.")
     for array in arrays.values():
         array.setflags(write=False)
     return FrozenDataset(arrays, metadata)

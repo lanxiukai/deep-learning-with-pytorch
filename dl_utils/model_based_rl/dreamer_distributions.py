@@ -36,10 +36,6 @@ def categorical_kl(first: Tensor, second: Tensor) -> Tensor:
 
 
 def symexp_bins(count: int = 255) -> Tensor:
-    if count < 3 or count % 2 != 1:
-        raise ValueError(
-            "This selected profile uses an odd bin count of at least three."
-        )
     negative = symexp(torch.linspace(-20, 0, (count + 1) // 2))
     return torch.cat((negative, -negative[:-1].flip(0)))
 
@@ -86,12 +82,6 @@ def lambda_return(
     separately determines bootstrapping. A cutoff therefore retains bootstrap
     without joining the reset episode. The final reward is never discarded.
     """
-    if (
-        rewards.shape != continuation.shape
-        or rewards.shape != bootstrap.shape
-        or rewards.shape != last.shape
-    ):
-        raise ValueError("Return inputs must have matching [batch,time] shapes.")
     carry, targets = bootstrap[:, -1], []
     for time in range(rewards.shape[1] - 2, -1, -1):
         live = discount * continuation[:, time + 1]

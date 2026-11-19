@@ -34,29 +34,6 @@ EVALUATION_MAX_STEPS = 200
 
 
 def main():
-    for name, value in (
-        ("NUM_RUNS", NUM_RUNS),
-        ("NUM_EPISODES", NUM_EPISODES),
-        ("MAX_EPISODE_STEPS", MAX_EPISODE_STEPS),
-        ("EVALUATION_EPISODES", EVALUATION_EPISODES),
-        ("EVALUATION_MAX_STEPS", EVALUATION_MAX_STEPS),
-    ):
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"{name} must be a positive integer.")
-    if isinstance(SEED, bool) or not isinstance(SEED, int) or SEED < 0:
-        raise ValueError("SEED must be a nonnegative integer.")
-    if not np.isfinite(GAMMA) or not 0 <= GAMMA <= 1:
-        raise ValueError("GAMMA must lie in [0, 1].")
-    if not np.isfinite(ALPHA) or not 0 < ALPHA <= 1:
-        raise ValueError("ALPHA must lie in (0, 1].")
-    if not np.isfinite(EPSILON) or not 0 <= EPSILON <= 1:
-        raise ValueError("EPSILON must lie in [0, 1].")
-    if (
-        not N_STEPS
-        or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in N_STEPS)
-        or len(set(N_STEPS)) != len(N_STEPS)
-    ):
-        raise ValueError("N_STEPS must contain distinct positive integers.")
     mdp = cliff_walking(ROWS, COLS)
     output = create_run(
         OUTPUT_DIR,

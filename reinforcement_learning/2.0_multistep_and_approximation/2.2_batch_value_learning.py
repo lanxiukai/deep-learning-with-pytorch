@@ -56,25 +56,6 @@ def make_task():
 
 
 def main():
-    if (
-        min(
-            NUM_RUNS,
-            NUM_TRANSITIONS,
-            TD_PASSES,
-            LSPI_MAX_ROUNDS,
-            FQI_MAX_ROUNDS,
-            EVALUATION_EPISODES,
-            EVALUATION_STEPS,
-        )
-        < 1
-        or not 0 <= GAMMA < 1
-        or RIDGE < 0
-        or TD_ALPHA <= 0
-        or TD_DECAY_SCALE <= 0
-        or not 0.5 < TD_DECAY_POWER <= 1
-        or FQI_TOLERANCE <= 0
-    ):
-        raise ValueError("Invalid fixed-data, solver or TD configuration.")
     mdp = make_task()
     prediction_features = np.asarray(PREDICTION_FEATURES)
     x = np.array([-1.0, 0.0, 1.0])
@@ -261,10 +242,6 @@ def main():
         # Same-data tabular FQI: complete old-Q labels precede each full regression.
         pair_counts = np.zeros((3, 2), dtype=int)
         np.add.at(pair_counts, (states, actions), 1)
-        if np.any(pair_counts == 0):
-            raise ValueError(
-                "The fixed dataset lacks a state-action pair; no coverage is invented."
-            )
         q_fqi = np.zeros((3, 2))
         fqi_history = [q_fqi.copy()]
         fqi_converged = False

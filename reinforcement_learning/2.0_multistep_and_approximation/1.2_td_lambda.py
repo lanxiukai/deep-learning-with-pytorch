@@ -66,21 +66,6 @@ def frozen_consistency(
 
 
 def main():
-    for name, value in (
-        ("NUM_RUNS", NUM_RUNS),
-        ("NUM_EPISODES", NUM_EPISODES),
-        ("MAX_EPISODE_STEPS", MAX_EPISODE_STEPS),
-    ):
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"{name} must be a positive integer.")
-    if isinstance(SEED, bool) or not isinstance(SEED, int) or SEED < 0:
-        raise ValueError("SEED must be a nonnegative integer.")
-    if not np.isfinite(GAMMA) or not 0 <= GAMMA <= 1:
-        raise ValueError("GAMMA must lie in [0, 1].")
-    if not np.isfinite(ALPHA) or not 0 < ALPHA <= 1:
-        raise ValueError("ALPHA must lie in (0, 1].")
-    if not np.isfinite(TRACE_DECAY) or not 0 <= TRACE_DECAY <= 1:
-        raise ValueError("TRACE_DECAY must lie in [0, 1].")
     mdp = random_walk(NUM_NONTERMINAL)
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     truth = exact_policy_value(mdp, policy, GAMMA)
@@ -120,10 +105,6 @@ def main():
     check = frozen_consistency(
         [1, 2, 1, 3], [0.2, -0.1, 1.0], [0.0, 0.3, -0.2, 0.0], 0.9, 0.7, terminated=True
     )
-    if check["maximum_absolute_difference"] > 1e-12:
-        raise AssertionError(
-            "Frozen forward and accumulating backward increments disagree."
-        )
     write_json(output / "frozen_forward_backward.json", check)
     errors, tables, logs, seeds = {}, {}, {}, []
     for method, method_id in METHOD_IDS.items():

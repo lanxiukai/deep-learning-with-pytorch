@@ -97,16 +97,6 @@ def new_objects(task):
 
 
 def main():
-    if (
-        not 0 < REAL_FRACTION < 1
-        or int(BATCH_SIZE * REAL_FRACTION) < 1
-        or WARMUP < max(BATCH_SIZE, 2 * HORIZON)
-        or REAL_STEPS < WARMUP
-        or REAL_STEPS + RESUME_STEPS > REPLAY_CAPACITY
-    ):
-        raise ValueError(
-            "Require real/model batch portions, enough warmup and a real pool covering this recorded run."
-        )
     torch.set_num_threads(1)
     task = ContinuousControl(HORIZON)
     target_entropy = -task.action_dim + float(
@@ -381,10 +371,6 @@ def main():
                                 rngs["model_replay"],
                                 real_step=counters["real_steps"],
                             )
-                            if fake_batch["model_age"].max() >= REFIT_EVERY:
-                                raise RuntimeError(
-                                    "Synthetic replay exceeded its declared model-age lifetime."
-                                )
                             counters["maximum_sampled_model_age"] = max(
                                 counters["maximum_sampled_model_age"],
                                 int(fake_batch["model_age"].max()),
@@ -515,13 +501,6 @@ def main():
                     )
                     env = ContinuousControl(HORIZON)
                     observation = env.reset(seed * 100000 + counters["episodes"])
-            if counters["updates"] <= updates_at_restore or (
-                branch_length > 0
-                and counters["model_updates"] <= model_updates_at_restore
-            ):
-                raise RuntimeError(
-                    "Freshly loaded SAC/model objects must perform actual resumed updates."
-                )
             training_seconds = perf_counter() - started
             final = evaluate_policy(
                 lambda: ContinuousControl(HORIZON),

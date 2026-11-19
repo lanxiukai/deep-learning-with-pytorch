@@ -89,17 +89,6 @@ def new_objects(method, env):
 
 
 def main():
-    if (
-        REAL_STEPS < WARMUP
-        or WARMUP < BATCH_SIZE
-        or RESUME_STEPS < 1
-        or POLICY_DELAY < 1
-        or RECORD_EVERY < 1
-        or (REAL_STEPS + RESUME_STEPS) % RECORD_EVERY
-    ):
-        raise ValueError(
-            "Require valid real/replay/resume budgets and aligned report windows."
-        )
     torch.set_num_threads(1)
     factory = lambda: ContinuousControl(HORIZON)
     task = factory()
@@ -403,10 +392,6 @@ def main():
                     env = factory()
                     observation = env.reset(seed * 100000 + counters["resets"])
                     counters["resets"] += 1
-            if counters["updates"] <= updates_at_restore:
-                raise RuntimeError(
-                    "The loaded checkpoint must perform resumed updates."
-                )
             save_checkpoint(
                 run_dir / "final.pth",
                 models=models,

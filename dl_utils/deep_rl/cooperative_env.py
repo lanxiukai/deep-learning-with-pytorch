@@ -52,17 +52,6 @@ class CooperativeReach:
 
     def step(self, actions):
         actions = np.asarray(actions)
-        if (
-            self.finished
-            or actions.shape != (2,)
-            or actions.dtype.kind not in "iu"
-            or (actions < 0).any()
-            or (actions >= 3).any()
-            or not self.legal_actions()[np.arange(2), actions].all()
-        ):
-            raise ValueError(
-                "A synchronous legal action is required for each active agent."
-            )
         old_potential = float(np.prod(self.positions / 3))
         self.positions += np.array([0, 1, -1])[actions]
         self.steps += 1

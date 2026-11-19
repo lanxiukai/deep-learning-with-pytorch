@@ -41,23 +41,6 @@ HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
-    for name, value in (
-        ("NUM_RUNS", NUM_RUNS),
-        ("NUM_EPISODES", NUM_EPISODES),
-        ("EVALUATION_EPISODES", EVALUATION_EPISODES),
-        ("EVALUATION_MAX_STEPS", EVALUATION_MAX_STEPS),
-    ):
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"{name} must be a positive integer.")
-    if isinstance(SEED, bool) or not isinstance(SEED, int) or SEED < 0:
-        raise ValueError("SEED must be a nonnegative integer.")
-    if not np.isfinite(GAMMA) or not 0 <= GAMMA <= 1:
-        raise ValueError("GAMMA must lie in [0, 1].")
-    if (
-        not np.isfinite(TARGET_RIGHT_PROBABILITY)
-        or not 0 <= TARGET_RIGHT_PROBABILITY <= 1
-    ):
-        raise ValueError("TARGET_RIGHT_PROBABILITY must lie in [0, 1].")
     mdp = random_walk(NUM_NONTERMINAL)
     behavior = np.full((mdp.num_states, 2), 0.5)
     target_policy = np.tile(

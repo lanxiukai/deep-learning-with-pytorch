@@ -41,14 +41,6 @@ class RecurrentQ(nn.Module):
     def forward(
         self, observations, is_first, valid_observations, *, reset_each_step=False
     ):
-        if (
-            observations.ndim != 3
-            or observations.shape[:2] != is_first.shape
-            or is_first.shape != valid_observations.shape
-        ):
-            raise ValueError(
-                "Sequence observations[B,T,O] require matching first/valid masks[B,T]."
-            )
         state, values = self.initial(observations.shape[0]), []
         for time in range(observations.shape[1]):
             valid = valid_observations[:, time].bool()
@@ -70,8 +62,6 @@ class RecurrentQ(nn.Module):
 
 class EpisodeSequenceReplay:
     def __init__(self, capacity_episodes, observation_dim, num_actions):
-        if min(capacity_episodes, observation_dim, num_actions) < 1:
-            raise ValueError("Replay dimensions must be positive.")
         self.capacity_episodes, self.observation_dim, self.num_actions = (
             capacity_episodes,
             observation_dim,
@@ -83,8 +73,6 @@ class EpisodeSequenceReplay:
         return len(self.episodes)
 
     def add(self, observations, actions, rewards, terminated, truncated):
-        raw_actions = np.asarray(actions)
-        length = len(raw_actions)
         arrays = {
             "observations": np.array(observations, dtype=np.float32, copy=True),
             "actions": np.array(actions, dtype=np.int64, copy=True),
@@ -92,32 +80,6 @@ class EpisodeSequenceReplay:
             "terminated": np.array(terminated, dtype=bool, copy=True),
             "truncated": np.array(truncated, dtype=bool, copy=True),
         }
-        if (
-            length < 1
-            or arrays["observations"].shape != (length + 1, self.observation_dim)
-            or any(
-                arrays[key].shape != (length,)
-                for key in ("actions", "rewards", "terminated", "truncated")
-            )
-        ):
-            raise ValueError("An episode needs T transitions and T+1 raw observations.")
-        if (
-            raw_actions.dtype.kind not in "iu"
-            or (raw_actions < 0).any()
-            or (raw_actions >= self.num_actions).any()
-        ):
-            raise ValueError("Actions must be valid integer action indices.")
-        ends = arrays["terminated"] | arrays["truncated"]
-        if (
-            ends[:-1].any()
-            or not ends[-1]
-            or (arrays["terminated"] & arrays["truncated"]).any()
-        ):
-            raise ValueError(
-                "A stored episode must contain exactly one final real boundary."
-            )
-        if any(not np.isfinite(value).all() for value in arrays.values()):
-            raise ValueError("Stored observations and rewards must be finite.")
         for value in arrays.values():
             value.setflags(write=False)
         self.episodes.append(arrays)
@@ -125,10 +87,6 @@ class EpisodeSequenceReplay:
             self.episodes.pop(0)
 
     def sample(self, batch_episodes, rng):
-        if not self.episodes or batch_episodes < 1:
-            raise ValueError(
-                "Sample a positive number of episodes from nonempty replay."
-            )
         indices = rng.integers(len(self.episodes), size=batch_episodes)
         selected = [self.episodes[index] for index in indices]
         lengths = np.array([len(episode["actions"]) for episode in selected])
@@ -169,9 +127,6 @@ class EpisodeSequenceReplay:
         )
 
     def load_state_dict(self, state):
-        for key in ("capacity_episodes", "observation_dim", "num_actions"):
-            if state[key] != getattr(self, key):
-                raise ValueError(f"Recurrent replay configuration mismatch: {key}")
         self.episodes = copy.deepcopy(state["episodes"])
         for episode in self.episodes:
             for value in episode.values():
@@ -187,13 +142,6 @@ def required_observations(batch):
 
 @torch.no_grad()
 def sequence_td_targets(next_values, rewards, terminated, loss_mask, gamma):
-    if (
-        next_values.ndim != 3
-        or next_values.shape[:2] != rewards.shape
-        or terminated.shape != rewards.shape
-        or loss_mask.shape != rewards.shape
-    ):
-        raise ValueError("Need next Q[B,L,A] and matching reward/end/loss masks[B,L].")
     targets = torch.zeros_like(rewards)
     targets[loss_mask] = rewards.detach()[loss_mask]
     live = loss_mask & ~terminated.bool()
@@ -203,12 +151,4 @@ def sequence_td_targets(next_values, rewards, terminated, loss_mask, gamma):
 
 
 def masked_td_loss(predictions, targets, loss_mask):
-    if (
-        predictions.shape != targets.shape
-        or predictions.shape != loss_mask.shape
-        or not loss_mask.any()
-    ):
-        raise ValueError(
-            "Prediction, target and valid loss rows must match and be nonempty."
-        )
     return 0.5 * (predictions[loss_mask] - targets.detach()[loss_mask]).square().mean()

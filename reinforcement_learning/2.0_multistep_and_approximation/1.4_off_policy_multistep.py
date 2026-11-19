@@ -43,23 +43,6 @@ HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
-    if (
-        min(
-            NUM_RUNS,
-            NUM_EPISODES,
-            NUM_NONTERMINAL,
-            MAX_FRAGMENT_STEPS,
-            N_STEPS,
-            EVALUATION_EPISODES,
-            EVALUATION_MAX_STEPS,
-        )
-        < 1
-        or not 0 < TARGET_RIGHT_PROBABILITY < 1
-        or not 0 <= GAMMA < 1
-        or not 0 < ALPHA <= 1
-        or not 0 <= TRACE_DECAY <= 1
-    ):
-        raise ValueError("Invalid fixed-policy prediction configuration.")
     mdp = random_walk(NUM_NONTERMINAL)
     behavior = np.full((mdp.num_states, mdp.num_actions), 0.5)
     target_policy = np.tile(

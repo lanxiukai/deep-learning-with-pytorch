@@ -20,8 +20,6 @@ class PolicyValueNetwork(nn.Module):
 
 
 def legal_distribution(logits, legal):
-    if logits.shape != legal.shape or not legal.any(dim=-1).all():
-        raise ValueError("Each nonterminal policy row needs at least one legal action.")
     log_probabilities = logits.masked_fill(~legal, -torch.inf).log_softmax(dim=-1)
     probabilities = log_probabilities.exp()
     # The filler prevents 0*(-inf) in legal-target cross entropy; illegal mass stays zero.
@@ -37,21 +35,8 @@ class SelfPlayReplay:
         return len(self.records)
 
     def add_game(self, positions, outcome):
-        if outcome not in (-1, 0, 1):
-            raise ValueError(
-                "Only a genuinely completed game's global outcome supplies labels."
-            )
         for position, policy, visits in positions:
             legal = position.legal_mask()
-            if (
-                not np.isfinite(policy).all()
-                or (policy < 0).any()
-                or not np.isclose(policy.sum(), 1)
-                or np.any(policy[~legal] != 0)
-            ):
-                raise ValueError(
-                    "Search targets must be legal probability distributions."
-                )
             self.records.append(
                 {
                     "observations": position.encode(),
@@ -79,6 +64,4 @@ class SelfPlayReplay:
         return {"capacity": self.capacity, "records": self.records}
 
     def load_state_dict(self, state):
-        if state["capacity"] != self.capacity:
-            raise ValueError("Replay capacity must match the saved configuration.")
         self.records = state["records"]

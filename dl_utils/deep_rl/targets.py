@@ -21,10 +21,6 @@ def td3_smoothed_action(target_action, normalized_noise, scale, low, high, noise
 
 
 def sac_bootstrap(q1, q2, log_prob, alpha):
-    if q1.shape != q2.shape or q1.shape != log_prob.shape:
-        raise ValueError(
-            "Joint SAC log density and Q values must have identical scalar shapes."
-        )
     return torch.minimum(q1, q2) - alpha * log_prob
 
 
@@ -39,8 +35,6 @@ def hard_update(target, source):
 
 @torch.no_grad()
 def soft_update(target, source, tau):
-    if not 0 < tau <= 1:
-        raise ValueError("tau must lie in (0,1].")
     for target_parameter, parameter in zip(
         target.parameters(), source.parameters(), strict=True
     ):
@@ -65,13 +59,6 @@ def frozen_parameters(model):
 @torch.no_grad()
 def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay):
     """Time-first tensors; bootstrap on cutoffs but never recurse across resets."""
-    if not 0 <= gamma <= 1 or not 0 <= trace_decay <= 1:
-        raise ValueError("gamma and trace_decay must lie in [0,1].")
-    if not all(
-        value.shape == rewards.shape
-        for value in (values, next_values, terminated, truncated)
-    ):
-        raise ValueError("All GAE tensors must have the same time-first shape.")
     delta = rewards + gamma * (1 - terminated.float()) * next_values - values
     advantage = torch.zeros_like(delta)
     tail = torch.zeros_like(delta[0])
@@ -86,18 +73,10 @@ def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay)
 
 def ppo_unclipped_objective(log_prob, old_log_prob, advantage):
     """Ordinary ratio surrogate with the same frozen data as PPO-Clip."""
-    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
-        raise ValueError(
-            "PPO log probabilities and advantages must have identical shapes."
-        )
     return (log_prob - old_log_prob.detach()).exp() * advantage.detach()
 
 
 def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
-    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
-        raise ValueError(
-            "PPO log probabilities and advantages must have identical shapes."
-        )
     ratio = (log_prob - old_log_prob.detach()).exp()
     return torch.minimum(
         ratio * advantage.detach(),

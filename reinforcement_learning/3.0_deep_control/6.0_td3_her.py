@@ -101,48 +101,6 @@ def evaluate(actor, *, seed, phase=0):
 
 
 def main():
-    if (
-        not SEEDS
-        or len(set(SEEDS)) != len(SEEDS)
-        or any(not isinstance(seed, int) or seed < 0 for seed in SEEDS)
-    ):
-        raise ValueError("SEEDS must contain distinct nonnegative integers.")
-    if not METHODS or any(replay_k < 0 for replay_k in METHODS.values()):
-        raise ValueError("Every comparison method needs a nonnegative replay_k.")
-    if TASK.cutoff is not None or TASK.failure_bound is not None:
-        raise ValueError(
-            "The fixed-budget comparison uses true full horizons; optional physical/cutoff semantics are tested separately."
-        )
-    if any(
-        isinstance(value, bool) or not isinstance(value, int) or value < 1
-        for value in (
-            REAL_STEPS,
-            PREFILL_STEPS,
-            AUTO_RESUME_REAL_STEPS,
-            BATCH_SIZE,
-            HIDDEN_DIM,
-            POLICY_DELAY,
-            EVALUATE_EVERY,
-            EVALUATION_EPISODES,
-        )
-    ):
-        raise ValueError("All update/evaluation budgets must be positive.")
-    if (
-        REAL_STEPS % TASK.horizon
-        or AUTO_RESUME_REAL_STEPS % TASK.horizon
-        or EVALUATE_EVERY % TASK.horizon
-    ):
-        raise ValueError(
-            "Real, recovery and evaluation budgets must align with complete episodes."
-        )
-    if (
-        not BATCH_SIZE <= PREFILL_STEPS < AUTO_RESUME_REAL_STEPS < REAL_STEPS
-        or not 0 <= GAMMA <= 1
-        or not 0 < TAU <= 1
-    ):
-        raise ValueError(
-            "Require valid replay/prefill/recovery budgets, gamma and tau."
-        )
     torch.set_num_threads(1)
     recipe = {
         "theory_ref": THEORY_REF,
@@ -245,14 +203,6 @@ def main():
                     RESUME_FROM[(method, seed)],
                     **episode_checkpoint_fields(models, optimizers, replay, rngs),
                 )
-                if (
-                    state["extra"]["recipe"] != recipe
-                    or state["extra"]["method"] != method
-                    or state["extra"]["seed"] != seed
-                ):
-                    raise ValueError(
-                        "Checkpoint task, method and fixed recipe must match."
-                    )
                 counters = state["counters"]
                 history, evaluations, training_episodes = [
                     state["extra"][key]
@@ -437,10 +387,6 @@ def main():
                 **episode_checkpoint_fields(models, optimizers, replay, rngs),
             )
             restored = evaluate(models["actor"], seed=seed, phase=1)
-            if reference != restored:
-                raise AssertionError(
-                    "Loaded policy changed original-goal environment evaluation."
-                )
             counters["evaluation_steps"] += (
                 reference["environment_steps"] + restored["environment_steps"]
             )

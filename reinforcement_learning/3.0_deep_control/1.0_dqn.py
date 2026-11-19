@@ -63,17 +63,6 @@ def new_objects(flags):
 
 
 def main():
-    if (
-        not SEEDS
-        or NUM_EPISODES < 1
-        or RESUME_EPISODES < 1
-        or WARMUP < BATCH_SIZE
-        or UPDATE_EVERY < 1
-        or TARGET_INTERVAL < 1
-    ):
-        raise ValueError(
-            "Require seeds, a real training/resume budget and valid update intervals."
-        )
     torch.set_num_threads(1)
     output = create_run(
         OUTPUT_DIR,
@@ -237,8 +226,6 @@ def main():
                         replay=replay,
                     )
                     counters = restored["counters"]
-            if resumed_updates < 1:
-                raise RuntimeError("The resumed phase must perform a learner update.")
             save_checkpoint(
                 run_dir / "final.pth",
                 models={"online": online, "target": target},

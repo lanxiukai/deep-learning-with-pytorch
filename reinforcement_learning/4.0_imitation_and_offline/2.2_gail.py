@@ -74,20 +74,6 @@ def new_objects(config):
 
 
 def main():
-    if (
-        min(
-            NUM_ROLLOUTS,
-            RESUME_ROLLOUTS,
-            ROLLOUT_STEPS,
-            DISCRIMINATOR_STEPS,
-            PPO_EPOCHS,
-            MINIBATCH_SIZE,
-        )
-        < 1
-    ):
-        raise ValueError(
-            "Collection, discriminator, PPO and resume budgets must be positive."
-        )
     torch.set_num_threads(1)
     dataset = load_dataset(DATA_DIR)
     config = dataset_policy_config(dataset, hidden_dim=HIDDEN_DIM)

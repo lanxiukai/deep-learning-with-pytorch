@@ -21,28 +21,12 @@ class GameNode:
 
     def expand(self, prior):
         prior = np.asarray(prior, dtype=float)
-        if (
-            self.expanded
-            or not self.legal.any()
-            or prior.shape != (9,)
-            or not np.isfinite(prior).all()
-            or (prior < 0).any()
-        ):
-            raise ValueError(
-                "Expand a fresh nonterminal node with nine finite prior scores."
-            )
         self.prior = np.where(self.legal, prior, 0).copy()
-        if self.prior.sum() <= 0:
-            raise ValueError("Legal prior mass must be positive.")
         self.prior /= self.prior.sum()
         self.expanded = True
 
     def root_noise(self, rng, *, alpha, fraction):
         """Caller invokes exactly once at the training root; network logits stay untouched."""
-        if alpha <= 0 or not 0 <= fraction <= 1:
-            raise ValueError(
-                "Dirichlet alpha must be positive and mixture fraction in [0,1]."
-            )
         legal = np.flatnonzero(self.legal)
         noise = rng.dirichlet(np.full(len(legal), alpha))
         self.prior[legal] = (1 - fraction) * self.prior[legal] + fraction * noise
@@ -77,10 +61,6 @@ def backup(path, global_value):
 
 def visit_policy(visits, legal, *, temperature):
     visits, legal = np.asarray(visits), np.asarray(legal)
-    if temperature < 0 or visits.shape != legal.shape or visits[legal].sum() <= 0:
-        raise ValueError(
-            "A nonnegative temperature and visited legal root are required."
-        )
     if temperature == 0:
         tied = legal & (visits == visits[legal].max())
         return tied / tied.sum()

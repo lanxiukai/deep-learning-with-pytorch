@@ -36,15 +36,7 @@ class DetourReaching:
         return self.observation()
 
     def step(self, action):
-        if self.finished:
-            raise RuntimeError("Reset before stepping a finished trajectory.")
         action = np.asarray(action, dtype=np.float32)
-        if (
-            action.shape != (2,)
-            or not np.isfinite(action).all()
-            or np.any(np.abs(action) > 1 + 1e-6)
-        ):
-            raise ValueError("Action must be a finite bounded two-vector.")
         old = self.position.copy()
         self.position = old + 0.1 * action
         delta = self.position - old

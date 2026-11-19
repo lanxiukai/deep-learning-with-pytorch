@@ -40,34 +40,6 @@ class DreamerConfig:
     entropy: float = 3e-4
     slow_rate: float = 0.02
 
-    def __post_init__(self):
-        widths = (
-            self.observation_dim,
-            self.num_actions,
-            self.deter,
-            self.hidden,
-            self.stoch,
-            self.classes,
-            self.units,
-            self.blocks,
-            self.imag_length,
-        )
-        if any(
-            isinstance(value, bool) or not isinstance(value, int) or value < 1
-            for value in widths
-        ):
-            raise ValueError(
-                "Network widths and imagination length must be positive integers."
-            )
-        if self.deter % self.blocks or self.classes < 2 or self.num_actions < 2:
-            raise ValueError(
-                "deter must divide into blocks; categorical spaces need at least two classes."
-            )
-        if self.horizon <= 1 or self.bins < 3 or self.bins % 2 != 1:
-            raise ValueError(
-                "horizon must exceed one and bins must be odd and at least three."
-            )
-
     @property
     def discount(self):
         return 1 - 1 / self.horizon

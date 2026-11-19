@@ -30,27 +30,6 @@ METHOD_IDS = {"q_learning": 4200, "double_q": 4201}
 
 
 def main():
-    for name, value in (
-        ("NUM_RUNS", NUM_RUNS),
-        ("NUM_EPISODES", NUM_EPISODES),
-        ("EVALUATION_EPISODES", EVALUATION_EPISODES),
-    ):
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"{name} must be a positive integer.")
-    if isinstance(SEED, bool) or not isinstance(SEED, int) or SEED < 0:
-        raise ValueError("SEED must be a nonnegative integer.")
-    if not np.isfinite(ALPHA) or not 0 < ALPHA <= 1:
-        raise ValueError("ALPHA must lie in (0, 1].")
-    if not np.isfinite(EPSILON) or not 0 <= EPSILON <= 1:
-        raise ValueError("EPSILON must lie in [0, 1].")
-    if (
-        isinstance(NUM_NOISY_ACTIONS, bool)
-        or not isinstance(NUM_NOISY_ACTIONS, int)
-        or NUM_NOISY_ACTIONS < 2
-    ):
-        raise ValueError("NUM_NOISY_ACTIONS must be an integer of at least two.")
-    if not np.isfinite(NOISY_MEAN) or not np.isfinite(NOISY_STD) or NOISY_STD <= 0:
-        raise ValueError("Noise mean must be finite and standard deviation positive.")
     output = create_run(
         OUTPUT_DIR,
         {
