@@ -276,3 +276,9 @@ uv run --locked --no-sync pyright
   Jakub M. Tomczak.
 - [Learn Generative AI with PyTorch](https://www.manning.com/books/learn-generative-ai-with-pytorch) —
   Mark Liu.
+- [Mathematical Foundations of Reinforcement Learning](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning) —
+  Shiyu Zhao.
+- [Reinforcement Learning: An Introduction (2nd ed.)](https://mitpress.mit.edu/9780262039246/reinforcement-learning/) —
+  Richard S. Sutton and Andrew G. Barto.
+- [Hands-On Modern RL](https://github.com/walkinglabs/hands-on-modern-rl) —
+  WalkingLabs.
