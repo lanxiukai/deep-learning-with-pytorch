@@ -51,7 +51,7 @@ The authoritative theory entries are `7.1-rl-technical-map.md` and
 `notebooks/ai-learning/reading-guide/7-reinforcement-learning/` in that
 read-only source repository. It is not a runtime dependency.
 
-The 44 entries are organized in six teaching directories. Numbers group
+The 43 entries are organized in six teaching directories. Numbers group
 related entries; the route below gives prerequisites across directories.
 All supplied short demonstrations run in the locked CPU environment without
 Gym, external downloads or a GPU. Shared modules are organized by responsibility
@@ -59,7 +59,7 @@ under [`dl_utils/`](dl_utils/README.md), independently of the lesson numbering.
 
 | Teaching directory | Entries | Contents |
 |---|---:|---|
-| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 9 | A stationary bandit, dynamic programming, MC and one-step TD control |
+| [1.0 tabular foundations](reinforcement_learning/1.0_tabular_foundations/) | 8 | A stationary bandit, dynamic programming, MC and one-step TD control |
 | [2.0 multistep and approximation](reinforcement_learning/2.0_multistep_and_approximation/) | 8 | Multistep returns, traces, linear TD and retained batch/off-policy extensions |
 | [3.0 deep control](reinforcement_learning/3.0_deep_control/) | 8 | DQN/DDQN, policy gradients, PPO, optional SAC, then retained value/goal/cooperative extensions |
 | [4.0 imitation and offline learning](reinforcement_learning/4.0_imitation_and_offline/) | 5 | Same-log BC/IQL first; separate expert BC/GAIL extensions |
@@ -76,7 +76,7 @@ theory discussion does not require a new script or training run for every varian
 | Learning step | Existing entry | Current theory |
 |---|---|---|
 | Estimation and exploration | [1.0 bandit comparison](reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py) | `7.2b-bandits.md` |
-| Bellman evaluation and improvement | [2.0 policy evaluation](reinforcement_learning/1.0_tabular_foundations/2.0_policy_evaluation.py), [2.1 dynamic programming](reinforcement_learning/1.0_tabular_foundations/2.1_dynamic_programming.py) | `7.2c-bellman-dp.md` |
+| Bellman evaluation and improvement | [2.0 dynamic programming](reinforcement_learning/1.0_tabular_foundations/2.0_dynamic_programming.py) | `7.2c-bellman-dp.md` |
 | Complete returns, bootstrapping and control | [Tabular entries 3.0–3.1 and 4.0–4.2](reinforcement_learning/1.0_tabular_foundations/) | `7.2d-mc-td.md` |
 | Real and learned-model experience | [1.0 Dyna-Q](reinforcement_learning/6.0_models_and_planning/1.0_dyna_q.py), after tabular Q-learning | `7.2d-mc-td.md`, section 6; no neural world-model prerequisite |
 | Multistep returns and eligibility traces | [Entries 1.0–1.3](reinforcement_learning/2.0_multistep_and_approximation/), including TD(lambda) and Sarsa(lambda) | `7.2e-multistep.md`; Watkins is a retained extension in the same comparison |
@@ -173,6 +173,8 @@ The bandit lesson writes its eight named PNGs directly to
 `output/rl/classical_rl/multi_armed_bandit/`. Reruns replace those plots.
 Other experiments save configuration, seeds, costs, checkpoints, source snapshots,
 raw results and plots in unique run directories within their experiment directory.
+The dynamic programming entry writes its uniform-policy evaluation in the
+`policy_evaluation/` subdirectory of the same run as the control comparison.
 Renumbering does not change dataset locations, result keys or historical output/source snapshots.
 Recovery claims apply only to the declared saved boundaries. Short CPU runs,
 including weak results, are teaching evidence rather than paper-scale reproductions.
