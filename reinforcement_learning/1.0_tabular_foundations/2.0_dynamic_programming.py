@@ -8,6 +8,7 @@ would give exact policy iteration.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.tabular import exact_policy_value, gridworld
 from dl_utils.filesystem.project_root import infer_project_root
@@ -155,7 +156,6 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    evaluate_uniform_policy(mdp, output / "policy_evaluation")
     summary, raw = (
         {},
         {
@@ -165,59 +165,72 @@ def main():
             "terminal": mdp.terminal,
         },
     )
-    for j_truncate in J_TRUNCATE_VALUES:
-        method = f"j_{j_truncate}"
-        label = f"j = {j_truncate}"
-        history, policy, residual = iterate(mdp, j_truncate)
-        outer_iterations = len(history) - 1
-        backup_counts = np.arange(len(history)) * j_truncate * nonterminal_count
-        # Full-action lookaheads include the final residual check and policy extraction.
-        action_backups = nonterminal_count * (
-            len(history) * mdp.num_actions + outer_iterations * (j_truncate - 1)
-        )
-        policy_value = exact_policy_value(mdp, policy, GAMMA)
-        error = np.max(np.abs(history - reference), axis=1)
-        save_report(
-            output,
-            {label: error[None, :]},
-            steps=backup_counts,
-            xlabel="Logical nonterminal state backups",
-            ylabel="Maximum absolute optimal-value error",
-            title=f"Truncated policy iteration ({label})",
-            name=method,
-            metadata={
-                "uncertainty": "One deterministic solve, no sampling dispersion",
-                "cost": "Each outer round performs j synchronous value updates per nonterminal state.",
+    # Count the uniform-policy evaluation, each truncation setting, and final reports.
+    total_stages = len(J_TRUNCATE_VALUES) + 2
+    with tqdm(total=total_stages, desc="DP experiments", unit="stage") as progress:
+        progress.set_postfix_str("Uniform policy evaluation")
+        evaluate_uniform_policy(mdp, output / "policy_evaluation")
+        progress.update(1)
+
+        for j_truncate in J_TRUNCATE_VALUES:
+            method = f"j_{j_truncate}"
+            label = f"j = {j_truncate}"
+            progress.set_postfix_str(label)
+            history, policy, residual = iterate(mdp, j_truncate)
+            outer_iterations = len(history) - 1
+            backup_counts = np.arange(len(history)) * j_truncate * nonterminal_count
+            # Full-action lookaheads include the final residual check and policy extraction.
+            action_backups = nonterminal_count * (
+                len(history) * mdp.num_actions + outer_iterations * (j_truncate - 1)
+            )
+            policy_value = exact_policy_value(mdp, policy, GAMMA)
+            error = np.max(np.abs(history - reference), axis=1)
+            save_report(
+                output,
+                {label: error[None, :]},
+                steps=backup_counts,
+                xlabel="Logical nonterminal state backups",
+                ylabel="Maximum absolute optimal-value error",
+                title=f"Truncated policy iteration ({label})",
+                name=method,
+                metadata={
+                    "uncertainty": "One deterministic solve, no sampling dispersion",
+                    "cost": "Each outer round performs j synchronous value updates per nonterminal state.",
+                    "residual_scans": len(history),
+                },
+            )
+            summary[method] = {
+                "j_truncate": j_truncate,
+                "outer_iterations": outer_iterations,
+                "logical_state_backups": int(backup_counts[-1]),
+                "logical_state_action_backups": action_backups,
                 "residual_scans": len(history),
-            },
-        )
-        summary[method] = {
-            "j_truncate": j_truncate,
-            "outer_iterations": outer_iterations,
-            "logical_state_backups": int(backup_counts[-1]),
-            "logical_state_action_backups": action_backups,
-            "residual_scans": len(history),
-            "bellman_residual": residual,
-            "max_value_error": float(error[-1]),
-            "extracted_policy_error": float(np.max(np.abs(policy_value - reference))),
-        }
-        raw[f"{method}_values"] = history
-        raw[f"{method}_policy"] = policy
-        raw[f"{method}_policy_value"] = policy_value
-        raw[f"{method}_backups"] = backup_counts
-    np.savez_compressed(output / "solutions.npz", **raw)
-    write_json(output / "summary.json", summary)
-    write_json(output / "seeds.json", [])
-    save_metric_comparison(
-        {
-            f"j = {result['j_truncate']}": {
-                "Outer iterations": result["outer_iterations"],
-                "Nonterminal state-action backups": result["logical_state_action_backups"],
+                "bellman_residual": residual,
+                "max_value_error": float(error[-1]),
+                "extracted_policy_error": float(np.max(np.abs(policy_value - reference))),
             }
-            for result in summary.values()
-        },
-        output / "truncation_comparison.png",
-    )
+            raw[f"{method}_values"] = history
+            raw[f"{method}_policy"] = policy
+            raw[f"{method}_policy_value"] = policy_value
+            raw[f"{method}_backups"] = backup_counts
+            progress.update(1)
+
+        progress.set_postfix_str("Saving comparison")
+        np.savez_compressed(output / "solutions.npz", **raw)
+        write_json(output / "summary.json", summary)
+        write_json(output / "seeds.json", [])
+        save_metric_comparison(
+            {
+                f"j = {result['j_truncate']}": {
+                    "Outer iterations": result["outer_iterations"],
+                    "Nonterminal state-action backups": result["logical_state_action_backups"],
+                }
+                for result in summary.values()
+            },
+            output / "truncation_comparison.png",
+        )
+        progress.set_postfix_str("", refresh=False)
+        progress.update(1)
     print(output)
     return output
 
