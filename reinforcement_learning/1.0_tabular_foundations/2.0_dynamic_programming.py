@@ -85,8 +85,8 @@ def evaluate_uniform_policy(mdp, output):
     )
 
 
-def iterate(mdp, j_truncate):
-    """Alternate greedy improvement with j_truncate synchronous policy sweeps."""
+def iterate(mdp, j_truncate, *, record_every_sweep=False):
+    """Return value snapshots after each round or after every synchronous sweep."""
     states = np.arange(mdp.num_states)
     expected_rewards = mdp.expected_rewards  # (S, A)
     continuation = GAMMA * mdp.P * (~mdp.terminal)  # (S, A, S)
@@ -105,14 +105,16 @@ def iterate(mdp, j_truncate):
 
         # The greedy lookahead already supplies the first fixed-policy sweep.
         values = best_values
+        history.append(values)
         policy_rewards = expected_rewards[states, actions]
         policy_continuation = continuation[states, actions]
         for _ in range(1, j_truncate):
             values = bellman_backup(policy_rewards, policy_continuation, values)
-        history.append(values)
+            history.append(values)
 
     policy = np.eye(mdp.num_actions)[actions]
-    return np.asarray(history), policy, residual
+    stride = 1 if record_every_sweep else j_truncate
+    return np.asarray(history[::stride]), policy, residual
 
 
 def main():
@@ -150,16 +152,20 @@ def main():
             method = f"j_{j_truncate}"
             label = f"j = {j_truncate}"
             progress.set_postfix_str(label)
-            history, policy, residual = iterate(mdp, j_truncate)
+            sweep_history, policy, residual = iterate(
+                mdp, j_truncate, record_every_sweep=True
+            )
+            history = sweep_history[::j_truncate]
+            sweep_backups = np.arange(len(sweep_history)) * nonterminal_count
+            backup_counts = sweep_backups[::j_truncate]
             outer_iterations = len(history) - 1
-            backup_counts = np.arange(len(history)) * j_truncate * nonterminal_count
             # Full-action lookaheads include the final residual check and policy extraction.
             action_backups = nonterminal_count * (
                 len(history) * mdp.num_actions + outer_iterations * (j_truncate - 1)
             )
             policy_value = exact_policy_value(mdp, policy, GAMMA)
-            error = np.max(np.abs(history - reference), axis=1)
-            curves[label] = backup_counts, error
+            error = np.max(np.abs(sweep_history - reference), axis=1)
+            curves[label] = sweep_backups, error
             summary[method] = {
                 "j_truncate": j_truncate,
                 "outer_iterations": outer_iterations,
@@ -179,18 +185,23 @@ def main():
         progress.set_postfix_str("Saving comparison")
         np.savez_compressed(output / "solutions.npz", **raw)
         write_json(output / "summary.json", summary)
-        figure, axis = plt.subplots(figsize=(8, 5))
-        for label, (backups, error) in curves.items():
-            axis.plot(backups, error, marker="o", label=label)
-        axis.set(
-            xlabel="Logical nonterminal state backups",
-            ylabel="Maximum absolute optimal-value error",
-            title="Convergence by truncation setting",
-            xlim=(0, None),
+        figure, (overview, early) = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
+        for axis in (overview, early):
+            for label, (backups, error) in curves.items():
+                axis.plot(backups, error, marker=".", markersize=3, label=label)
+            axis.set(
+                xlabel="Logical nonterminal state backups", xscale="linear", xlim=(0, None)
+            )
+            axis.grid(alpha=0.25)
+        endpoints = sorted({int(backups[-1]) for backups, _ in curves.values()})
+        early_limit = endpoints[-2] if len(endpoints) > 1 else endpoints[-1] / 2
+        early.set(
+            title="Early backups",
+            xlim=(0, max(1.05 * early_limit, nonterminal_count)),
         )
-        axis.set_xscale("symlog", linthresh=nonterminal_count)
-        axis.grid(alpha=0.25)
-        axis.legend()
+        overview.set(title="All backups", ylabel="Maximum absolute optimal-value error")
+        overview.legend()
+        figure.suptitle("Convergence by truncation setting")
         figure.tight_layout()
         figure.savefig(output / "convergence_comparison.png", dpi=160)
         plt.close(figure)
