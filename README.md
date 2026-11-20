@@ -169,12 +169,12 @@ are not presented as files in the current guide.
 Numbered entries keep collection, targets, losses, updates and evaluation visible.
 Reinforcement-learning outputs are grouped by algorithm family under
 `output/rl/<category>/<experiment>/`.
-The bandit lesson writes its eight named PNGs directly to
-`output/rl/classical_rl/multi_armed_bandit/`. Reruns replace those plots.
+The bandit and dynamic programming entries write directly to
+`output/rl/classical_rl/multi_armed_bandit/` and
+`output/rl/classical_rl/dynamic_programming/`, respectively. Reruns replace their
+named result files.
 Other experiments save configuration, seeds, costs, checkpoints, source snapshots,
 raw results and plots in unique run directories within their experiment directory.
-The dynamic programming entry writes its uniform-policy evaluation in the
-`policy_evaluation/` subdirectory of the same run as the control comparison.
 Renumbering does not change dataset locations, result keys or historical output/source snapshots.
 Recovery claims apply only to the declared saved boundaries. Short CPU runs,
 including weak results, are teaching evidence rather than paper-scale reproductions.

@@ -5,17 +5,14 @@ synchronous value iteration. Evaluating each greedy policy to its fixed point
 would give exact policy iteration.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.tabular import exact_policy_value, gridworld
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.training.experiment_reporting import create_run, save_report, write_json
+from dl_utils.training.experiment_reporting import write_json
 
-PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/dynamic_programming"
+OUTPUT_DIR = infer_project_root() / "output/rl/classical_rl/dynamic_programming"
 ROWS = 4
 COLS = 4
 GAMMA = 0.9
@@ -31,6 +28,8 @@ def bellman_backup(rewards, continuation, values):
 
 
 def evaluate_uniform_policy(mdp, output):
+    from dl_utils.plot.curves import save_curve
+
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, GAMMA)
     rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
@@ -52,9 +51,8 @@ def evaluate_uniform_policy(mdp, output):
     final_residual = float(
         np.max(np.abs(bellman_backup(rewards, continuation, values) - values))
     )
-    output.mkdir()
     np.savez_compressed(
-        output / "values.npz",
+        output / "policy_evaluation.npz",
         P=mdp.P,
         rewards=mdp.rewards,
         terminal=mdp.terminal,
@@ -63,22 +61,19 @@ def evaluate_uniform_policy(mdp, output):
         history=history,
         residuals=np.asarray(residuals),
     )
-    save_report(
-        output,
+    save_curve(
+        np.arange(len(history)),
         {
-            "Synchronous iterative evaluation": errors[None, :],
-            "Linear-solve reference": np.zeros((1, len(history))),
+            "Synchronous iterative evaluation": errors,
+            "Linear-solve reference": np.zeros_like(errors),
         },
-        steps=np.arange(len(history)),
+        output / "policy_evaluation.png",
         xlabel="Full policy-evaluation sweeps",
         ylabel="Maximum absolute value error",
         title="Uniform policy evaluation on one fixed grid",
-        metadata={
-            "uncertainty": "Deterministic reference calculations with no sampled-run uncertainty"
-        },
     )
     write_json(
-        output / "summary.json",
+        output / "policy_evaluation.json",
         {
             "sweeps": len(residuals),
             "logical_state_backups": len(residuals) * int(np.count_nonzero(~mdp.terminal)),
@@ -121,6 +116,7 @@ def iterate(mdp, j_truncate):
 
 
 def main():
+    from dl_utils.plot._backend import pyplot as plt
     from dl_utils.plot.curves import save_metric_comparison
 
     mdp = gridworld(ROWS, COLS)
@@ -133,43 +129,21 @@ def main():
         ]
     )
     reference = -(1 - GAMMA**distances) / (1 - GAMMA)
-    output = create_run(
-        OUTPUT_DIR,
-        {
-            "rows": ROWS,
-            "cols": COLS,
-            "gamma": GAMMA,
-            "tolerance": TOLERANCE,
-            "evaluation_policy": "uniform",
-            "max_evaluation_sweeps": MAX_EVALUATION_SWEEPS,
-            "max_outer_iterations": MAX_OUTER_ITERATIONS,
-            "j_truncate_values": J_TRUNCATE_VALUES,
-            "analytic_reference": "Discounted -1 rewards for Manhattan distance to nearest terminal",
-            "randomness": "None. Policy ties keep the previous maximizing action.",
-        },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/plot/curves.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-        ],
-        project_root=PROJECT_ROOT,
-    )
-    summary, raw = (
-        {},
-        {
-            "reference": reference,
-            "P": mdp.P,
-            "rewards": mdp.rewards,
-            "terminal": mdp.terminal,
-        },
-    )
+    output = OUTPUT_DIR
+    output.mkdir(parents=True, exist_ok=True)
+    summary = {}
+    raw = {
+        "reference": reference,
+        "P": mdp.P,
+        "rewards": mdp.rewards,
+        "terminal": mdp.terminal,
+    }
+    curves = {}
     # Count the uniform-policy evaluation, each truncation setting, and final reports.
     total_stages = len(J_TRUNCATE_VALUES) + 2
     with tqdm(total=total_stages, desc="DP experiments", unit="stage") as progress:
         progress.set_postfix_str("Uniform policy evaluation")
-        evaluate_uniform_policy(mdp, output / "policy_evaluation")
+        evaluate_uniform_policy(mdp, output)
         progress.update(1)
 
         for j_truncate in J_TRUNCATE_VALUES:
@@ -185,20 +159,7 @@ def main():
             )
             policy_value = exact_policy_value(mdp, policy, GAMMA)
             error = np.max(np.abs(history - reference), axis=1)
-            save_report(
-                output,
-                {label: error[None, :]},
-                steps=backup_counts,
-                xlabel="Logical nonterminal state backups",
-                ylabel="Maximum absolute optimal-value error",
-                title=f"Truncated policy iteration ({label})",
-                name=method,
-                metadata={
-                    "uncertainty": "One deterministic solve, no sampling dispersion",
-                    "cost": "Each outer round performs j synchronous value updates per nonterminal state.",
-                    "residual_scans": len(history),
-                },
-            )
+            curves[label] = backup_counts, error
             summary[method] = {
                 "j_truncate": j_truncate,
                 "outer_iterations": outer_iterations,
@@ -218,7 +179,21 @@ def main():
         progress.set_postfix_str("Saving comparison")
         np.savez_compressed(output / "solutions.npz", **raw)
         write_json(output / "summary.json", summary)
-        write_json(output / "seeds.json", [])
+        figure, axis = plt.subplots(figsize=(8, 5))
+        for label, (backups, error) in curves.items():
+            axis.plot(backups, error, marker="o", label=label)
+        axis.set(
+            xlabel="Logical nonterminal state backups",
+            ylabel="Maximum absolute optimal-value error",
+            title="Convergence by truncation setting",
+            xlim=(0, None),
+        )
+        axis.set_xscale("symlog", linthresh=nonterminal_count)
+        axis.grid(alpha=0.25)
+        axis.legend()
+        figure.tight_layout()
+        figure.savefig(output / "convergence_comparison.png", dpi=160)
+        plt.close(figure)
         save_metric_comparison(
             {
                 f"j = {result['j_truncate']}": {
