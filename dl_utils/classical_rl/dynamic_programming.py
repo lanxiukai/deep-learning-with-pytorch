@@ -1,5 +1,7 @@
 """Synchronous policy evaluation and truncated policy iteration for finite MDPs."""
 
+from collections.abc import Sequence
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -179,3 +181,64 @@ def tpi_backup_counts(
     # One selected action per remaining sweep in each round
     fixed_policy_sweeps = outer_iterations * (j_truncate - 1)
     return state_backups, states * (greedy_action_backups + fixed_policy_sweeps)
+
+
+def compare_truncations(
+    mdp: TabularMDP,
+    gamma_values: Sequence[float],
+    j_truncate_values: Sequence[int],
+    *,
+    max_outer_iterations: int | None = None,
+    residual_tolerance: float | None = None,
+) -> tuple[
+    dict[str, NDArray],
+    dict[str, dict[str, dict[str, int | float | None]]],
+    dict[float, dict[int, tuple[NDArray, NDArray]]],
+]:
+    """Compare truncation lengths with a value-iteration reference for each discount.
+
+    Return solution arrays, run summaries, and outer-iteration residual curves.
+    """
+    solutions = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
+    summaries, curves = {}, {}
+    for gamma in gamma_values:
+        case = f"gamma_{gamma}"
+        model = action_model(mdp, gamma)
+        _, reference_actions, _ = truncated_policy_iteration_history(model, 1)
+        reference = exact_value_for_actions(model, reference_actions)
+        solutions[f"{case}_reference"] = reference
+        summaries[case], curves[gamma] = {}, {}
+
+        for j in j_truncate_values:
+            values, actions, residuals = truncated_policy_iteration_history(
+                model,
+                j,
+                max_outer_iterations=max_outer_iterations,
+                residual_tolerance=residual_tolerance,
+            )
+            rounds = len(values) - 1
+            backups, action_backups = tpi_backup_counts(mdp, j, rounds)
+            policy_value = exact_value_for_actions(model, actions)
+            curves[gamma][j] = (np.arange(rounds + 1), residuals)
+
+            method = f"j_{j}"
+            summaries[case][method] = {
+                "j_truncate": j,
+                "outer_iterations": rounds,
+                "logical_state_backups": int(backups[-1]),
+                "logical_state_action_backups": action_backups,
+                "bellman_residual": float(residuals[-1]),
+                "residual_tolerance": residual_tolerance,
+                "max_value_error": float(max_value_difference(values[-1], reference)),
+                "extracted_policy_error": float(
+                    max_value_difference(policy_value, reference)
+                ),
+            }
+            prefix = f"{case}_{method}"
+            solutions[f"{prefix}_values"] = values
+            solutions[f"{prefix}_policy"] = np.eye(mdp.num_actions)[actions]  # (S, A)
+            solutions[f"{prefix}_policy_value"] = policy_value
+            solutions[f"{prefix}_backups"] = backups
+            solutions[f"{prefix}_bellman_residuals"] = residuals
+
+    return solutions, summaries, curves
