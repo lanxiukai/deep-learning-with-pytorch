@@ -3,7 +3,8 @@
 Set J_TRUNCATE_VALUES to the positive sweep counts to compare. One sweep gives
 synchronous value iteration. Evaluating each greedy policy to its fixed point
 would give exact policy iteration.
-All control runs share the DELTA residual threshold and MAX_OUTER_ITERATIONS cap.
+The plotted runs share the DELTA residual threshold and MAX_OUTER_ITERATIONS cap.
+Fixed-policy evaluation and the reference VI run use a residual tolerance of 1e-12.
 Write one convergence plot per discount and one per truncation length.
 """
 
@@ -27,7 +28,6 @@ COLS = 4
 SLIP_PROBABILITY = 0.2
 GAMMA_VALUES = (0.1, 0.3, 0.5, 0.9, 0.99)
 DELTA = 1e-10  # Set to None for a fixed outer budget.
-MAX_EVALUATION_SWEEPS = 1000
 MAX_OUTER_ITERATIONS = 35
 J_TRUNCATE_VALUES = (1, 3, 10)
 
@@ -35,9 +35,7 @@ J_TRUNCATE_VALUES = (1, 3, 10)
 def evaluate_uniform_policy(mdp, gamma):
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, gamma)
-    history, residuals, final_residual = policy_evaluation(
-        mdp, policy, gamma, max_sweeps=MAX_EVALUATION_SWEEPS
-    )
+    history, residuals, final_residual = policy_evaluation(mdp, policy, gamma)
     data = {
         "policy": policy,
         "exact": exact,
@@ -60,12 +58,7 @@ def compare_truncations(mdp, gamma, progress):
     continuation = gamma * mdp.P * (~mdp.terminal)
     nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     # Evaluate the greedy policy from a separate value-iteration solve.
-    _, reference_policy, _ = truncated_policy_iteration(
-        mdp,
-        1,
-        gamma,
-        max_outer_iterations=MAX_EVALUATION_SWEEPS,
-    )
+    _, reference_policy, _ = truncated_policy_iteration(mdp, 1, gamma)
     reference = exact_policy_value(mdp, reference_policy, gamma)
     raw, summary, curves = {"reference": reference}, {}, {}
     for j_truncate in J_TRUNCATE_VALUES:

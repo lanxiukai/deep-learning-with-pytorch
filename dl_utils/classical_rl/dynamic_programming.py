@@ -1,9 +1,13 @@
 """Synchronous policy evaluation and truncated policy iteration for finite MDPs."""
 
+from itertools import count
+
 import numpy as np
 from numpy.typing import NDArray
 
 from dl_utils.classical_rl.tabular import TabularMDP
+
+_DEFAULT_RESIDUAL_TOLERANCE = 1e-12
 
 
 def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> NDArray:
@@ -16,24 +20,32 @@ def policy_evaluation(
     policy: NDArray,
     gamma: float,
     *,
-    max_sweeps: int,
+    max_sweeps: int | None = None,
+    residual_tolerance: float | None = None,
 ) -> tuple[NDArray, NDArray, float]:
-    """Return value history, sweep residuals, and the final fixed-policy residual."""
+    """Return value history, sweep residuals, and the final fixed-policy residual.
+
+    When neither stopping criterion is supplied, use a residual tolerance of 1e-12.
+    """
+    if max_sweeps is None and residual_tolerance is None:
+        residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
     transition = np.einsum("sa,san->sn", policy, mdp.P)
     continuation = gamma * transition * (~mdp.terminal)  # (S, S)
     values = np.zeros(mdp.num_states)
     history, residuals = [values], []
-    for _ in range(max_sweeps):
+    for sweep in count():
         updated = bellman_backup(rewards, continuation, values)
-        residuals.append(float(np.max(np.abs(updated - values))))
+        residual = float(np.max(np.abs(updated - values)))
+        if (max_sweeps is not None and sweep >= max_sweeps) or (
+            residual_tolerance is not None and residual <= residual_tolerance
+        ):
+            break
+        residuals.append(residual)
         values = updated
         history.append(values)
 
-    final_residual = float(
-        np.max(np.abs(bellman_backup(rewards, continuation, values) - values))
-    )
-    return np.asarray(history), np.asarray(residuals), final_residual
+    return np.asarray(history), np.asarray(residuals), residual
 
 
 def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
@@ -69,26 +81,29 @@ def truncated_policy_iteration(
     j_truncate: int,
     gamma: float,
     *,
-    max_outer_iterations: int,
+    max_outer_iterations: int | None = None,
     residual_tolerance: float | None = None,
     record_every_sweep: bool = False,
 ) -> tuple[NDArray, NDArray, float]:
     """Return value snapshots, a greedy policy, and the final optimality residual.
 
-    Check the optional optimality residual tolerance at outer boundaries.
+    Check the optimality residual at outer boundaries. When neither stopping
+    criterion is supplied, use a residual tolerance of 1e-12.
     Record values after each outer round or, with record_every_sweep, every sweep.
     """
+    if max_outer_iterations is None and residual_tolerance is None:
+        residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     states = np.arange(mdp.num_states)
     expected_rewards = mdp.expected_rewards  # (S, A)
     continuation = gamma * mdp.P * (~mdp.terminal)  # (S, A, S)
     values = np.zeros(mdp.num_states)
     actions = np.zeros(mdp.num_states, dtype=int)
     history = [values]
-    for outer in range(max_outer_iterations + 1):
+    for outer in count():
         q = bellman_backup(expected_rewards, continuation, values)
         actions, best_values = policy_improvement(q, actions)
         residual = float(np.max(np.abs(best_values - values)))
-        if outer == max_outer_iterations or (
+        if (max_outer_iterations is not None and outer >= max_outer_iterations) or (
             residual_tolerance is not None and residual <= residual_tolerance
         ):
             break
