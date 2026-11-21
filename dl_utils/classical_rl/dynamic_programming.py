@@ -43,7 +43,7 @@ def policy_evaluation(
     # rewards, initial_values: (S,) [state]
     # continuation: (S, S) [state, next state]
     values = initial_values
-    history = [values]
+    history = [values]  # v_0, then one (S,) vector per sweep
     for _ in range(j_truncate):
         # (S,) + (S, S) @ (S,) -> (S,)
         values = bellman_backup(rewards, continuation, values)
@@ -60,15 +60,18 @@ def evaluate_policy_to_convergence(
     residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
 ) -> tuple[list[NDArray], list[float], float]:
     """Repeat single-sweep policy evaluation until the residual meets the tolerance."""
+    # rewards, initial_values: (S,) [state]
+    # continuation: (S, S) [state, next state]
     history, residuals = [initial_values], []
     while True:
-        values = history[-1]
-        updated = policy_evaluation(rewards, continuation, values)[-1]
+        values = history[-1]  # (S,) [v]
+        # Single-sweep history [v, T_pi v]
+        updated = policy_evaluation(rewards, continuation, values)[-1]  # (S,)
         residual = float(np.max(np.abs(updated - values)))  # ||T_pi v - v||_inf
         if residual <= residual_tolerance:
-            return history, residuals, residual
+            return history, residuals, residual  # final residual at history[-1]
         history.append(updated)
-        residuals.append(residual)
+        residuals.append(residual)  # one scalar per saved sweep
 
 
 def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
@@ -162,7 +165,7 @@ def truncated_policy_iteration(
         # (s, actions[s]) pairs, with the next-state axis in policy_continuation
         policy_rewards = action_rewards[states, actions]  # (S,)
         policy_continuation = action_continuation[states, actions]  # (S, S)
-        # 1 saved sweep + (j_truncate - 1) more sweeps under pi_{k+1}
+        # evaluation_history: first_sweep, then j_truncate - 1 new (S,) vectors
         evaluation_history = policy_evaluation(
             policy_rewards,
             policy_continuation,
