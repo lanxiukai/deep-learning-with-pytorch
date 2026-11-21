@@ -14,6 +14,7 @@ Prerequisites: locked CPU environment; no dataset. No importance clipping.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.monte_carlo import run_off_policy_mc
@@ -80,33 +81,36 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        errors,
-        coverage,
-        lengths,
-        maximum_weights,
-        evaluation,
-        eval_truncated,
-        tables,
-        logs,
-        offsets,
-        seeds,
-    ) = run_off_policy_mc(
-        mdp,
-        behavior,
-        target_policy,
-        truth,
-        base_seed=SEED,
-        algorithm_id=ALGORITHM_ID,
-        gamma=GAMMA,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        evaluation_episodes=EVALUATION_EPISODES,
-        evaluation_max_steps=EVALUATION_MAX_STEPS,
-    )
+    with tqdm(total=NUM_RUNS, desc="Off-policy MC", unit="run") as progress:
+        (
+            errors,
+            coverage,
+            lengths,
+            maximum_weights,
+            evaluation,
+            eval_truncated,
+            tables,
+            logs,
+            offsets,
+            seeds,
+        ) = run_off_policy_mc(
+            mdp,
+            behavior,
+            target_policy,
+            truth,
+            base_seed=SEED,
+            algorithm_id=ALGORITHM_ID,
+            gamma=GAMMA,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            evaluation_episodes=EVALUATION_EPISODES,
+            evaluation_max_steps=EVALUATION_MAX_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "final_tables.npz", allow_pickle=False, target_truth=truth, **tables
     )

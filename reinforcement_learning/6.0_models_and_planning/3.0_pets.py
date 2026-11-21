@@ -18,6 +18,7 @@ from time import perf_counter
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
@@ -133,6 +134,7 @@ def main():
         Path("dl_utils/deep_rl/networks.py"),
         Path("dl_utils/deep_rl/checkpointing.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
     scores, training_curves, metrics = {}, [], []
@@ -181,72 +183,76 @@ def main():
         run_dir.mkdir()
         started = perf_counter()
         restored_updates = 0
-        for phase, boundary in enumerate((REAL_STEPS, REAL_STEPS + RESUME_STEPS)):
-            task, observation = train_pets_phase(
-                task,
-                observation,
-                dynamics,
-                optimizers,
-                rngs,
-                generator,
-                counters,
-                data,
-                diagnostics,
-                losses,
-                bootstrap_indices,
-                plan_action,
-                seed,
-                boundary,
-                horizon=HORIZON,
-                model_batch_size=MODEL_BATCH_SIZE,
-                model_updates=MODEL_UPDATES,
-                planning_horizon=PLANNING_HORIZON,
-                refit_every=REFIT_EVERY,
-                warmup=WARMUP,
-            )
-            checkpoint = run_dir / ("training.pth" if phase == 0 else "final.pth")
-            save_checkpoint(
-                checkpoint,
-                models=models,
-                optimizers=optimizers,
-                counters=counters,
-                boundary="episode",
-                rngs=rngs,
-                extra={
-                    "config": config,
-                    "real_data": {
-                        name: np.asarray(values) for name, values in data.items()
+        with tqdm(
+            total=REAL_STEPS + RESUME_STEPS, desc=f"PETS seed={seed}", unit="step"
+        ) as progress:
+            for phase, boundary in enumerate((REAL_STEPS, REAL_STEPS + RESUME_STEPS)):
+                task, observation = train_pets_phase(
+                    task,
+                    observation,
+                    dynamics,
+                    optimizers,
+                    rngs,
+                    generator,
+                    counters,
+                    data,
+                    diagnostics,
+                    losses,
+                    bootstrap_indices,
+                    plan_action,
+                    seed,
+                    boundary,
+                    horizon=HORIZON,
+                    model_batch_size=MODEL_BATCH_SIZE,
+                    model_updates=MODEL_UPDATES,
+                    planning_horizon=PLANNING_HORIZON,
+                    refit_every=REFIT_EVERY,
+                    warmup=WARMUP,
+                    on_steps_complete=progress.update,
+                )
+                checkpoint = run_dir / ("training.pth" if phase == 0 else "final.pth")
+                save_checkpoint(
+                    checkpoint,
+                    models=models,
+                    optimizers=optimizers,
+                    counters=counters,
+                    boundary="episode",
+                    rngs=rngs,
+                    extra={
+                        "config": config,
+                        "real_data": {
+                            name: np.asarray(values) for name, values in data.items()
+                        },
+                        "diagnostics": diagnostics,
+                        "losses": losses,
+                        "bootstrap_indices": bootstrap_indices,
+                        "planning_generator_state": generator.get_state(),
+                        "resume": "new seeded real episode after collector boundary; optimizer/model/data/RNG restored",
                     },
-                    "diagnostics": diagnostics,
-                    "losses": losses,
-                    "bootstrap_indices": bootstrap_indices,
-                    "planning_generator_state": generator.get_state(),
-                    "resume": "new seeded real episode after collector boundary; optimizer/model/data/RNG restored",
-                },
-            )
-            # Fresh objects demonstrate actual save/load before resumed model and real updates.
-            models, optimizers = new_objects()
-            restored = load_checkpoint(
-                checkpoint,
-                models=models,
-                optimizers=optimizers,
-                boundary="episode",
-                rngs=rngs,
-            )
-            dynamics = models["dynamics"].requires_grad_(False).eval()
-            counters = restored["counters"]
-            extra = restored["extra"]
-            data = {name: list(array) for name, array in extra["real_data"].items()}
-            diagnostics, losses, bootstrap_indices = (
-                extra["diagnostics"],
-                extra["losses"],
-                extra["bootstrap_indices"],
-            )
-            generator.set_state(extra["planning_generator_state"])
-            if phase == 0:
-                restored_updates = counters["model_updates"]
-                task = ContinuousControl(HORIZON)
-                observation = task.reset(seed * 100000 + counters["episodes"])
+                )
+                # Fresh objects demonstrate actual save/load before resumed model and real updates.
+                models, optimizers = new_objects()
+                restored = load_checkpoint(
+                    checkpoint,
+                    models=models,
+                    optimizers=optimizers,
+                    boundary="episode",
+                    rngs=rngs,
+                )
+                dynamics = models["dynamics"].requires_grad_(False).eval()
+                counters = restored["counters"]
+                extra = restored["extra"]
+                data = {name: list(array) for name, array in extra["real_data"].items()}
+                diagnostics, losses, bootstrap_indices = (
+                    extra["diagnostics"],
+                    extra["losses"],
+                    extra["bootstrap_indices"],
+                )
+                generator.set_state(extra["planning_generator_state"])
+                if phase == 0:
+                    restored_updates = counters["model_updates"]
+                    task = ContinuousControl(HORIZON)
+                    observation = task.reset(seed * 100000 + counters["episodes"])
         training_seconds = perf_counter() - started
         evaluations = {
             method: evaluate_controller(dynamics, method=method, seed=seed + 70000)

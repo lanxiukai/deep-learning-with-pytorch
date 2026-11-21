@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
@@ -133,8 +134,10 @@ def main():
             Path("dl_utils/policy_learning/checkpointing.py"),
             Path("dl_utils/policy_learning/offline_losses.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
+        inputs=(DATA_DIR,),
     )
     curves, evaluations, records = {}, {}, []
     for method in METHODS:
@@ -171,7 +174,11 @@ def main():
                     directory / f"{name}_audit.npz", allow_pickle=False, **arrays
                 )
 
-            for _ in range(NUM_UPDATES + RESUME_UPDATES):
+            for _ in tqdm(
+                range(NUM_UPDATES + RESUME_UPDATES),
+                desc=f"{method} seed={seed}",
+                unit="update",
+            ):
                 train_offline_update(
                     method,
                     dataset,

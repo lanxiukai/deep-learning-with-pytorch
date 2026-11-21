@@ -13,6 +13,7 @@ real budget; their actual value updates and model queries are reported separatel
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dyna import run_prioritized_sweeping
 from dl_utils.classical_rl.experiment_support import save_dyna_run
@@ -59,6 +60,7 @@ def main():
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/classical_rl/tabular.py"),
         Path("dl_utils/classical_rl/dynamic_programming.py"),
     ]
@@ -70,7 +72,7 @@ def main():
         label = "Prioritized sweeping" if prioritized else "Uniform Dyna-Q"
         scores = np.zeros((NUM_RUNS, len(checkpoints)))
         backups = np.zeros_like(scores)
-        for run_index in range(NUM_RUNS):
+        for run_index in tqdm(range(NUM_RUNS), desc=label, unit="run"):
             (
                 scores[run_index],
                 backups[run_index],
@@ -95,7 +97,9 @@ def main():
             streams.append(seed_record)
             metrics.append(metric)
             save_dyna_run(
-                output / f"method{int(prioritized)}_run{run_index:02d}.npz", arrays, model
+                output / f"method{int(prioritized)}_run{run_index:02d}.npz",
+                arrays,
+                model,
             )
         curves[label], costs[label] = scores, backups
     write_json(output / "seeds.json", streams)

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
@@ -129,8 +130,10 @@ def main():
             Path("dl_utils/policy_learning/checkpointing.py"),
             Path("dl_utils/policy_learning/imitation.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
+        inputs=(DATA_DIR,),
     )
     proxy_curves, true_curves, scores, records = [], [], [], []
     for seed in SEEDS:
@@ -166,7 +169,11 @@ def main():
             set(),
         )
         before_restore = 0
-        for rollout in range(NUM_ROLLOUTS + RESUME_ROLLOUTS):
+        for rollout in tqdm(
+            range(NUM_ROLLOUTS + RESUME_ROLLOUTS),
+            desc=f"GAIL seed={seed}",
+            unit="rollout",
+        ):
             env, observation = train_gail_rollout(
                 env,
                 observation,

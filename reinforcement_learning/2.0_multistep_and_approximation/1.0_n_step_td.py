@@ -9,6 +9,7 @@ after any boundary flush all pending starts without further environment calls.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.multistep import run_n_step_td
@@ -61,22 +62,25 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (errors, logs, tables, seeds) = run_n_step_td(
-        mdp,
-        policy,
-        truth,
-        base_seed=SEED,
-        algorithm_id_base=ALGORITHM_ID_BASE,
-        alpha=ALPHA,
-        gamma=GAMMA,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        max_episode_steps=MAX_EPISODE_STEPS,
-        n_steps=N_STEPS,
-    )
+    with tqdm(total=NUM_RUNS * len(N_STEPS), desc="N-step TD", unit="run") as progress:
+        (errors, logs, tables, seeds) = run_n_step_td(
+            mdp,
+            policy,
+            truth,
+            base_seed=SEED,
+            algorithm_id_base=ALGORITHM_ID_BASE,
+            alpha=ALPHA,
+            gamma=GAMMA,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            max_episode_steps=MAX_EPISODE_STEPS,
+            n_steps=N_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

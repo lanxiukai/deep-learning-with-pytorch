@@ -18,6 +18,7 @@ from time import perf_counter
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.cooperative import (
@@ -142,6 +143,7 @@ def main():
         Path("dl_utils/deep_rl/targets.py"),
         Path("dl_utils/deep_rl/checkpointing.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
     write_json(output / "protocol.json", protocol)
@@ -177,73 +179,83 @@ def main():
             run_dir = output / f"{method}_seed{seed}"
             run_dir.mkdir()
             started, updates_at_restore = perf_counter(), 0
-            for phase, boundary in enumerate((REAL_STEPS, REAL_STEPS + RESUME_STEPS)):
-                train_cooperative_phase(
-                    method,
-                    seed,
-                    boundary,
-                    agents,
-                    mixer,
-                    target_agents,
-                    target_mixer,
-                    optimizer,
-                    replay,
-                    rngs,
-                    counters,
-                    episodes,
-                    losses,
-                    rewards,
-                    batch_episodes=BATCH_EPISODES,
-                    epsilon_decay_steps=EPSILON_DECAY_STEPS,
-                    epsilon_final=EPSILON_FINAL,
-                    epsilon_start=EPSILON_START,
-                    gamma=GAMMA,
-                    horizon=HORIZON,
-                    target_every_updates=TARGET_EVERY_UPDATES,
-                    warmup_steps=WARMUP_STEPS,
-                )
-                checkpoint = run_dir / ("training.pth" if phase == 0 else "final.pth")
-                save_checkpoint(
-                    checkpoint,
-                    models=models,
-                    optimizers=optimizers,
-                    counters=counters,
-                    boundary="episode",
-                    rngs=rngs,
-                    replay=replay,
-                    extra={
-                        "method": method,
-                        "config": config,
-                        "protocol": protocol,
-                        "episodes": episodes,
-                        "losses": losses,
-                        "rewards": rewards,
-                    },
-                )
-                models, optimizers, replay = new_objects(method)
-                restored = load_checkpoint(
-                    checkpoint,
-                    models=models,
-                    optimizers=optimizers,
-                    boundary="episode",
-                    rngs=rngs,
-                    replay=replay,
-                )
-                agents, mixer, target_agents, target_mixer = (
-                    models[name]
-                    for name in ("agents", "mixer", "target_agents", "target_mixer")
-                )
-                optimizer = optimizers["joint"]
-                agents.train()
-                mixer.train()
-                counters, extra = restored["counters"], restored["extra"]
-                episodes, losses, rewards = (
-                    extra["episodes"],
-                    extra["losses"],
-                    extra["rewards"],
-                )
-                if phase == 0:
-                    updates_at_restore = counters["updates"]
+            with tqdm(
+                total=REAL_STEPS + RESUME_STEPS,
+                desc=f"{method} seed={seed}",
+                unit="joint step",
+            ) as progress:
+                for phase, boundary in enumerate(
+                    (REAL_STEPS, REAL_STEPS + RESUME_STEPS)
+                ):
+                    train_cooperative_phase(
+                        method,
+                        seed,
+                        boundary,
+                        agents,
+                        mixer,
+                        target_agents,
+                        target_mixer,
+                        optimizer,
+                        replay,
+                        rngs,
+                        counters,
+                        episodes,
+                        losses,
+                        rewards,
+                        batch_episodes=BATCH_EPISODES,
+                        epsilon_decay_steps=EPSILON_DECAY_STEPS,
+                        epsilon_final=EPSILON_FINAL,
+                        epsilon_start=EPSILON_START,
+                        gamma=GAMMA,
+                        horizon=HORIZON,
+                        target_every_updates=TARGET_EVERY_UPDATES,
+                        warmup_steps=WARMUP_STEPS,
+                        on_steps_complete=progress.update,
+                    )
+                    checkpoint = run_dir / (
+                        "training.pth" if phase == 0 else "final.pth"
+                    )
+                    save_checkpoint(
+                        checkpoint,
+                        models=models,
+                        optimizers=optimizers,
+                        counters=counters,
+                        boundary="episode",
+                        rngs=rngs,
+                        replay=replay,
+                        extra={
+                            "method": method,
+                            "config": config,
+                            "protocol": protocol,
+                            "episodes": episodes,
+                            "losses": losses,
+                            "rewards": rewards,
+                        },
+                    )
+                    models, optimizers, replay = new_objects(method)
+                    restored = load_checkpoint(
+                        checkpoint,
+                        models=models,
+                        optimizers=optimizers,
+                        boundary="episode",
+                        rngs=rngs,
+                        replay=replay,
+                    )
+                    agents, mixer, target_agents, target_mixer = (
+                        models[name]
+                        for name in ("agents", "mixer", "target_agents", "target_mixer")
+                    )
+                    optimizer = optimizers["joint"]
+                    agents.train()
+                    mixer.train()
+                    counters, extra = restored["counters"], restored["extra"]
+                    episodes, losses, rewards = (
+                        extra["episodes"],
+                        extra["losses"],
+                        extra["rewards"],
+                    )
+                    if phase == 0:
+                        updates_at_restore = counters["updates"]
             training_seconds = perf_counter() - started
             final = evaluate(agents, seed=seed + 60000)
             scores.append([final["mean_return"]])

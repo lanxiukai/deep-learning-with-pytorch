@@ -21,6 +21,7 @@ from dl_utils.classical_rl.bandits import (
     ThompsonSampling,
     simulate_bandit,
 )
+from dl_utils.filesystem.directories import reset_dir
 
 OUTPUT_DIR = (
     Path(__file__).resolve().parents[2] / "output/rl/classical_rl/multi_armed_bandit"
@@ -63,6 +64,7 @@ def plot_curves(algorithm, title, curves):
 
 
 def main():
+    reset_dir(OUTPUT_DIR)
     total_runs = NUM_RUNS * (
         len(EPSILONS)
         + len(UCB_COEFFICIENTS)

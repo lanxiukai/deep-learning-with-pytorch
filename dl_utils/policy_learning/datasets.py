@@ -102,6 +102,7 @@ def collect_mixed_dataset(
     noise_std: float,
     expert_fraction: float,
     noisy_fraction: float,
+    on_episode_complete=None,
 ):
     """Collect fixed multi-step expert/noisy-expert/random behavior logs.
 
@@ -164,6 +165,8 @@ def collect_mixed_dataset(
                 "reset_seed": seed + 1000 + episode,
             }
         )
+        if on_episode_complete is not None:
+            on_episode_complete(1)
     arrays = {
         name: np.asarray(
             values,

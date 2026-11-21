@@ -14,6 +14,7 @@ from dl_utils.classical_rl.dynamic_programming import (
     truncated_policy_iteration,
 )
 from dl_utils.classical_rl.tabular import gridworld
+from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import write_json
 
@@ -85,7 +86,7 @@ def main():
     )
     reference = -(1 - GAMMA**distances) / (1 - GAMMA)
     output = OUTPUT_DIR
-    output.mkdir(parents=True, exist_ok=True)
+    reset_dir(output)
     summary = {}
     raw = {
         "reference": reference,

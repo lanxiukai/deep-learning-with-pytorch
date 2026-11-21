@@ -13,6 +13,7 @@ step equivalence. Sample the next action before updating, and carry that action.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.eligibility_traces import run_sarsa_lambda
 from dl_utils.classical_rl.tabular import cliff_walking
@@ -79,6 +80,7 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -92,31 +94,33 @@ def main():
         [],
     )
     for method, (bootstrap_kind, decay, method_id) in METHODS.items():
-        (
-            scores,
-            eval_scores,
-            exact,
-            method_tables,
-            episodes,
-            trajectories,
-            method_seeds,
-            method_counters,
-        ) = run_sarsa_lambda(
-            mdp,
-            method,
-            bootstrap_kind,
-            decay,
-            method_id,
-            base_seed=SEED,
-            alpha=ALPHA,
-            epsilon=EPSILON,
-            gamma=GAMMA,
-            num_runs=NUM_RUNS,
-            num_episodes=NUM_EPISODES,
-            max_episode_steps=MAX_EPISODE_STEPS,
-            evaluation_episodes=EVALUATION_EPISODES,
-            evaluation_max_steps=EVALUATION_MAX_STEPS,
-        )
+        with tqdm(total=NUM_RUNS, desc="Sarsa(lambda)", unit="run") as progress:
+            (
+                scores,
+                eval_scores,
+                exact,
+                method_tables,
+                episodes,
+                trajectories,
+                method_seeds,
+                method_counters,
+            ) = run_sarsa_lambda(
+                mdp,
+                method,
+                bootstrap_kind,
+                decay,
+                method_id,
+                base_seed=SEED,
+                alpha=ALPHA,
+                epsilon=EPSILON,
+                gamma=GAMMA,
+                num_runs=NUM_RUNS,
+                num_episodes=NUM_EPISODES,
+                max_episode_steps=MAX_EPISODE_STEPS,
+                evaluation_episodes=EVALUATION_EPISODES,
+                evaluation_max_steps=EVALUATION_MAX_STEPS,
+                on_run_complete=progress.update,
+            )
         np.savez_compressed(
             output / f"{method}_trajectories.npz", allow_pickle=False, **trajectories
         )

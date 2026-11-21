@@ -62,6 +62,7 @@ def run_td_lambda(
     num_runs,
     num_episodes,
     max_episode_steps,
+    on_run_complete=None,
 ):
     """Compare TD(0) and accumulating or replacing state traces."""
     errors, tables, logs, seeds = {}, {}, {}, []
@@ -107,6 +108,8 @@ def run_td_lambda(
                 last_states[run, episode] = state
             tables.setdefault(f"{method}_values", []).append(values.copy())
             tables.setdefault(f"{method}_counts", []).append(counts.copy())
+            if on_run_complete is not None:
+                on_run_complete(1)
         for key, value in (
             ("lengths", lengths),
             ("truncated", truncated),
@@ -132,6 +135,7 @@ def run_sarsa_lambda(
     max_episode_steps,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Train and evaluate one action-trace method across independent runs."""
     seeds, counters = [], []
@@ -287,6 +291,8 @@ def run_sarsa_lambda(
                 "seconds": perf_counter() - started,
             }
         )
+        if on_run_complete is not None:
+            on_run_complete(1)
     tables = {"q": np.asarray(final_q), "counts": np.asarray(final_counts)}
     episodes = {
         "lengths": lengths,

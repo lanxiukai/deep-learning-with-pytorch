@@ -11,6 +11,7 @@ across-run learning curves. CPU NumPy; no dataset or pretrained parameters.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.tabular import TabularMDP
 from dl_utils.classical_rl.value_approximation import (
@@ -84,36 +85,39 @@ def main():
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        steps,
-        weight_history,
-        states,
-        rewards,
-        seeds,
-        predictions,
-        weighted_rmse,
-        distance_td,
-        reference_td_error,
-        reference_ls_error,
-    ) = run_linear_td_projection(
-        mdp,
-        features,
-        distribution,
-        true_value,
-        td_value,
-        ls_value,
-        base_seed=SEED,
-        gamma=GAMMA,
-        step_size=STEP_SIZE,
-        decay_power=DECAY_POWER,
-        decay_scale=DECAY_SCALE,
-        num_runs=NUM_RUNS,
-        num_steps=NUM_STEPS,
-        record_every=RECORD_EVERY,
-    )
+    with tqdm(total=NUM_RUNS, desc="Linear TD projection", unit="run") as progress:
+        (
+            steps,
+            weight_history,
+            states,
+            rewards,
+            seeds,
+            predictions,
+            weighted_rmse,
+            distance_td,
+            reference_td_error,
+            reference_ls_error,
+        ) = run_linear_td_projection(
+            mdp,
+            features,
+            distribution,
+            true_value,
+            td_value,
+            ls_value,
+            base_seed=SEED,
+            gamma=GAMMA,
+            step_size=STEP_SIZE,
+            decay_power=DECAY_POWER,
+            decay_scale=DECAY_SCALE,
+            num_runs=NUM_RUNS,
+            num_steps=NUM_STEPS,
+            record_every=RECORD_EVERY,
+            on_run_complete=progress.update,
+        )
     save_report(
         output,
         {

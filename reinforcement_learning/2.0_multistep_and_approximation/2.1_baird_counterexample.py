@@ -10,6 +10,7 @@ features, seeds and raw transitions. Zero rewards; CPU NumPy; no external data.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.value_approximation import run_baird_counterexample
 from dl_utils.filesystem.project_root import infer_project_root
@@ -61,29 +62,32 @@ def main():
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        steps,
-        expected_history,
-        sampled_history,
-        states,
-        solid_actions,
-        seeds,
-        expected_values,
-        sampled_values,
-        eigenvalues,
-    ) = run_baird_counterexample(
-        features,
-        initial,
-        base_seed=SEED,
-        gamma=GAMMA,
-        step_size=STEP_SIZE,
-        num_runs=NUM_RUNS,
-        num_steps=NUM_STEPS,
-        record_every=RECORD_EVERY,
-    )
+    with tqdm(total=NUM_RUNS, desc="Baird counterexample", unit="run") as progress:
+        (
+            steps,
+            expected_history,
+            sampled_history,
+            states,
+            solid_actions,
+            seeds,
+            expected_values,
+            sampled_values,
+            eigenvalues,
+        ) = run_baird_counterexample(
+            features,
+            initial,
+            base_seed=SEED,
+            gamma=GAMMA,
+            step_size=STEP_SIZE,
+            num_runs=NUM_RUNS,
+            num_steps=NUM_STEPS,
+            record_every=RECORD_EVERY,
+            on_run_complete=progress.update,
+        )
     for name, curves, ylabel in (
         (
             "weight_norm",

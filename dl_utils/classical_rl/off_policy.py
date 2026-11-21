@@ -134,6 +134,7 @@ def run_off_policy_multistep(
     n_steps,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Apply multistep targets to shared off-policy fragments."""
     errors = {name: np.empty((num_runs, num_episodes + 1)) for name in methods}
@@ -300,6 +301,8 @@ def run_off_policy_multistep(
                 "seconds": perf_counter() - started,
             }
         )
+        if on_run_complete is not None:
+            on_run_complete(1)
     return (
         errors,
         q_histories,

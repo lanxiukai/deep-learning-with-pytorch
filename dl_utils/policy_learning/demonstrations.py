@@ -66,7 +66,7 @@ class DetourReaching:
         )
 
 
-def collect_demonstrations(*, episodes: int, seed: int):
+def collect_demonstrations(*, episodes: int, seed: int, on_episode_complete=None):
     rng = np.random.default_rng(seed)
     names = (
         "observations",
@@ -125,6 +125,8 @@ def collect_demonstrations(*, episodes: int, seed: int):
                 "reset_seed": seed + episode + 1000,
             }
         )
+        if on_episode_complete is not None:
+            on_episode_complete(1)
     arrays = {
         name: np.asarray(
             value,

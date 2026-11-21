@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.discrete_training import train_dqn_episode
@@ -106,6 +107,7 @@ def main():
             Path("dl_utils/deep_rl/replay.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -136,7 +138,11 @@ def main():
             returns, losses, resumed_updates = [], [], 0
             run_dir = output / f"{label}_seed{seed}"
             run_dir.mkdir()
-            for episode in range(NUM_EPISODES + RESUME_EPISODES):
+            for episode in tqdm(
+                range(NUM_EPISODES + RESUME_EPISODES),
+                desc=f"DQN seed={seed}",
+                unit="episode",
+            ):
                 resumed_updates = train_dqn_episode(
                     env_factory,
                     seed,

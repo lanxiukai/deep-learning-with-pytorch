@@ -14,6 +14,7 @@ from time import perf_counter
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.policy_learning.checkpointing import load_policy
@@ -100,8 +101,15 @@ def main():
         Path("dl_utils/policy_learning/datasets.py"),
         Path("dl_utils/policy_learning/dataset_io.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
     ]
-    output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
+    output = create_run(
+        OUTPUT_DIR,
+        config,
+        sources=sources,
+        project_root=PROJECT_ROOT,
+        inputs=(DATA_DIR, *RESUME_FROM.values()),
+    )
     metrics, return_curves, loss_curves, window_curves = [], {}, {}, {}
     for method in METHODS:
         returns, losses = [], []
@@ -157,8 +165,14 @@ def main():
             sampler = ActionDDPM(DENOISING_STEPS)
             started = perf_counter()
             run_dir = output / f"{method}_seed{seed}"
-            run_dir.mkdir()
-            for update in range(start, UPDATES):
+            run_dir.mkdir(exist_ok=True)
+            for update in tqdm(
+                range(start, UPDATES),
+                total=UPDATES,
+                initial=start,
+                desc=f"{method} seed={seed}",
+                unit="update",
+            ):
                 train_diffusion_update(
                     method,
                     observations,

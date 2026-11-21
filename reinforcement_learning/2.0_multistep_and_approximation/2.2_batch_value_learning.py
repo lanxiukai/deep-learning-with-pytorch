@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.batch_value_learning import (
     batch_value_references,
@@ -116,6 +117,7 @@ def main():
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -128,7 +130,7 @@ def main():
     }
     rollout_control = {method: np.empty((NUM_RUNS, 1)) for method in exact_control}
     seeds, diagnostics, counters = [], [], []
-    for run in range(NUM_RUNS):
+    for run in tqdm(range(NUM_RUNS), desc="Batch value learning", unit="run"):
         started = time.perf_counter()
         (
             td_errors[run],

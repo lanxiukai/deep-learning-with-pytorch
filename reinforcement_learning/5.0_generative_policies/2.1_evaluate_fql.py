@@ -15,8 +15,9 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
-from dl_utils.policy_learning.checkpointing import load_policy
+from dl_utils.policy_learning.checkpointing import completed_policy_run, load_policy
 from dl_utils.policy_learning.evaluation import evaluate_fql
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -34,12 +35,9 @@ def main():
     training = (
         Path(CHECKPOINT_RUN)
         if CHECKPOINT_RUN is not None
-        else max(
-            path
-            for path in TRAINING_ROOT.iterdir()
-            if (path / "run_metrics.json").is_file()
-        )
-    )
+        else completed_policy_run(TRAINING_ROOT)
+    ).resolve(strict=True)
+    checkpoints = sorted(training.glob("*/training.pth"))
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
         Path("dl_utils/policy_learning/generative_networks.py"),
@@ -53,7 +51,9 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
-            "checkpoint_run": training.relative_to(PROJECT_ROOT).as_posix(),
+            "checkpoint_run": training.relative_to(
+                PROJECT_ROOT, walk_up=True
+            ).as_posix(),
             "episodes": EPISODES,
             "torch_version": str(torch.__version__),
             "device": "cpu",
@@ -63,9 +63,12 @@ def main():
         },
         sources=sources,
         project_root=PROJECT_ROOT,
+        inputs=checkpoints,
     )
     returns, calls, metrics = {}, {}, []
-    for checkpoint in sorted(training.glob("*/training.pth")):
+    for checkpoint in tqdm(
+        checkpoints, desc="Evaluate FQL policies", unit="checkpoint"
+    ):
         models, extra = load_policy(checkpoint)
         recipe = extra["recipe"]
         for zero_noise in (
@@ -91,7 +94,9 @@ def main():
             )
             metrics.append(
                 {
-                    "checkpoint": checkpoint.relative_to(PROJECT_ROOT).as_posix(),
+                    "checkpoint": checkpoint.relative_to(
+                        PROJECT_ROOT, walk_up=True
+                    ).as_posix(),
                     "training_seed": recipe["seed"],
                     "method": recipe["method"],
                     **evaluation,
@@ -125,7 +130,9 @@ def main():
         metadata=protocol,
         name="generation_cost",
     )
-    print(f"Saved independent FQL evaluation: {output.relative_to(PROJECT_ROOT)}")
+    print(
+        f"Saved independent FQL evaluation: {output.relative_to(PROJECT_ROOT, walk_up=True)}"
+    )
 
 
 if __name__ == "__main__":

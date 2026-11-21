@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
@@ -78,8 +79,10 @@ def main():
             Path("dl_utils/policy_learning/normalized_policies.py"),
             Path("dl_utils/policy_learning/checkpointing.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
+        inputs=(DATA_DIR,),
     )
     losses, scores, records = [], [], []
     for seed in SEEDS:
@@ -104,7 +107,9 @@ def main():
         run_dir.mkdir()
         history, seen = [], set()
         before_restore = 0
-        for _ in range(NUM_UPDATES + RESUME_UPDATES):
+        for _ in tqdm(
+            range(NUM_UPDATES + RESUME_UPDATES), desc=f"BC seed={seed}", unit="update"
+        ):
             train_bc_update(
                 dataset,
                 policy,

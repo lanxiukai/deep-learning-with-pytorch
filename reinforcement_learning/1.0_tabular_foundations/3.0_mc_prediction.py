@@ -8,6 +8,7 @@ Prerequisites: locked CPU NumPy/Matplotlib environment; no data or GPU.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.monte_carlo import run_mc_prediction
@@ -56,20 +57,23 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (errors, lengths, returns, terminal_states, tables, seeds) = run_mc_prediction(
-        mdp,
-        policy,
-        truth,
-        methods,
-        base_seed=SEED,
-        algorithm_id=ALGORITHM_ID,
-        gamma=GAMMA,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-    )
+    with tqdm(total=NUM_RUNS, desc="MC prediction", unit="run") as progress:
+        (errors, lengths, returns, terminal_states, tables, seeds) = run_mc_prediction(
+            mdp,
+            policy,
+            truth,
+            methods,
+            base_seed=SEED,
+            algorithm_id=ALGORITHM_ID,
+            gamma=GAMMA,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

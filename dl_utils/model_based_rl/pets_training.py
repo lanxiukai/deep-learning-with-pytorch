@@ -31,6 +31,7 @@ def train_pets_phase(
     planning_horizon,
     refit_every,
     warmup,
+    on_steps_complete=None,
 ):
     """Collect experience and refit PETS dynamics up to the checkpoint boundary."""
     while counters["real_steps"] < boundary:
@@ -157,6 +158,8 @@ def train_pets_phase(
             if counters["real_steps"] < boundary:
                 task = ContinuousControl(horizon)
                 observation = task.reset(seed * 100000 + counters["episodes"])
+        if on_steps_complete is not None:
+            on_steps_complete(1)
     return task, observation
 
 
@@ -189,7 +192,9 @@ def select_pets_action(
         "planning_iterations": 0,
     }
     iterations = cem_iterations if method == "cem" else 1
-    population = candidate_count if method == "cem" else candidate_count * cem_iterations
+    population = (
+        candidate_count if method == "cem" else candidate_count * cem_iterations
+    )
     chosen = mean
     for _ in range(iterations):
         candidates = mean + variance.sqrt() * torch.randn(

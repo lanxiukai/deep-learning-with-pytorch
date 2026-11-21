@@ -45,6 +45,7 @@ def train_mbpo_phase(
     refit_every,
     tau,
     warmup,
+    on_steps_complete=None,
 ):
     """Collect real and model transitions and apply SAC updates through one boundary."""
     while counters["real_steps"] < boundary:
@@ -288,4 +289,6 @@ def train_mbpo_phase(
             if counters["real_steps"] < boundary:
                 env = ContinuousControl(horizon)
                 observation = env.reset(seed * 100000 + counters["episodes"])
+        if on_steps_complete is not None:
+            on_steps_complete(1)
     return env, observation

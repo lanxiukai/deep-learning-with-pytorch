@@ -10,6 +10,8 @@ contains real trajectories, end flags and executed actions, not synthetic pairs.
 from pathlib import Path
 from time import perf_counter
 
+from tqdm import tqdm
+
 from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
 from dl_utils.policy_learning.demonstrations import collect_demonstrations
 from dl_utils.training.experiment_reporting import create_run, write_json
@@ -40,7 +42,12 @@ def main():
         project_root=PROJECT_ROOT,
     )
     started = perf_counter()
-    arrays, metadata = collect_demonstrations(episodes=EPISODES, seed=SEED)
+    with tqdm(
+        total=EPISODES, desc="Collect detour demonstrations", unit="episode"
+    ) as progress:
+        arrays, metadata = collect_demonstrations(
+            episodes=EPISODES, seed=SEED, on_episode_complete=progress.update
+        )
     metadata["collection_seconds"] = perf_counter() - started
     metadata["collection_record"] = output.relative_to(PROJECT_ROOT).as_posix()
     save_dataset(DATA_DIR, arrays, metadata)

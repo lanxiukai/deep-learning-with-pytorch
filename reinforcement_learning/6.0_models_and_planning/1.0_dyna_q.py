@@ -10,6 +10,7 @@ Q/model tables and raw interaction records belong to independent full runs.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dyna import run_dyna_q
 from dl_utils.classical_rl.experiment_support import save_dyna_run
@@ -52,6 +53,7 @@ def main():
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/classical_rl/tabular.py"),
         Path("dl_utils/classical_rl/dynamic_programming.py"),
     ]
@@ -62,7 +64,7 @@ def main():
     for planning_steps in PLANNING_STEPS:
         label = f"Dyna-Q: {planning_steps} planning backups"
         scores = np.zeros((NUM_RUNS, len(checkpoints)))
-        for run_index in range(NUM_RUNS):
+        for run_index in tqdm(range(NUM_RUNS), desc=label, unit="run"):
             scores[run_index], seed_record, metric, arrays, model = run_dyna_q(
                 mdp,
                 planning_steps,

@@ -8,6 +8,7 @@ Prerequisites: locked CPU NumPy/Matplotlib environment; no external data.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.monte_carlo import run_mc_control
 from dl_utils.classical_rl.tabular import random_walk
@@ -58,31 +59,34 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        training_returns,
-        lengths,
-        evaluation,
-        evaluation_truncated,
-        evaluation_lengths,
-        exact_scores,
-        final_q,
-        final_counts,
-        final_policies,
-        seeds,
-    ) = run_mc_control(
-        mdp,
-        base_seed=SEED,
-        algorithm_id=ALGORITHM_ID,
-        gamma=GAMMA,
-        epsilon=EPSILON,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        evaluation_episodes=EVALUATION_EPISODES,
-        evaluation_max_steps=EVALUATION_MAX_STEPS,
-    )
+    with tqdm(total=NUM_RUNS, desc="MC control", unit="run") as progress:
+        (
+            training_returns,
+            lengths,
+            evaluation,
+            evaluation_truncated,
+            evaluation_lengths,
+            exact_scores,
+            final_q,
+            final_counts,
+            final_policies,
+            seeds,
+        ) = run_mc_control(
+            mdp,
+            base_seed=SEED,
+            algorithm_id=ALGORITHM_ID,
+            gamma=GAMMA,
+            epsilon=EPSILON,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            evaluation_episodes=EVALUATION_EPISODES,
+            evaluation_max_steps=EVALUATION_MAX_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

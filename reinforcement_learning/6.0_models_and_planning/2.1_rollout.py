@@ -13,6 +13,7 @@ hard limits on model calls per real decision, not counts of real interactions.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.search import finite_horizon_oracle, run_rollout
 from dl_utils.classical_rl.tabular import delayed_path
@@ -53,6 +54,7 @@ def main():
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/classical_rl/experiment_support.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/classical_rl/tabular.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
@@ -76,7 +78,9 @@ def main():
         returns = np.zeros((NUM_RUNS, EPISODES_PER_RUN))
         optimal = np.zeros_like(returns)
         model_cost = np.zeros_like(returns)
-        for run_index in range(NUM_RUNS):
+        for run_index in tqdm(
+            range(NUM_RUNS), desc=f"Rollout budget={budget}", unit="run"
+        ):
             seed_record, metric, arrays = run_rollout(
                 mdp,
                 oracle_q,

@@ -12,6 +12,7 @@ only during model planning. Model queries never reset the real-action clock.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dyna import run_dyna_q_plus
 from dl_utils.classical_rl.experiment_support import save_dyna_run
@@ -61,6 +62,7 @@ def main():
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/classical_rl/tabular.py"),
         Path("dl_utils/classical_rl/dynamic_programming.py"),
     ]
@@ -74,7 +76,9 @@ def main():
             label = "Dyna-Q+" if plus else "Dyna-Q"
             scores = np.zeros((NUM_RUNS, len(checkpoints)))
             windows = np.zeros_like(scores)
-            for run_index in range(NUM_RUNS):
+            for run_index in tqdm(
+                range(NUM_RUNS), desc=f"{layout}: {label}", unit="run"
+            ):
                 (
                     scores[run_index],
                     windows[run_index],
@@ -103,7 +107,9 @@ def main():
                 streams.append(seed_record)
                 metrics.append(metric)
                 save_dyna_run(
-                    output / f"{layout}_{int(plus)}_run{run_index:02d}.npz", arrays, model
+                    output / f"{layout}_{int(plus)}_run{run_index:02d}.npz",
+                    arrays,
+                    model,
                 )
             curves[label], rates[label] = scores, windows
         protocol = {

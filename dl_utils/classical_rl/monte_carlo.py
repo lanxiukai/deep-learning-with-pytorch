@@ -23,6 +23,7 @@ def run_mc_prediction(
     gamma,
     num_runs,
     num_episodes,
+    on_run_complete=None,
 ):
     """Estimate a fixed policy by first-visit and every-visit Monte Carlo."""
     errors = {name: np.empty((num_runs, num_episodes)) for name in methods}
@@ -62,6 +63,8 @@ def run_mc_prediction(
         for name in methods:
             tables.setdefault(f"{name}_values", []).append(values[name].copy())
             tables.setdefault(f"{name}_counts", []).append(counts[name].copy())
+        if on_run_complete is not None:
+            on_run_complete(1)
     return errors, lengths, returns, terminal_states, tables, seeds
 
 
@@ -76,6 +79,7 @@ def run_mc_control(
     num_episodes,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Fit an epsilon-greedy policy and evaluate the frozen result."""
     training_returns = np.empty((num_runs, num_episodes))
@@ -139,6 +143,8 @@ def run_mc_control(
             evaluation[run, episode] = score
             evaluation_lengths[run, episode] = episode_length
             evaluation_truncated[run, episode] = not terminated
+        if on_run_complete is not None:
+            on_run_complete(1)
     return (
         training_returns,
         lengths,
@@ -166,6 +172,7 @@ def run_off_policy_mc(
     num_episodes,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Estimate an off-policy value using ordinary and weighted returns."""
     errors = {
@@ -278,6 +285,8 @@ def run_off_policy_mc(
                     break
             evaluation[run, episode] = score
             eval_truncated[run, episode] = not terminated
+        if on_run_complete is not None:
+            on_run_complete(1)
     return (
         errors,
         coverage,

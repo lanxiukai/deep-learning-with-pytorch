@@ -17,6 +17,7 @@ from time import perf_counter
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
@@ -189,87 +190,99 @@ def main():
             run_dir = output / f"k{branch_length}_seed{seed}"
             run_dir.mkdir()
             started, updates_at_restore, model_updates_at_restore = perf_counter(), 0, 0
-            for phase, boundary in enumerate((REAL_STEPS, REAL_STEPS + RESUME_STEPS)):
-                env, observation = train_mbpo_phase(
-                    env,
-                    observation,
-                    actor,
-                    critic,
-                    target_critic,
-                    temperature,
-                    dynamics,
-                    optimizers,
-                    real_pool,
-                    model_pool,
-                    rngs,
-                    generators,
-                    counters,
-                    real_data,
-                    synthetic,
-                    diagnostics,
-                    losses,
-                    bootstrap_indices,
-                    task,
-                    target_entropy,
-                    branch_length,
-                    seed,
-                    boundary,
-                    batch_size=BATCH_SIZE,
-                    gamma=GAMMA,
-                    horizon=HORIZON,
-                    model_batch_size=MODEL_BATCH_SIZE,
-                    model_members=MODEL_MEMBERS,
-                    model_rollout_starts=MODEL_ROLLOUT_STARTS,
-                    model_updates=MODEL_UPDATES,
-                    real_fraction=REAL_FRACTION,
-                    refit_every=REFIT_EVERY,
-                    tau=TAU,
-                    warmup=WARMUP,
-                )
-                checkpoint = run_dir / ("training.pth" if phase == 0 else "final.pth")
-                save_checkpoint(
-                    checkpoint,
-                    models=models,
-                    optimizers=optimizers,
-                    counters=counters,
-                    boundary="episode",
-                    rngs=rngs,
-                    replay=real_pool,
-                    extra=pack_extra(
-                        config,
-                        branch_length,
+            with tqdm(
+                total=REAL_STEPS + RESUME_STEPS,
+                desc=f"MBPO k={branch_length} seed={seed}",
+                unit="step",
+            ) as progress:
+                for phase, boundary in enumerate(
+                    (REAL_STEPS, REAL_STEPS + RESUME_STEPS)
+                ):
+                    env, observation = train_mbpo_phase(
+                        env,
+                        observation,
+                        actor,
+                        critic,
+                        target_critic,
+                        temperature,
+                        dynamics,
+                        optimizers,
+                        real_pool,
                         model_pool,
+                        rngs,
+                        generators,
+                        counters,
                         real_data,
                         synthetic,
                         diagnostics,
                         losses,
                         bootstrap_indices,
-                        generators,
-                    ),
-                )
-                models, optimizers, real_pool, model_pool = new_objects(task)
-                restored = load_checkpoint(
-                    checkpoint,
-                    models=models,
-                    optimizers=optimizers,
-                    boundary="episode",
-                    rngs=rngs,
-                    replay=real_pool,
-                )
-                actor, critic = models["actor"], models["critic"]
-                target_critic = models["target_critic"]
-                temperature, dynamics = models["temperature"], models["dynamics"]
-                actor.train()
-                dynamics.requires_grad_(False).eval()
-                counters, records = restore_extra(restored, model_pool, generators)
-                real_data, synthetic, diagnostics, losses, bootstrap_indices = records
-                if phase == 0:
-                    updates_at_restore, model_updates_at_restore = (
-                        counters["updates"],
-                        counters["model_updates"],
+                        task,
+                        target_entropy,
+                        branch_length,
+                        seed,
+                        boundary,
+                        batch_size=BATCH_SIZE,
+                        gamma=GAMMA,
+                        horizon=HORIZON,
+                        model_batch_size=MODEL_BATCH_SIZE,
+                        model_members=MODEL_MEMBERS,
+                        model_rollout_starts=MODEL_ROLLOUT_STARTS,
+                        model_updates=MODEL_UPDATES,
+                        real_fraction=REAL_FRACTION,
+                        refit_every=REFIT_EVERY,
+                        tau=TAU,
+                        warmup=WARMUP,
+                        on_steps_complete=progress.update,
                     )
-                    env = ContinuousControl(HORIZON)
-                    observation = env.reset(seed * 100000 + counters["episodes"])
+                    checkpoint = run_dir / (
+                        "training.pth" if phase == 0 else "final.pth"
+                    )
+                    save_checkpoint(
+                        checkpoint,
+                        models=models,
+                        optimizers=optimizers,
+                        counters=counters,
+                        boundary="episode",
+                        rngs=rngs,
+                        replay=real_pool,
+                        extra=pack_extra(
+                            config,
+                            branch_length,
+                            model_pool,
+                            real_data,
+                            synthetic,
+                            diagnostics,
+                            losses,
+                            bootstrap_indices,
+                            generators,
+                        ),
+                    )
+                    models, optimizers, real_pool, model_pool = new_objects(task)
+                    restored = load_checkpoint(
+                        checkpoint,
+                        models=models,
+                        optimizers=optimizers,
+                        boundary="episode",
+                        rngs=rngs,
+                        replay=real_pool,
+                    )
+                    actor, critic = models["actor"], models["critic"]
+                    target_critic = models["target_critic"]
+                    temperature, dynamics = models["temperature"], models["dynamics"]
+                    actor.train()
+                    dynamics.requires_grad_(False).eval()
+                    counters, records = restore_extra(restored, model_pool, generators)
+                    real_data, synthetic, diagnostics, losses, bootstrap_indices = (
+                        records
+                    )
+                    if phase == 0:
+                        updates_at_restore, model_updates_at_restore = (
+                            counters["updates"],
+                            counters["model_updates"],
+                        )
+                        env = ContinuousControl(HORIZON)
+                        observation = env.reset(seed * 100000 + counters["episodes"])
             training_seconds = perf_counter() - started
             final = evaluate_policy(
                 lambda: ContinuousControl(HORIZON),

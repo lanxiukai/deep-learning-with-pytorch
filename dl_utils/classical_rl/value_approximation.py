@@ -22,6 +22,7 @@ def run_linear_td_projection(
     num_runs,
     num_steps,
     record_every,
+    on_run_complete=None,
 ):
     """Sample online linear TD and compare its estimates with two references."""
     steps = np.arange(0, num_steps + 1, record_every)
@@ -49,6 +50,8 @@ def run_linear_td_projection(
             if (step + 1) % record_every == 0:
                 weight_history[run, (step + 1) // record_every] = weights
         seeds.append({"run": run, "streams": streams})
+        if on_run_complete is not None:
+            on_run_complete(1)
     predictions = weight_history @ features.T
     weighted_rmse = np.sqrt(
         ((predictions - true_value) ** 2 * distribution).sum(axis=2)
@@ -84,6 +87,7 @@ def run_baird_counterexample(
     num_runs,
     num_steps,
     record_every,
+    on_run_complete=None,
 ):
     """Compute expected and sampled updates on Baird's task."""
     steps = np.arange(0, num_steps + 1, record_every)
@@ -119,6 +123,8 @@ def run_baird_counterexample(
             if (step + 1) % record_every == 0:
                 sampled_history[run, (step + 1) // record_every] = weights
         seeds.append({"run": run, "streams": streams})
+        if on_run_complete is not None:
+            on_run_complete(1)
     expected_values, sampled_values = (
         expected_history @ features.T,
         sampled_history @ features.T,

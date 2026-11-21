@@ -22,6 +22,7 @@ def run_n_step_td(
     num_episodes,
     max_episode_steps,
     n_steps,
+    on_run_complete=None,
 ):
     """Estimate a fixed policy with different n-step backups."""
     errors, logs, tables, seeds = {}, {}, {}, []
@@ -82,6 +83,8 @@ def run_n_step_td(
                 last_states[run, episode] = states[-1]
             tables.setdefault(f"{label}_values", []).append(values.copy())
             tables.setdefault(f"{label}_counts", []).append(counts.copy())
+            if on_run_complete is not None:
+                on_run_complete(1)
         for key, value in (
             ("lengths", lengths),
             ("updates", updates),
@@ -106,6 +109,7 @@ def run_n_step_sarsa(
     n_steps,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Train and evaluate n-step Sarsa on a discrete task."""
     returns, interactions, evaluation, logs, tables, seeds = {}, {}, {}, {}, {}, []
@@ -208,6 +212,8 @@ def run_n_step_sarsa(
                         break
                 eval_scores[run, episode] = score
                 eval_truncated[run, episode] = not terminated
+            if on_run_complete is not None:
+                on_run_complete(1)
         interactions[label] = lengths.cumsum(axis=1)
         evaluation[label] = eval_scores.mean(axis=1)[:, None]
         for key, value in (

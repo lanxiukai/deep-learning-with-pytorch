@@ -9,6 +9,7 @@ Prerequisites: locked CPU NumPy/Matplotlib environment; no external data.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.maximization_bias import run_maximization_bias
 from dl_utils.filesystem.project_root import infer_project_root
@@ -56,23 +57,28 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (choices, estimates, train_rewards, evaluation, tables, seeds) = (
-        run_maximization_bias(
-            base_seed=SEED,
-            method_ids=METHOD_IDS,
-            alpha=ALPHA,
-            epsilon=EPSILON,
-            num_runs=NUM_RUNS,
-            num_episodes=NUM_EPISODES,
-            evaluation_episodes=EVALUATION_EPISODES,
-            num_noisy_actions=NUM_NOISY_ACTIONS,
-            noisy_mean=NOISY_MEAN,
-            noisy_std=NOISY_STD,
+    with tqdm(
+        total=NUM_RUNS * len(METHOD_IDS), desc="Maximization bias", unit="run"
+    ) as progress:
+        (choices, estimates, train_rewards, evaluation, tables, seeds) = (
+            run_maximization_bias(
+                base_seed=SEED,
+                method_ids=METHOD_IDS,
+                alpha=ALPHA,
+                epsilon=EPSILON,
+                num_runs=NUM_RUNS,
+                num_episodes=NUM_EPISODES,
+                evaluation_episodes=EVALUATION_EPISODES,
+                num_noisy_actions=NUM_NOISY_ACTIONS,
+                noisy_mean=NOISY_MEAN,
+                noisy_std=NOISY_STD,
+                on_run_complete=progress.update,
+            )
         )
-    )
     np.savez_compressed(output / "final_tables.npz", allow_pickle=False, **tables)
     np.savez_compressed(
         output / "episodes.npz",

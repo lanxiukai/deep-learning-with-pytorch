@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.discrete_training import train_recurrent_episode
@@ -133,6 +134,7 @@ def main():
             Path("dl_utils/deep_rl/goal_env.py"),
             Path("dl_utils/plot/curves.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
             Path("dl_utils/training/checkpoints.py"),
             Path("dl_utils/runtime/randomness.py"),
         ],
@@ -168,62 +170,68 @@ def main():
             losses, returns = [], []
             directory = output / f"{method}-seed-{seed}"
             directory.mkdir()
-            while counters["episodes"] < NUM_EPISODES:
-                train_recurrent_episode(
-                    method,
-                    online,
-                    target,
-                    optimizer,
-                    replay,
-                    rngs,
-                    counters,
-                    returns,
-                    losses,
-                    seed,
-                    auto_restore_episode=AUTO_RESTORE_EPISODE,
-                    batch_episodes=BATCH_EPISODES,
-                    delay=DELAY,
-                    epsilon_decay_episodes=EPSILON_DECAY_EPISODES,
-                    gamma=GAMMA,
-                    target_interval=TARGET_INTERVAL,
-                    updates_per_episode=UPDATES_PER_EPISODE,
-                    warmup_episodes=WARMUP_EPISODES,
-                )
-                if counters["episodes"] == AUTO_RESTORE_EPISODE:
-                    save_checkpoint(
-                        directory / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        counters=counters,
-                        boundary="episode",
-                        rngs=rngs,
-                        replay=replay,
-                        extra={
-                            "losses": losses,
-                            "returns": returns,
-                            "evaluations": eval_records,
-                            "method": method,
-                            "seed": seed,
-                        },
+            with tqdm(
+                total=NUM_EPISODES, desc=f"{method} seed={seed}", unit="episode"
+            ) as progress:
+                while counters["episodes"] < NUM_EPISODES:
+                    train_recurrent_episode(
+                        method,
+                        online,
+                        target,
+                        optimizer,
+                        replay,
+                        rngs,
+                        counters,
+                        returns,
+                        losses,
+                        seed,
+                        auto_restore_episode=AUTO_RESTORE_EPISODE,
+                        batch_episodes=BATCH_EPISODES,
+                        delay=DELAY,
+                        epsilon_decay_episodes=EPSILON_DECAY_EPISODES,
+                        gamma=GAMMA,
+                        target_interval=TARGET_INTERVAL,
+                        updates_per_episode=UPDATES_PER_EPISODE,
+                        warmup_episodes=WARMUP_EPISODES,
                     )
-                    online, target, optimizer, replay = new_objects(method)
-                    state = load_checkpoint(
-                        directory / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        boundary="episode",
-                        rngs=rngs,
-                        replay=replay,
-                    )
-                    counters = state["counters"]
-                    losses, returns, eval_records = [
-                        state["extra"][name]
-                        for name in ("losses", "returns", "evaluations")
-                    ]
-                if counters["episodes"] % EVALUATE_EVERY_EPISODES == 0:
-                    result = paired_evaluation(online, method, seed)
-                    counters["evaluation_steps"] += result["environment_steps"]
-                    eval_records.append({"episodes": counters["episodes"], **result})
+                    if counters["episodes"] == AUTO_RESTORE_EPISODE:
+                        save_checkpoint(
+                            directory / "training.pth",
+                            models={"online": online, "target": target},
+                            optimizers={"q": optimizer},
+                            counters=counters,
+                            boundary="episode",
+                            rngs=rngs,
+                            replay=replay,
+                            extra={
+                                "losses": losses,
+                                "returns": returns,
+                                "evaluations": eval_records,
+                                "method": method,
+                                "seed": seed,
+                            },
+                        )
+                        online, target, optimizer, replay = new_objects(method)
+                        state = load_checkpoint(
+                            directory / "training.pth",
+                            models={"online": online, "target": target},
+                            optimizers={"q": optimizer},
+                            boundary="episode",
+                            rngs=rngs,
+                            replay=replay,
+                        )
+                        counters = state["counters"]
+                        losses, returns, eval_records = [
+                            state["extra"][name]
+                            for name in ("losses", "returns", "evaluations")
+                        ]
+                    if counters["episodes"] % EVALUATE_EVERY_EPISODES == 0:
+                        result = paired_evaluation(online, method, seed)
+                        counters["evaluation_steps"] += result["environment_steps"]
+                        eval_records.append(
+                            {"episodes": counters["episodes"], **result}
+                        )
+                    progress.update()
             save_checkpoint(
                 directory / "final.pth",
                 models={"online": online, "target": target},

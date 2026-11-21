@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
@@ -117,6 +118,7 @@ def main():
             Path("dl_utils/deep_rl/replay.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -154,7 +156,11 @@ def main():
         run_dir.mkdir()
         batches, metrics, reward_curve = [], [], []
         updates_at_restore = 0
-        for rollout in range(NUM_ROLLOUTS + RESUME_ROLLOUTS):
+        for rollout in tqdm(
+            range(NUM_ROLLOUTS + RESUME_ROLLOUTS),
+            desc=f"PPO {variant} seed={seed}",
+            unit="rollout",
+        ):
             env, observation = train_ppo_rollout(
                 env,
                 observation,
@@ -202,9 +208,8 @@ def main():
                 env = factory()
                 observation = env.reset(seed * 100000 + counters["resets"])
                 counters["resets"] += 1
-            print(
+            tqdm.write(
                 f"{variant} seed{seed}: rollout {rollout + 1}, mean reward {reward_curve[-1]:.3f}",
-                flush=True,
             ) if rollout % 10 == 0 else None
         save_checkpoint(
             run_dir / "final.pth",

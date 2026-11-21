@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.continuous_training import train_goal_episode
@@ -154,9 +155,11 @@ def main():
             Path("dl_utils/training/checkpoints.py"),
             Path("dl_utils/runtime/randomness.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
             Path("dl_utils/plot/curves.py"),
         ],
         project_root=PROJECT_ROOT,
+        inputs=RESUME_FROM.values(),
     )
     curves = {
         key: {method: [] for method in METHODS}
@@ -193,7 +196,7 @@ def main():
             }
             history, evaluations, training_episodes = [], [], []
             directory = output / f"{method}-seed-{seed}"
-            directory.mkdir()
+            directory.mkdir(exist_ok=True)
             if (method, seed) in RESUME_FROM:
                 state = load_checkpoint(
                     RESUME_FROM[(method, seed)],
@@ -222,58 +225,73 @@ def main():
             next_evaluation = (
                 counters["real_steps"] // EVALUATE_EVERY + 1
             ) * EVALUATE_EVERY
-            while counters["real_steps"] < REAL_STEPS:
-                train_goal_episode(
-                    models,
-                    optimizers,
-                    replay,
-                    rngs,
-                    counters,
-                    history,
-                    training_episodes,
-                    replay_k,
-                    seed,
-                    batch_size=BATCH_SIZE,
-                    behavior_noise=BEHAVIOR_NOISE,
-                    gamma=GAMMA,
-                    policy_delay=POLICY_DELAY,
-                    prefill_steps=PREFILL_STEPS,
-                    target_noise=TARGET_NOISE,
-                    target_noise_clip=TARGET_NOISE_CLIP,
-                    task=TASK,
-                    tau=TAU,
-                )
-                if (
-                    counters["real_steps"] >= AUTO_RESUME_REAL_STEPS
-                    and not counters["automatic_resume_done"]
-                ):
-                    counters["automatic_resume_done"] = True
-                    save_checkpoint(
-                        directory / "boundary_training.pth",
-                        counters=counters,
-                        **episode_checkpoint_fields(models, optimizers, replay, rngs),
-                        extra=checkpoint_extra,
+            with tqdm(
+                total=REAL_STEPS,
+                initial=min(counters["real_steps"], REAL_STEPS),
+                desc=f"{method} seed={seed}",
+                unit="step",
+            ) as progress:
+                while counters["real_steps"] < REAL_STEPS:
+                    previous_steps = counters["real_steps"]
+                    train_goal_episode(
+                        models,
+                        optimizers,
+                        replay,
+                        rngs,
+                        counters,
+                        history,
+                        training_episodes,
+                        replay_k,
+                        seed,
+                        batch_size=BATCH_SIZE,
+                        behavior_noise=BEHAVIOR_NOISE,
+                        gamma=GAMMA,
+                        policy_delay=POLICY_DELAY,
+                        prefill_steps=PREFILL_STEPS,
+                        target_noise=TARGET_NOISE,
+                        target_noise_clip=TARGET_NOISE_CLIP,
+                        task=TASK,
+                        tau=TAU,
                     )
-                    models, optimizers, replay = new_objects()
-                    loaded = load_checkpoint(
-                        directory / "boundary_training.pth",
-                        **episode_checkpoint_fields(models, optimizers, replay, rngs),
+                    if (
+                        counters["real_steps"] >= AUTO_RESUME_REAL_STEPS
+                        and not counters["automatic_resume_done"]
+                    ):
+                        counters["automatic_resume_done"] = True
+                        save_checkpoint(
+                            directory / "boundary_training.pth",
+                            counters=counters,
+                            **episode_checkpoint_fields(
+                                models, optimizers, replay, rngs
+                            ),
+                            extra=checkpoint_extra,
+                        )
+                        models, optimizers, replay = new_objects()
+                        loaded = load_checkpoint(
+                            directory / "boundary_training.pth",
+                            **episode_checkpoint_fields(
+                                models, optimizers, replay, rngs
+                            ),
+                        )
+                        counters = loaded["counters"]
+                        checkpoint_extra = loaded["extra"]
+                        history, evaluations, training_episodes = [
+                            loaded["extra"][key]
+                            for key in ("history", "evaluations", "training_episodes")
+                        ]
+                    if counters["real_steps"] >= next_evaluation:
+                        result = evaluate(models["actor"], seed=seed)
+                        counters["evaluation_steps"] += result["environment_steps"]
+                        evaluations.append(
+                            {"real_steps": counters["real_steps"], **result}
+                        )
+                        tqdm.write(
+                            f"{method} seed={seed} real={counters['real_steps']} updates={counters['updates']} final_success={result['final_success_rate']:.3f} ever={result['ever_success_rate']:.3f}",
+                        )
+                        next_evaluation += EVALUATE_EVERY
+                    progress.update(
+                        min(counters["real_steps"], REAL_STEPS) - previous_steps
                     )
-                    counters = loaded["counters"]
-                    checkpoint_extra = loaded["extra"]
-                    history, evaluations, training_episodes = [
-                        loaded["extra"][key]
-                        for key in ("history", "evaluations", "training_episodes")
-                    ]
-                if counters["real_steps"] >= next_evaluation:
-                    result = evaluate(models["actor"], seed=seed)
-                    counters["evaluation_steps"] += result["environment_steps"]
-                    evaluations.append({"real_steps": counters["real_steps"], **result})
-                    print(
-                        f"{method} seed={seed} real={counters['real_steps']} updates={counters['updates']} final_success={result['final_success_rate']:.3f} ever={result['ever_success_rate']:.3f}",
-                        flush=True,
-                    )
-                    next_evaluation += EVALUATE_EVERY
             save_checkpoint(
                 directory / "training.pth",
                 counters=counters,

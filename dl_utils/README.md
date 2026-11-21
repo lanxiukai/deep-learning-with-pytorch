@@ -119,11 +119,10 @@ environment or dependency workflow.
   [mbpo_training.py](model_based_rl/mbpo_training.py), and
   [dreamer_training.py](model_based_rl/dreamer_training.py).
 
-- Shared experiment records live in
-  [training/experiment_reporting.py](training/experiment_reporting.py): unique
-  directories, configuration/source snapshots, raw arrays, per-run summaries
-  and plots. This helper remains NumPy-based and accepts caller-selected paths
-  and budgets. The existing
+- [training/experiment_reporting.py](training/experiment_reporting.py) prepares
+  fixed result directories and saves configuration, source snapshots, raw arrays,
+  per-run summaries, and plots. Fresh runs reset their own output directory.
+  Entries declare inputs that need to be preserved for a resume. The existing
   [training/checkpoints.py](training/checkpoints.py) provides checkpoint I/O;
   algorithm-specific adapters retain replay, RNG and recovery boundaries.
   Numbered RL entries select task settings, schedule evaluation and recovery,

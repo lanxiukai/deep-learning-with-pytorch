@@ -4,13 +4,15 @@ import csv
 import json
 import platform
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+
+from dl_utils.filesystem.directories import reset_dir
 
 
 def _json_value(value):
@@ -36,22 +38,40 @@ def create_run(
     *,
     sources: Sequence[Path],
     project_root: Path,
+    inputs: Iterable[str | Path] = (),
 ) -> Path:
-    """Create a unique UTC run directory and copy explicit relative sources."""
+    """Refresh the result directory unless it contains an input needed by this run."""
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    output_dir = output_root / timestamp
-    output_dir.mkdir(parents=True, exist_ok=False)
     project_root = project_root.resolve()
+    destination_root = output_root.resolve()
+    if project_root.is_relative_to(destination_root):
+        raise ValueError("The experiment output must not contain the project root.")
+
+    relatives = [
+        (project_root / source).resolve(strict=True).relative_to(project_root)
+        for source in sources
+    ]
+    input_paths = [
+        (Path(path).absolute(), Path(path).resolve(strict=True)) for path in inputs
+    ]
+    if any(
+        original.is_relative_to(output_root.absolute())
+        or resolved.is_relative_to(destination_root)
+        for original, resolved in input_paths
+    ):
+        output_root.mkdir(parents=True, exist_ok=True)
+    else:
+        reset_dir(output_root)
+
     source_names = []
-    for source in sources:
-        relative = (project_root / source).resolve().relative_to(project_root)
-        destination = output_dir / "source" / relative
+    for relative in relatives:
+        destination = output_root / "source" / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(project_root / relative, destination)
         source_names.append(relative.as_posix())
-    write_json(output_dir / "config.json", config)
+    write_json(output_root / "config.json", config)
     write_json(
-        output_dir / "runtime.json",
+        output_root / "runtime.json",
         {
             "created_utc": timestamp,
             "python": platform.python_version(),
@@ -62,7 +82,7 @@ def create_run(
             "sources": source_names,
         },
     )
-    return output_dir
+    return output_root
 
 
 def save_report(

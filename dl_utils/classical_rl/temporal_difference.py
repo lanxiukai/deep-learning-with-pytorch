@@ -21,6 +21,7 @@ def run_td_prediction(
     num_runs,
     num_episodes,
     max_episode_steps,
+    on_run_complete=None,
 ):
     """Estimate a fixed policy with one-step semi-gradient updates."""
     errors = np.empty((num_runs, num_episodes))
@@ -59,6 +60,8 @@ def run_td_prediction(
             last_states[run, episode] = state
         final_values.append(values.copy())
         final_visits.append(visits.copy())
+        if on_run_complete is not None:
+            on_run_complete(1)
     return (
         errors,
         lengths,
@@ -84,6 +87,7 @@ def run_tabular_control(
     max_episode_steps,
     evaluation_episodes,
     evaluation_max_steps,
+    on_run_complete=None,
 ):
     """Run the one-step control methods with matched environment budgets."""
     returns = {name: np.empty((num_runs, num_episodes)) for name in method_ids}
@@ -241,6 +245,8 @@ def run_tabular_control(
                         break
                 evaluation[method][run, episode] = score
                 eval_truncated[method][run, episode] = not terminated
+            if on_run_complete is not None:
+                on_run_complete(1)
     return (
         returns,
         lengths,

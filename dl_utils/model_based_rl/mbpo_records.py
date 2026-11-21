@@ -89,6 +89,7 @@ def source_files(entry_path: Path, project_root: Path):
             )
         ],
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
     ]
 
 

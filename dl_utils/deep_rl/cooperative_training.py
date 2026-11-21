@@ -32,6 +32,7 @@ def train_cooperative_phase(
     horizon,
     target_every_updates,
     warmup_steps,
+    on_steps_complete=None,
 ):
     """Collect joint episodes and train local values up to one declared boundary."""
     while counters["joint_steps"] < boundary:
@@ -176,6 +177,8 @@ def train_cooperative_phase(
                     "padding_positions": int((~filled).sum()),
                 }
             )
+        if on_steps_complete is not None:
+            on_steps_complete(counters["joint_steps"] - start_step)
 
 
 @torch.no_grad()

@@ -15,6 +15,7 @@ from time import perf_counter
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.model_based_rl.alphazero import (
@@ -167,6 +168,7 @@ def main():
         Path("dl_utils/deep_rl/targets.py"),
         Path("dl_utils/deep_rl/checkpointing.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
     write_json(output / "protocol.json", protocol)
@@ -194,7 +196,9 @@ def main():
         run_dir = output / f"seed{seed}"
         run_dir.mkdir()
         started, updates_at_restore = perf_counter(), 0
-        for round_index in range(ROUNDS + RESUME_ROUNDS):
+        for round_index in tqdm(
+            range(ROUNDS + RESUME_ROUNDS), desc=f"AlphaZero seed={seed}", unit="round"
+        ):
             train_alphazero_round(
                 network,
                 optimizer,

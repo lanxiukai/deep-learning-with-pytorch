@@ -169,14 +169,14 @@ are not presented as files in the current guide.
 Classical entries configure experiments and call the algorithms in
 [`dl_utils/classical_rl/`](dl_utils/classical_rl/).
 Reinforcement-learning outputs are grouped by algorithm family under
-`output/rl/<category>/<experiment>/`.
-The bandit and dynamic programming entries write directly to
-`output/rl/classical_rl/multi_armed_bandit/` and
-`output/rl/classical_rl/dynamic_programming/`, respectively. Reruns replace their
-named result files.
-Other experiments save configuration, seeds, costs, checkpoints, source snapshots,
-raw results and plots in unique run directories within their experiment directory.
-Renumbering does not change dataset locations, result keys or historical output/source snapshots.
+`output/rl/<category>/<experiment>/`. Fresh runs reset their result directory
+and write files directly to it. Method and seed folders organize the individual
+runs within an experiment. Training and evaluation show `tqdm` progress in units
+such as runs, episodes, environment steps, or optimizer updates.
+An explicit resume preserves the result directory when it contains an input
+checkpoint. The diffusion policy and FQL evaluators accept fixed training
+directories and earlier timestamped runs. Dataset preparation reuses frozen data
+under `data/reinforcement_learning/`.
 Recovery claims apply only to the declared saved boundaries. Short CPU runs,
 including weak results, are teaching evidence rather than paper-scale reproductions.
 

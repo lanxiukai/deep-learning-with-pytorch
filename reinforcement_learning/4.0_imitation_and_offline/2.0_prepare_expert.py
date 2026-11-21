@@ -10,6 +10,8 @@ retained BC/GAIL comparison; the same-log BC/IQL route uses 1.0_prepare_dataset.
 
 from pathlib import Path
 
+from tqdm import tqdm
+
 from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
@@ -32,14 +34,18 @@ def main():
             }
         )
         return DATA_DIR
-    arrays, metadata = collect_mixed_dataset(
-        lambda: ContinuousControl(HORIZON),
-        episodes=EPISODES,
-        seed=SEED,
-        noise_std=0.0,
-        expert_fraction=1.0,
-        noisy_fraction=0.0,
-    )
+    with tqdm(
+        total=EPISODES, desc="Collect expert trajectories", unit="episode"
+    ) as progress:
+        arrays, metadata = collect_mixed_dataset(
+            lambda: ContinuousControl(HORIZON),
+            episodes=EPISODES,
+            seed=SEED,
+            noise_std=0.0,
+            expert_fraction=1.0,
+            noisy_fraction=0.0,
+            on_episode_complete=progress.update,
+        )
     metadata["purpose"] = (
         "The identical expert trajectories for BC and PPO-GAIL; no further expert queries during learning."
     )

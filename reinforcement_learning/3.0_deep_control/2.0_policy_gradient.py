@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
@@ -84,6 +85,7 @@ def main():
             Path("dl_utils/deep_rl/replay.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -113,7 +115,11 @@ def main():
             run_dir.mkdir()
             returns, actor_losses, value_losses = [], [], []
             updates_at_restore = 0
-            for episode in range(NUM_EPISODES + RESUME_EPISODES):
+            for episode in tqdm(
+                range(NUM_EPISODES + RESUME_EPISODES),
+                desc=f"{method} seed={seed}",
+                unit="episode",
+            ):
                 train_policy_gradient_episode(
                     factory,
                     seed,

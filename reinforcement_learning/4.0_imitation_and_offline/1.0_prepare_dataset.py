@@ -1,6 +1,6 @@
 """Prepare the immutable mixed-quality log for the optional BC/IQL comparison.
 
-Run from the repository root. Creates one versioned fixed dataset plus a unique
+Run from the repository root. Creates one versioned fixed dataset plus a fixed
 collection record. Existing fixed data are read and never replaced.
 Current reading: 7.4b, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
 Retained CQL/FQL extensions can reuse this same log without recollection.
@@ -8,6 +8,8 @@ Retained CQL/FQL extensions can reuse this same log without recollection.
 
 from pathlib import Path
 from time import perf_counter
+
+from tqdm import tqdm
 
 from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
@@ -55,14 +57,16 @@ def main():
         project_root=PROJECT_ROOT,
     )
     started = perf_counter()
-    arrays, metadata = collect_mixed_dataset(
-        lambda: ContinuousControl(horizon=HORIZON),
-        episodes=EPISODES,
-        seed=SEED,
-        noise_std=NOISE_STD,
-        expert_fraction=EXPERT_FRACTION,
-        noisy_fraction=NOISY_FRACTION,
-    )
+    with tqdm(total=EPISODES, desc="Collect mixed dataset", unit="episode") as progress:
+        arrays, metadata = collect_mixed_dataset(
+            lambda: ContinuousControl(horizon=HORIZON),
+            episodes=EPISODES,
+            seed=SEED,
+            noise_std=NOISE_STD,
+            expert_fraction=EXPERT_FRACTION,
+            noisy_fraction=NOISY_FRACTION,
+            on_episode_complete=progress.update,
+        )
     metadata["collection_seconds"] = perf_counter() - started
     metadata["collection_record"] = output.relative_to(PROJECT_ROOT).as_posix()
     save_dataset(DATA_DIR, arrays, metadata)

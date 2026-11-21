@@ -13,6 +13,7 @@ visits. Each real decision starts a fresh tree with a declared model-call cap.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.search import SearchNode, finite_horizon_oracle, run_mcts
 from dl_utils.classical_rl.tabular import delayed_path
@@ -57,6 +58,7 @@ def main():
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/classical_rl/experiment_support.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/classical_rl/tabular.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
@@ -84,7 +86,7 @@ def main():
         returns, optimal, model_calls = (
             np.zeros((NUM_RUNS, EPISODES_PER_RUN)) for _ in range(3)
         )
-        for run_index in range(NUM_RUNS):
+        for run_index in tqdm(range(NUM_RUNS), desc=label, unit="run"):
             seed_record, metric, arrays, last_tree = run_mcts(
                 mdp,
                 oracle_q,

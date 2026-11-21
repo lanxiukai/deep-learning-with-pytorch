@@ -8,6 +8,7 @@ greedy evaluation. Prerequisites: locked CPU NumPy/Matplotlib environment.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.tabular import cliff_walking
 from dl_utils.classical_rl.temporal_difference import run_tabular_control
@@ -67,31 +68,36 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        returns,
-        lengths,
-        truncations,
-        last_states,
-        evaluation,
-        eval_truncated,
-        tables,
-        seeds,
-    ) = run_tabular_control(
-        mdp,
-        base_seed=SEED,
-        method_ids=METHOD_IDS,
-        alpha=ALPHA,
-        epsilon=EPSILON,
-        gamma=GAMMA,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        max_episode_steps=MAX_EPISODE_STEPS,
-        evaluation_episodes=EVALUATION_EPISODES,
-        evaluation_max_steps=EVALUATION_MAX_STEPS,
-    )
+    with tqdm(
+        total=NUM_RUNS * len(METHOD_IDS), desc="Tabular control", unit="run"
+    ) as progress:
+        (
+            returns,
+            lengths,
+            truncations,
+            last_states,
+            evaluation,
+            eval_truncated,
+            tables,
+            seeds,
+        ) = run_tabular_control(
+            mdp,
+            base_seed=SEED,
+            method_ids=METHOD_IDS,
+            alpha=ALPHA,
+            epsilon=EPSILON,
+            gamma=GAMMA,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            max_episode_steps=MAX_EPISODE_STEPS,
+            evaluation_episodes=EVALUATION_EPISODES,
+            evaluation_max_steps=EVALUATION_MAX_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(output / "final_tables.npz", allow_pickle=False, **tables)
     episode_arrays = {}
     for method in METHOD_IDS:

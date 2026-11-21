@@ -9,6 +9,7 @@ Prerequisites: locked CPU environment. No claim of general online equivalence.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.eligibility_traces import frozen_consistency, run_td_lambda
@@ -62,6 +63,7 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
@@ -71,19 +73,23 @@ def main():
         [1, 2, 1, 3], [0.2, -0.1, 1.0], [0.0, 0.3, -0.2, 0.0], 0.9, 0.7, terminated=True
     )
     write_json(output / "frozen_forward_backward.json", check)
-    (errors, tables, logs, seeds) = run_td_lambda(
-        mdp,
-        policy,
-        truth,
-        base_seed=SEED,
-        method_ids=METHOD_IDS,
-        alpha=ALPHA,
-        gamma=GAMMA,
-        trace_decay=TRACE_DECAY,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        max_episode_steps=MAX_EPISODE_STEPS,
-    )
+    with tqdm(
+        total=NUM_RUNS * len(METHOD_IDS), desc="TD(lambda)", unit="run"
+    ) as progress:
+        (errors, tables, logs, seeds) = run_td_lambda(
+            mdp,
+            policy,
+            truth,
+            base_seed=SEED,
+            method_ids=METHOD_IDS,
+            alpha=ALPHA,
+            gamma=GAMMA,
+            trace_decay=TRACE_DECAY,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            max_episode_steps=MAX_EPISODE_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

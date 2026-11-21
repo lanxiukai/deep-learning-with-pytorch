@@ -1,8 +1,17 @@
 """Restore trained policy networks from local checkpoints."""
 
+from pathlib import Path
+
 import torch
 
 from dl_utils.training.checkpoints import load_training_checkpoint
+
+
+def completed_policy_run(root: Path) -> Path:
+    """Find the fixed training output, with support for older run directories."""
+    if (root / "run_metrics.json").is_file():
+        return root
+    return max(path for path in root.iterdir() if (path / "run_metrics.json").is_file())
 
 
 def load_policy(path):

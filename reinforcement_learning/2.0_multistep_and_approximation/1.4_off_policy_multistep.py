@@ -14,6 +14,7 @@ seeds, costs and plots. CPU NumPy; no input dataset or Markdown artifacts.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.off_policy import run_off_policy_multistep
@@ -93,41 +94,44 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (
-        errors,
-        q_histories,
-        counts,
-        labels,
-        coefficients,
-        raw,
-        state_offsets,
-        reward_offsets,
-        eval_returns,
-        eval_lengths,
-        eval_caps,
-        seeds,
-        counters,
-    ) = run_off_policy_multistep(
-        mdp,
-        behavior,
-        target_policy,
-        truth_q,
-        base_seed=SEED,
-        algorithm_id=ALGORITHM_ID,
-        alpha=ALPHA,
-        gamma=GAMMA,
-        trace_decay=TRACE_DECAY,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        max_fragment_steps=MAX_FRAGMENT_STEPS,
-        methods=METHODS,
-        n_steps=N_STEPS,
-        evaluation_episodes=EVALUATION_EPISODES,
-        evaluation_max_steps=EVALUATION_MAX_STEPS,
-    )
+    with tqdm(total=NUM_RUNS, desc="Off-policy multistep", unit="run") as progress:
+        (
+            errors,
+            q_histories,
+            counts,
+            labels,
+            coefficients,
+            raw,
+            state_offsets,
+            reward_offsets,
+            eval_returns,
+            eval_lengths,
+            eval_caps,
+            seeds,
+            counters,
+        ) = run_off_policy_multistep(
+            mdp,
+            behavior,
+            target_policy,
+            truth_q,
+            base_seed=SEED,
+            algorithm_id=ALGORITHM_ID,
+            alpha=ALPHA,
+            gamma=GAMMA,
+            trace_decay=TRACE_DECAY,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            max_fragment_steps=MAX_FRAGMENT_STEPS,
+            methods=METHODS,
+            n_steps=N_STEPS,
+            evaluation_episodes=EVALUATION_EPISODES,
+            evaluation_max_steps=EVALUATION_MAX_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(
         output / "fragments.npz",
         allow_pickle=False,

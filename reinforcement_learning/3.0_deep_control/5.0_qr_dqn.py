@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.discrete_training import action_values, train_quantile_step
@@ -127,6 +128,7 @@ def main():
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/checkpointing.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
             Path("dl_utils/training/checkpoints.py"),
             Path("dl_utils/runtime/randomness.py"),
         ],
@@ -180,71 +182,75 @@ def main():
             observation = env.reset(seed * 100000)
             directory = output / f"{method}-seed-{seed}"
             directory.mkdir()
-            while counters["environment_steps"] < REAL_STEPS:
-                observation, terminated, truncated = train_quantile_step(
-                    env,
-                    observation,
-                    method,
-                    online,
-                    target,
-                    optimizer,
-                    replay,
-                    rngs,
-                    counters,
-                    raw,
-                    losses,
-                    auto_restore_step=AUTO_RESTORE_STEP,
-                    batch_size=BATCH_SIZE,
-                    epsilon_decay_steps=EPSILON_DECAY_STEPS,
-                    gamma=GAMMA,
-                    kappa=KAPPA,
-                    real_steps=REAL_STEPS,
-                    target_interval=TARGET_INTERVAL,
-                    warmup=WARMUP,
-                )
-                if counters["environment_steps"] == AUTO_RESTORE_STEP:
-                    save_checkpoint(
-                        directory / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        counters=counters,
-                        boundary="update",
-                        rngs=rngs,
-                        replay=replay,
-                        extra={
-                            "raw": raw,
-                            "losses": losses,
-                            "evaluations": eval_records,
-                            "method": method,
-                            "seed": seed,
-                        },
+            with tqdm(
+                total=REAL_STEPS, desc=f"{method} seed={seed}", unit="step"
+            ) as progress:
+                while counters["environment_steps"] < REAL_STEPS:
+                    observation, terminated, truncated = train_quantile_step(
+                        env,
+                        observation,
+                        method,
+                        online,
+                        target,
+                        optimizer,
+                        replay,
+                        rngs,
+                        counters,
+                        raw,
+                        losses,
+                        auto_restore_step=AUTO_RESTORE_STEP,
+                        batch_size=BATCH_SIZE,
+                        epsilon_decay_steps=EPSILON_DECAY_STEPS,
+                        gamma=GAMMA,
+                        kappa=KAPPA,
+                        real_steps=REAL_STEPS,
+                        target_interval=TARGET_INTERVAL,
+                        warmup=WARMUP,
                     )
-                    online, target, optimizer, replay = new_objects(method)
-                    state = load_checkpoint(
-                        directory / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        boundary="update",
-                        rngs=rngs,
-                        replay=replay,
-                    )
-                    counters = state["counters"]
-                    raw, losses, eval_records = [
-                        state["extra"][name]
-                        for name in ("raw", "losses", "evaluations")
-                    ]
-                if (terminated or truncated) and counters[
-                    "environment_steps"
-                ] < REAL_STEPS:
-                    env = DiscreteBalance(HORIZON)
-                    observation = env.reset(seed * 100000 + counters["resets"])
-                    counters["resets"] += 1
-                if counters["environment_steps"] % EVALUATE_EVERY == 0:
-                    result = evaluate(online, method, seed)
-                    counters["evaluation_steps"] += int(result["lengths"].sum())
-                    eval_records.append(
-                        {"real_steps": counters["environment_steps"], **result}
-                    )
+                    if counters["environment_steps"] == AUTO_RESTORE_STEP:
+                        save_checkpoint(
+                            directory / "training.pth",
+                            models={"online": online, "target": target},
+                            optimizers={"q": optimizer},
+                            counters=counters,
+                            boundary="update",
+                            rngs=rngs,
+                            replay=replay,
+                            extra={
+                                "raw": raw,
+                                "losses": losses,
+                                "evaluations": eval_records,
+                                "method": method,
+                                "seed": seed,
+                            },
+                        )
+                        online, target, optimizer, replay = new_objects(method)
+                        state = load_checkpoint(
+                            directory / "training.pth",
+                            models={"online": online, "target": target},
+                            optimizers={"q": optimizer},
+                            boundary="update",
+                            rngs=rngs,
+                            replay=replay,
+                        )
+                        counters = state["counters"]
+                        raw, losses, eval_records = [
+                            state["extra"][name]
+                            for name in ("raw", "losses", "evaluations")
+                        ]
+                    if (terminated or truncated) and counters[
+                        "environment_steps"
+                    ] < REAL_STEPS:
+                        env = DiscreteBalance(HORIZON)
+                        observation = env.reset(seed * 100000 + counters["resets"])
+                        counters["resets"] += 1
+                    if counters["environment_steps"] % EVALUATE_EVERY == 0:
+                        result = evaluate(online, method, seed)
+                        counters["evaluation_steps"] += int(result["lengths"].sum())
+                        eval_records.append(
+                            {"real_steps": counters["environment_steps"], **result}
+                        )
+                    progress.update()
             save_checkpoint(
                 directory / "final.pth",
                 models={"online": online, "target": target},

@@ -21,6 +21,7 @@ def run_maximization_bias(
     num_noisy_actions,
     noisy_mean,
     noisy_std,
+    on_run_complete=None,
 ):
     """Compare Q-learning targets on the two-stage noisy-reward task."""
     choices = {name: np.empty((num_runs, num_episodes)) for name in method_ids}
@@ -123,4 +124,6 @@ def run_maximization_bias(
                     )
                 else:
                     evaluation[method][run, episode] = 0.0
+            if on_run_complete is not None:
+                on_run_complete(1)
     return choices, estimates, train_rewards, evaluation, tables, seeds

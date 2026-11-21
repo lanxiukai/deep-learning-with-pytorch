@@ -9,6 +9,7 @@ update and pending-tail flush. Prerequisite: locked CPU environment.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.multistep import run_n_step_sarsa
 from dl_utils.classical_rl.tabular import cliff_walking
@@ -65,23 +66,28 @@ def main():
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    (returns, interactions, evaluation, logs, tables, seeds) = run_n_step_sarsa(
-        mdp,
-        base_seed=SEED,
-        algorithm_id_base=ALGORITHM_ID_BASE,
-        alpha=ALPHA,
-        epsilon=EPSILON,
-        gamma=GAMMA,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        max_episode_steps=MAX_EPISODE_STEPS,
-        n_steps=N_STEPS,
-        evaluation_episodes=EVALUATION_EPISODES,
-        evaluation_max_steps=EVALUATION_MAX_STEPS,
-    )
+    with tqdm(
+        total=NUM_RUNS * len(N_STEPS), desc="N-step Sarsa", unit="run"
+    ) as progress:
+        (returns, interactions, evaluation, logs, tables, seeds) = run_n_step_sarsa(
+            mdp,
+            base_seed=SEED,
+            algorithm_id_base=ALGORITHM_ID_BASE,
+            alpha=ALPHA,
+            epsilon=EPSILON,
+            gamma=GAMMA,
+            num_runs=NUM_RUNS,
+            num_episodes=NUM_EPISODES,
+            max_episode_steps=MAX_EPISODE_STEPS,
+            n_steps=N_STEPS,
+            evaluation_episodes=EVALUATION_EPISODES,
+            evaluation_max_steps=EVALUATION_MAX_STEPS,
+            on_run_complete=progress.update,
+        )
     np.savez_compressed(output / "final_tables.npz", allow_pickle=False, **tables)
     np.savez_compressed(output / "episodes.npz", allow_pickle=False, **logs)
     write_json(output / "seeds.json", seeds)

@@ -6,7 +6,7 @@ DreamerV3 is a foundation within the separately selected A1 world-model route.
 
 Input: online whole episodes; fixed official algorithm/optimizer settings and
 the CPU widths/budgets below. Output: full boundary checkpoints, replay/RNG,
-losses, real-policy held-out evaluation and costs in a unique run directory.
+losses, real-policy held-out evaluation and costs in a fixed result directory.
 Prerequisites: locked PyTorch/NumPy/Matplotlib environment; CPU, no downloads.
 """
 
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.model_based_rl.dreamer_checkpoint import load_checkpoint, save_checkpoint
@@ -45,7 +46,7 @@ AUTO_RESUME_REAL_STEPS = 1500
 LEARNING_RATE = 4e-5
 OPTIMIZER_WARMUP = 1000
 TORCH_THREADS = 1
-# Optional seed -> existing boundary checkpoint. New results retain a new dir.
+# Optional seed -> existing boundary checkpoint.
 RESUME_FROM = {}
 
 
@@ -77,6 +78,7 @@ def main():
         Path("dl_utils/model_based_rl/dreamer_optim.py"),
         Path("dl_utils/model_based_rl/dreamer_replay.py"),
         Path("dl_utils/training/experiment_reporting.py"),
+        Path("dl_utils/filesystem/directories.py"),
         Path("dl_utils/plot/curves.py"),
         Path("dl_utils/plot/_backend.py"),
     ]
@@ -118,13 +120,14 @@ def main():
         },
         sources=sources,
         project_root=PROJECT_ROOT,
+        inputs=RESUME_FROM.values(),
     )
     all_evaluations, all_costs, evaluation_curves = {}, {}, {}
     experiment_started = time.perf_counter()
     for seed in SEEDS:
         started = time.perf_counter()
         seed_dir = output / f"seed-{seed}"
-        seed_dir.mkdir()
+        seed_dir.mkdir(exist_ok=True)
         torch.manual_seed(seed)
         model = Dreamer(MODEL).cpu()
         optimizer = LaProp(
@@ -187,80 +190,91 @@ def main():
         next_evaluation = (
             counters["real_steps"] // EVALUATION_EVERY_REAL_STEPS + 1
         ) * EVALUATION_EVERY_REAL_STEPS
-        while counters["real_steps"] < TOTAL_REAL_STEPS:
-            train_dreamer_episode(
-                model,
-                optimizer,
-                replay,
-                generators,
-                numpy_generators,
-                counters,
-                history,
-                seed,
-                batch_episodes=BATCH_EPISODES,
-                delay=DELAY,
-                model_config=MODEL,
-                random_prefill_steps=RANDOM_PREFILL_STEPS,
-                updates_per_episode=UPDATES_PER_EPISODE,
-            )
-            if (
-                counters["real_steps"] >= AUTO_RESUME_REAL_STEPS
-                and not counters["automatic_resume_done"]
-            ):
-                # Exercise genuine boundary recovery, then continue the same
-                # fixed-budget real interaction and optimizer loops below.
-                counters["automatic_resume_done"] = True
-                counters["automatic_resume_at_real_steps"] = counters["real_steps"]
-                save_checkpoint(
-                    seed_dir / "boundary_training.pth",
+        with tqdm(
+            total=TOTAL_REAL_STEPS,
+            initial=min(counters["real_steps"], TOTAL_REAL_STEPS),
+            desc=f"DreamerV3 seed={seed}",
+            unit="step",
+        ) as progress:
+            while counters["real_steps"] < TOTAL_REAL_STEPS:
+                previous_steps = counters["real_steps"]
+                train_dreamer_episode(
                     model,
                     optimizer,
                     replay,
+                    generators,
+                    numpy_generators,
                     counters,
-                    generators,
-                    numpy_generators,
-                    at_episode_boundary=True,
-                    history=history,
+                    history,
+                    seed,
+                    batch_episodes=BATCH_EPISODES,
+                    delay=DELAY,
+                    model_config=MODEL,
+                    random_prefill_steps=RANDOM_PREFILL_STEPS,
+                    updates_per_episode=UPDATES_PER_EPISODE,
                 )
-                model = Dreamer(MODEL)
-                optimizer = LaProp(
-                    (
-                        parameter
-                        for parameter in model.parameters()
-                        if parameter.requires_grad
-                    ),
-                    lr=LEARNING_RATE,
-                    warmup=OPTIMIZER_WARMUP,
+                if (
+                    counters["real_steps"] >= AUTO_RESUME_REAL_STEPS
+                    and not counters["automatic_resume_done"]
+                ):
+                    # Exercise genuine boundary recovery, then continue the same
+                    # fixed-budget real interaction and optimizer loops below.
+                    counters["automatic_resume_done"] = True
+                    counters["automatic_resume_at_real_steps"] = counters["real_steps"]
+                    save_checkpoint(
+                        seed_dir / "boundary_training.pth",
+                        model,
+                        optimizer,
+                        replay,
+                        counters,
+                        generators,
+                        numpy_generators,
+                        at_episode_boundary=True,
+                        history=history,
+                    )
+                    model = Dreamer(MODEL)
+                    optimizer = LaProp(
+                        (
+                            parameter
+                            for parameter in model.parameters()
+                            if parameter.requires_grad
+                        ),
+                        lr=LEARNING_RATE,
+                        warmup=OPTIMIZER_WARMUP,
+                    )
+                    replay = EpisodeReplay(
+                        MODEL.observation_dim,
+                        MODEL.num_actions,
+                        REPLAY_CAPACITY_EPISODES,
+                        seed + 55,
+                    )
+                    counters, history = load_checkpoint(
+                        seed_dir / "boundary_training.pth",
+                        model,
+                        optimizer,
+                        replay,
+                        generators,
+                        numpy_generators,
+                    )
+                if counters["real_steps"] >= next_evaluation:
+                    result = evaluate(
+                        model, seed=seed, phase=1, count=EVALUATION_EPISODES
+                    )
+                    counters["evaluation_steps"] += result["environment_steps"]
+                    evaluations.append(
+                        {
+                            "real_steps": counters["real_steps"],
+                            "phase": "fixed_budget",
+                            **result,
+                        }
+                    )
+                    tqdm.write(
+                        f"seed={seed} real_steps={counters['real_steps']} updates={counters['optimizer_updates']} heldout_success={result['success_rate']:.3f}",
+                    )
+                    next_evaluation += EVALUATION_EVERY_REAL_STEPS
+                progress.update(
+                    min(counters["real_steps"], TOTAL_REAL_STEPS) - previous_steps
                 )
-                replay = EpisodeReplay(
-                    MODEL.observation_dim,
-                    MODEL.num_actions,
-                    REPLAY_CAPACITY_EPISODES,
-                    seed + 55,
-                )
-                counters, history = load_checkpoint(
-                    seed_dir / "boundary_training.pth",
-                    model,
-                    optimizer,
-                    replay,
-                    generators,
-                    numpy_generators,
-                )
-            if counters["real_steps"] >= next_evaluation:
-                result = evaluate(model, seed=seed, phase=1, count=EVALUATION_EPISODES)
-                counters["evaluation_steps"] += result["environment_steps"]
-                evaluations.append(
-                    {
-                        "real_steps": counters["real_steps"],
-                        "phase": "fixed_budget",
-                        **result,
-                    }
-                )
-                print(
-                    f"seed={seed} real_steps={counters['real_steps']} updates={counters['optimizer_updates']} heldout_success={result['success_rate']:.3f}",
-                    flush=True,
-                )
-                next_evaluation += EVALUATION_EVERY_REAL_STEPS
         # Save complete models, slow critic, LaProp moments/schedule, return
         # normalization, replay, all RNG streams and counters at this boundary.
         save_checkpoint(
