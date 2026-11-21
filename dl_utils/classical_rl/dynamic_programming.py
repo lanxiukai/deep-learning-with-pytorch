@@ -11,7 +11,7 @@ def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> 
     return rewards + continuation @ values
 
 
-def evaluate_policy(
+def policy_evaluation(
     mdp: TabularMDP,
     policy: NDArray,
     gamma: float,
@@ -49,6 +49,21 @@ def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArra
     return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
 
 
+def policy_improvement(
+    action_values: NDArray, previous_actions: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Return greedy actions and their values, keeping previous actions on ties."""
+    states = np.arange(action_values.shape[0])
+    greedy_actions = action_values.argmax(axis=1)
+    best_values = action_values[states, greedy_actions]
+    actions = np.where(
+        action_values[states, previous_actions] == best_values,
+        previous_actions,
+        greedy_actions,
+    )
+    return actions, best_values
+
+
 def truncated_policy_iteration(
     mdp: TabularMDP,
     j_truncate: int,
@@ -71,10 +86,7 @@ def truncated_policy_iteration(
     history = [values]
     for outer in range(max_outer_iterations + 1):
         q = bellman_backup(expected_rewards, continuation, values)
-        greedy_actions = q.argmax(axis=1)
-        best_values = q[states, greedy_actions]
-        # Keep an existing maximizer when actions tie.
-        actions = np.where(q[states, actions] == best_values, actions, greedy_actions)
+        actions, best_values = policy_improvement(q, actions)
         residual = float(np.max(np.abs(best_values - values)))
         if outer == max_outer_iterations or (
             residual_tolerance is not None and residual <= residual_tolerance
