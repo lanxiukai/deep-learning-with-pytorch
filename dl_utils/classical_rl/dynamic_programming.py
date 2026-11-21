@@ -135,11 +135,11 @@ def truncated_policy_iteration_history(
     while True:
         # k = len(outer_values) - 1, including the final boundary
         values = outer_values[-1]  # (S,) [v_k]
-        # greedy_actions: (S,) [pi_{k+1}], first_sweep: (S,) [T_* v_k]
-        greedy_actions, first_sweep = policy_improvement(
+        # greedy_actions: (S,) [pi_{k+1}], greedy_values: (S,) [T_* v_k]
+        greedy_actions, greedy_values = policy_improvement(
             action_rewards, action_continuation, values, previous_actions=greedy_actions
         )
-        residual = float(max_value_difference(first_sweep, values))
+        residual = float(max_value_difference(greedy_values, values))
         residuals.append(residual)  # ||T_* v_k - v_k||_inf
         if residual_tolerance is not None and residual <= residual_tolerance:
             break
@@ -149,13 +149,13 @@ def truncated_policy_iteration_history(
         ):
             break
 
-        # Sweep 1: first_sweep = T_* v_k = T_{pi_{k+1}} v_k
-        next_values = first_sweep
+        # greedy_values = T_* v_k = T_{pi_{k+1}} v_k (first sweep)
+        next_values = greedy_values
         if j_truncate > 1:
             # Remaining j_truncate - 1 sweeps under pi_{k+1}
             rewards, continuation = _model_for_actions(model, greedy_actions)
             next_values = policy_evaluation(
-                rewards, continuation, first_sweep, j_truncate=j_truncate - 1
+                rewards, continuation, greedy_values, j_truncate=j_truncate - 1
             )
         outer_values.append(next_values)  # (S,) [v_{k+1}]
 
