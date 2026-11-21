@@ -26,8 +26,14 @@ def policy_evaluation(
 
     Return the value history, sweep residuals, and the final residual.
     """
+    # S = mdp.num_states, A = mdp.num_actions
+    # policy, mdp.expected_rewards: (S, A)
+    # mdp.P: (S, A, S) [state, action, next state]
+    # mdp.terminal: (S,) [next state]
     rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)
+    # transition[s] = policy[s] @ mdp.P[s] for each current state s
+    # (A,) @ (A, S) -> (S,) [S: next-state axis]
+    transition = np.einsum("sa,san->sn", policy, mdp.P)  # (S, S) [state, next state]
     continuation = gamma * transition * (~mdp.terminal)  # (S, S)
     values = np.zeros(mdp.num_states)
     history, residuals = [values], []
