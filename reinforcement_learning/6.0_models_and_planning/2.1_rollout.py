@@ -14,9 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import random_argmax
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.search import delayed_path, finite_horizon_oracle
+from dl_utils.classical_rl.search import (
+    delayed_path,
+    finite_horizon_oracle,
+    run_rollout,
+)
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -78,109 +80,23 @@ def main():
         optimal = np.zeros_like(returns)
         model_cost = np.zeros_like(returns)
         for run_index in range(NUM_RUNS):
-            algorithm_id = 700 + budget
-            action_rng, environment_rng, stream = make_rngs(
-                SEED, run_index, algorithm_id
+            seed_record, metric, arrays = run_rollout(
+                mdp,
+                oracle_q,
+                budget,
+                run_index,
+                base_seed=SEED,
+                episodes_per_run=EPISODES_PER_RUN,
+                horizon=HORIZON,
+                gamma=GAMMA,
             )
-            sequence = np.random.SeedSequence(
-                SEED, spawn_key=(run_index, algorithm_id, 2)
-            )
-            simulation_rng = np.random.default_rng(sequence)
-            streams.append(
-                {
-                    "budget": budget,
-                    "run": run_index,
-                    **stream,
-                    "simulation": sequence.state,
-                }
-            )
-            root_actions, actual_steps, simulations = (
-                np.zeros(EPISODES_PER_RUN, dtype=int),
-                np.zeros(EPISODES_PER_RUN, dtype=int),
-                np.zeros(EPISODES_PER_RUN, dtype=int),
-            )
-            root_scores = np.zeros((EPISODES_PER_RUN, mdp.num_actions))
-            for episode in range(EPISODES_PER_RUN):
-                state, episode_return, calls, completed_simulations = (
-                    mdp.start_state,
-                    0.0,
-                    0,
-                    0,
-                )
-                for real_depth in range(HORIZON):
-                    remaining = HORIZON - real_depth
-                    counts, totals = (
-                        np.zeros(mdp.num_actions, dtype=int),
-                        np.zeros(mdp.num_actions),
-                    )
-                    decision_calls = 0
-                    if budget:
-                        # Round-robin first actions; every continuation uses the same fixed policy.
-                        while decision_calls + remaining <= budget:
-                            first_action = completed_simulations % mdp.num_actions
-                            simulated_state, simulated_return, discount = (
-                                state,
-                                0.0,
-                                1.0,
-                            )
-                            for depth in range(remaining):
-                                simulated_action = (
-                                    first_action
-                                    if depth == 0
-                                    else int(simulation_rng.integers(mdp.num_actions))
-                                )
-                                simulated_state, reward, done = mdp.sample(
-                                    simulated_state, simulated_action, simulation_rng
-                                )
-                                decision_calls += 1
-                                simulated_return += discount * reward
-                                discount *= GAMMA
-                                if done:
-                                    break
-                            counts[first_action] += 1
-                            totals[first_action] += simulated_return
-                            completed_simulations += 1
-                        scores = totals / np.maximum(counts, 1)
-                        action = random_argmax(scores, action_rng)
-                    else:
-                        scores = np.zeros(mdp.num_actions)
-                        action = int(action_rng.integers(mdp.num_actions))
-                    if real_depth == 0:
-                        root_actions[episode], root_scores[episode] = action, scores
-                        optimal[run_index, episode] = float(
-                            oracle_q[HORIZON, state, action]
-                            == oracle_q[HORIZON, state].max()
-                        )
-                    calls += decision_calls
-                    # Only this sample is a real environment interaction.
-                    state, reward, done = mdp.sample(state, action, environment_rng)
-                    episode_return += GAMMA**real_depth * reward
-                    actual_steps[episode] += 1
-                    if done:
-                        break
-                returns[run_index, episode] = episode_return
-                model_cost[run_index, episode] = calls
-                simulations[episode] = completed_simulations
-            metrics.append(
-                {
-                    "budget": budget,
-                    "run": run_index,
-                    "mean_discounted_return": returns[run_index].mean(),
-                    "optimal_root_action_share": optimal[run_index].mean(),
-                    "actual_environment_samples": actual_steps.sum(),
-                    "simulation_model_calls": model_cost[run_index].sum(),
-                    "completed_rollouts": simulations.sum(),
-                }
-            )
+            streams.append(seed_record)
+            metrics.append(metric)
+            returns[run_index] = arrays["discounted_returns"]
+            optimal[run_index] = arrays["optimal_root_action"]
+            model_cost[run_index] = arrays["simulation_model_calls"]
             np.savez_compressed(
-                output / f"budget{budget}_run{run_index:02d}.npz",
-                discounted_returns=returns[run_index],
-                optimal_root_action=optimal[run_index],
-                root_actions=root_actions,
-                root_scores=root_scores,
-                actual_steps=actual_steps,
-                simulation_model_calls=model_cost[run_index],
-                completed_rollouts=simulations,
+                output / f"budget{budget}_run{run_index:02d}.npz", **arrays
             )
         denominator = np.arange(1, EPISODES_PER_RUN + 1)
         curves[label] = returns.cumsum(axis=1) / denominator

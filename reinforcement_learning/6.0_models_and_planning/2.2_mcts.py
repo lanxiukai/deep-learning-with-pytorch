@@ -14,13 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import random_argmax
-from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.classical_rl.search import (
     SearchNode,
-    backup,
     delayed_path,
     finite_horizon_oracle,
+    run_mcts,
 )
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -91,158 +89,25 @@ def main():
             np.zeros((NUM_RUNS, EPISODES_PER_RUN)) for _ in range(3)
         )
         for run_index in range(NUM_RUNS):
-            method_id = {"none": 0, "rollout": 1, "uct": 2}[method]
-            algorithm_id = 710 + method_id * 1000 + budget
-            action_rng, environment_rng, stream = make_rngs(
-                SEED, run_index, algorithm_id
+            seed_record, metric, arrays, last_tree = run_mcts(
+                mdp,
+                oracle_q,
+                method,
+                budget,
+                run_index,
+                base_seed=SEED,
+                episodes_per_run=EPISODES_PER_RUN,
+                horizon=HORIZON,
+                gamma=GAMMA,
+                uct_exploration=UCT_EXPLORATION,
             )
-            sequence = np.random.SeedSequence(
-                SEED, spawn_key=(run_index, algorithm_id, 2)
-            )
-            simulation_rng = np.random.default_rng(sequence)
-            streams.append(
-                {
-                    "method": method,
-                    "budget": budget,
-                    "run": run_index,
-                    **stream,
-                    "simulation": sequence.state,
-                }
-            )
-            root_actions, actual_steps, simulations = (
-                np.zeros(EPISODES_PER_RUN, dtype=int) for _ in range(3)
-            )
-            root_visits = np.zeros((EPISODES_PER_RUN, mdp.num_actions), dtype=int)
-            root_returns = np.zeros((EPISODES_PER_RUN, mdp.num_actions))
-            last_tree = None
-            for episode in range(EPISODES_PER_RUN):
-                state, episode_return, calls, simulation_count = (
-                    mdp.start_state,
-                    0.0,
-                    0,
-                    0,
-                )
-                for real_depth in range(HORIZON):
-                    remaining = HORIZON - real_depth
-                    decision_calls = 0
-                    root = SearchNode(state, mdp.num_actions)
-                    if method == "uct":
-                        # Reserve a whole remaining-depth trajectory before a new simulation.
-                        while decision_calls + remaining <= budget:
-                            node, simulated_state, depth, done = root, state, 0, False
-                            path = []
-                            # Selection: UCT chooses actions; the model samples chance outcomes.
-                            while depth < remaining and not done:
-                                action = node.select_uct(action_rng, UCT_EXPLORATION)
-                                next_state, reward, done = mdp.sample(
-                                    simulated_state, action, simulation_rng
-                                )
-                                decision_calls += 1
-                                path.append((node, action, reward))
-                                depth += 1
-                                key = (action, next_state)
-                                if key not in node.children:
-                                    # Expansion: a sampled outcome creates a new history child.
-                                    node.children[key] = SearchNode(
-                                        next_state, mdp.num_actions
-                                    )
-                                    node = node.children[key]
-                                    simulated_state = next_state
-                                    break
-                                node = node.children[key]
-                                simulated_state = next_state
-                            # Simulation: the same fixed uniform rollout used by the baseline.
-                            suffix, discount = 0.0, 1.0
-                            while depth < remaining and not done:
-                                action = int(simulation_rng.integers(mdp.num_actions))
-                                simulated_state, reward, done = mdp.sample(
-                                    simulated_state, action, simulation_rng
-                                )
-                                decision_calls += 1
-                                suffix += discount * reward
-                                discount *= GAMMA
-                                depth += 1
-                            # Backup: G_k = r_(k+1) + gamma*G_(k+1), separately at each edge.
-                            backup(path, gamma=GAMMA, leaf_value=suffix)
-                            simulation_count += 1
-                        action = root.root_action(action_rng)
-                        last_tree = root
-                    elif method == "rollout":
-                        counts, totals = (
-                            np.zeros(mdp.num_actions, dtype=int),
-                            np.zeros(mdp.num_actions),
-                        )
-                        completed = 0
-                        while decision_calls + remaining <= budget:
-                            first_action = completed % mdp.num_actions
-                            simulated_state, value, discount = state, 0.0, 1.0
-                            for depth in range(remaining):
-                                simulated_action = (
-                                    first_action
-                                    if depth == 0
-                                    else int(simulation_rng.integers(mdp.num_actions))
-                                )
-                                simulated_state, reward, done = mdp.sample(
-                                    simulated_state, simulated_action, simulation_rng
-                                )
-                                decision_calls += 1
-                                value += discount * reward
-                                discount *= GAMMA
-                                if done:
-                                    break
-                            counts[first_action] += 1
-                            totals[first_action] += value
-                            completed += 1
-                        action = random_argmax(
-                            totals / np.maximum(counts, 1), action_rng
-                        )
-                        root.edge_visits[:], root.edge_returns[:] = counts, totals
-                        simulation_count += completed
-                    else:
-                        action = int(action_rng.integers(mdp.num_actions))
-                    if real_depth == 0:
-                        root_actions[episode] = action
-                        root_visits[episode], root_returns[episode] = (
-                            root.edge_visits,
-                            root.edge_returns,
-                        )
-                        optimal[run_index, episode] = float(
-                            oracle_q[HORIZON, state, action]
-                            == oracle_q[HORIZON, state].max()
-                        )
-                    calls += decision_calls
-                    state, reward, done = mdp.sample(state, action, environment_rng)
-                    episode_return += GAMMA**real_depth * reward
-                    actual_steps[episode] += 1
-                    if done:
-                        break
-                returns[run_index, episode], model_calls[run_index, episode] = (
-                    episode_return,
-                    calls,
-                )
-                simulations[episode] = simulation_count
-            metrics.append(
-                {
-                    "method": method,
-                    "budget": budget,
-                    "run": run_index,
-                    "mean_discounted_return": returns[run_index].mean(),
-                    "optimal_root_action_share": optimal[run_index].mean(),
-                    "actual_environment_samples": actual_steps.sum(),
-                    "simulation_model_calls": model_calls[run_index].sum(),
-                    "completed_simulations": simulations.sum(),
-                }
-            )
+            streams.append(seed_record)
+            metrics.append(metric)
+            returns[run_index] = arrays["discounted_returns"]
+            optimal[run_index] = arrays["optimal_root_action"]
+            model_calls[run_index] = arrays["simulation_model_calls"]
             np.savez_compressed(
-                output / f"{method}_{budget}_run{run_index:02d}.npz",
-                discounted_returns=returns[run_index],
-                optimal_root_action=optimal[run_index],
-                root_actions=root_actions,
-                root_edge_visits=root_visits,
-                root_edge_returns=root_returns,
-                actual_steps=actual_steps,
-                simulation_model_calls=model_calls[run_index],
-                completed_simulations=simulations,
+                output / f"{method}_{budget}_run{run_index:02d}.npz", **arrays
             )
             if last_tree is not None:
                 # Preserve the complete final decision tree as a compact node table.

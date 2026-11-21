@@ -13,9 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.planning import DeterministicModel, maze, model_state
-from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
-from dl_utils.classical_rl.randomness import make_rngs
+from dl_utils.classical_rl.dyna import run_dyna_q_plus
+from dl_utils.classical_rl.planning import maze
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +55,7 @@ def main():
     }
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
+        Path("dl_utils/classical_rl/dyna.py"),
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/policies.py"),
         Path("dl_utils/classical_rl/randomness.py"),
@@ -73,115 +73,32 @@ def main():
             scores = np.zeros((NUM_RUNS, len(checkpoints)))
             windows = np.zeros_like(scores)
             for run_index in range(NUM_RUNS):
-                algorithm_id = 610 + 2 * layout_index + int(plus)
-                action_rng, environment_rng, stream = make_rngs(
-                    SEED, run_index, algorithm_id
-                )
-                sequence = np.random.SeedSequence(
-                    SEED, spawn_key=(run_index, algorithm_id, 2)
-                )
-                planning_rng = np.random.default_rng(sequence)
-                streams.append(
-                    {
-                        "layout": layout,
-                        "plus": plus,
-                        "run": run_index,
-                        **stream,
-                        "planning": sequence.state,
-                    }
-                )
-                q = np.zeros((original.num_states, original.num_actions))
-                model = DeterministicModel(original.num_states, original.num_actions)
-                rewards, actions = np.zeros(REAL_STEPS), np.zeros(REAL_STEPS, dtype=int)
-                states, terminated = (
-                    np.zeros(REAL_STEPS, dtype=int),
-                    np.zeros(REAL_STEPS, dtype=bool),
-                )
-                state, goals, model_backups, bonus_sum = original.start_state, 0, 0, 0.0
-                first_changed_goal = None
-                for index in range(REAL_STEPS):
-                    mdp = original if index < CHANGE_STEP else changed
-                    action = int(
-                        action_rng.choice(
-                            mdp.num_actions,
-                            p=epsilon_greedy_probabilities(q[state], EPSILON),
-                        )
+                scores[run_index], windows[run_index], seed_record, metric, arrays = (
+                    run_dyna_q_plus(
+                        original,
+                        changed,
+                        layout,
+                        layout_index,
+                        plus,
+                        label,
+                        run_index,
+                        base_seed=SEED,
+                        real_steps=REAL_STEPS,
+                        record_every=RECORD_EVERY,
+                        change_step=CHANGE_STEP,
+                        planning_steps=PLANNING_STEPS,
+                        alpha=ALPHA,
+                        epsilon=EPSILON,
+                        gamma=GAMMA,
+                        kappa=KAPPA,
                     )
-                    successor, reward, done = mdp.sample(state, action, environment_rng)
-                    # Real reward remains unmodified for both methods.
-                    target = reward + GAMMA * (not done) * q[successor].max()
-                    q[state, action] += ALPHA * (target - q[state, action])
-                    model.observe(
-                        state,
-                        action,
-                        successor,
-                        reward,
-                        done,
-                        real_step=index + 1,
-                        include_untried=plus,
-                    )
-                    for _ in range(PLANNING_STEPS):
-                        simulated_state, simulated_action = model.sample_pair(
-                            planning_rng
-                        )
-                        next_state, simulated_reward, simulated_done = model.transition(
-                            simulated_state, simulated_action
-                        )
-                        bonus = (
-                            model.exploration_bonus(
-                                simulated_state,
-                                simulated_action,
-                                real_step=index + 1,
-                                kappa=KAPPA,
-                            )
-                            if plus
-                            else 0.0
-                        )
-                        target = (
-                            simulated_reward
-                            + bonus
-                            + GAMMA * (not simulated_done) * q[next_state].max()
-                        )
-                        q[simulated_state, simulated_action] += ALPHA * (
-                            target - q[simulated_state, simulated_action]
-                        )
-                        model_backups += 1
-                        bonus_sum += bonus
-                    states[index], actions[index] = state, action
-                    rewards[index], terminated[index] = reward, done
-                    goals += int(done)
-                    if done and index >= CHANGE_STEP and first_changed_goal is None:
-                        first_changed_goal = index + 1 - CHANGE_STEP
-                    if (index + 1) % RECORD_EVERY == 0:
-                        record = (index + 1) // RECORD_EVERY - 1
-                        scores[run_index, record] = goals
-                        windows[run_index, record] = rewards[
-                            index + 1 - RECORD_EVERY : index + 1
-                        ].sum()
-                    state = mdp.start_state if done else successor
-                metrics.append(
-                    {
-                        "layout": layout,
-                        "method": label,
-                        "run": run_index,
-                        "real_samples": REAL_STEPS,
-                        "real_value_updates": REAL_STEPS,
-                        "model_backups": model_backups,
-                        "planning_bonus_sum": bonus_sum,
-                        "goals_before_change": rewards[:CHANGE_STEP].sum(),
-                        "goals_after_change": rewards[CHANGE_STEP:].sum(),
-                        "first_goal_steps_after_change": first_changed_goal,
-                    }
                 )
+                streams.append(seed_record)
+                metrics.append(metric)
                 np.savez_compressed(
                     output / f"{layout}_{int(plus)}_run{run_index:02d}.npz",
-                    q=q,
-                    states=states,
-                    actions=actions,
-                    rewards=rewards,
-                    terminated=terminated,
                     allow_pickle=False,
-                    **model_state(model),
+                    **arrays,
                 )
             curves[label], rates[label] = scores, windows
         protocol = {

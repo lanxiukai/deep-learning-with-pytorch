@@ -73,6 +73,64 @@ def save_curve(
             writer.writerows(rows)
 
 
+def save_bandit_curves(
+    output, algorithm, title, curves, *, num_steps, num_arms, num_runs
+):
+    """Save reward and optimal-action curves for one bandit method."""
+    output.mkdir(parents=True, exist_ok=True)
+    steps = range(1, num_steps + 1)
+    metrics = (
+        ("average_reward", "Average reward", (0, 1)),
+        ("optimal_action_percent", "Optimal action (%)", (0, 100)),
+    )
+    for index, (filename, ylabel, limits) in enumerate(metrics):
+        figure, axis = _plt.subplots(figsize=(8, 4.5))
+        for label, values in curves.items():
+            axis.plot(steps, values[index], label=label, linewidth=1)
+        axis.set(
+            xlabel="Step",
+            ylabel=ylabel,
+            xlim=(1, max(2, num_steps)),
+            ylim=limits,
+            title=f"{title} | {num_arms} arms | {num_runs} independent runs",
+        )
+        axis.legend()
+        axis.grid(alpha=0.25)
+        figure.tight_layout()
+        figure.savefig(output / f"{algorithm}_{filename}.png", dpi=150)
+        _plt.close(figure)
+
+
+def save_convergence_comparison(
+    curves: Mapping[str, tuple[Sequence[float], Sequence[float]]],
+    path: str | PathLike[str],
+    *,
+    xlabel: str,
+    ylabel: str,
+    title: str,
+    minimum_early_span: float = 1.0,
+) -> None:
+    """Show curves with individual x coordinates in full and early linear views."""
+    figure, (overview, early) = _plt.subplots(1, 2, figsize=(12, 5), sharey=True)
+    for axis in (overview, early):
+        for label, (steps, values) in curves.items():
+            axis.plot(steps, values, marker=".", markersize=3, label=label)
+        axis.set(xlabel=xlabel, xscale="linear", xlim=(0, None))
+        axis.grid(alpha=0.25)
+    endpoints = sorted({float(steps[-1]) for steps, _ in curves.values()})
+    early_limit = endpoints[-2] if len(endpoints) > 1 else endpoints[-1] / 2
+    early.set(
+        title="Early backups",
+        xlim=(0, max(1.05 * early_limit, minimum_early_span)),
+    )
+    overview.set(title="All backups", ylabel=ylabel)
+    overview.legend()
+    figure.suptitle(title)
+    figure.tight_layout()
+    figure.savefig(path, dpi=160)
+    _plt.close(figure)
+
+
 def save_loss_panels(
     steps: Sequence[float],
     panels: Mapping[str, Mapping[str, Sequence[float]]],

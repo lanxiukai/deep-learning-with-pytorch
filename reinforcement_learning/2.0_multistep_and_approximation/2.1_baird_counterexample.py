@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
+from dl_utils.classical_rl.value_approximation import run_baird_counterexample
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -55,53 +55,33 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/value_approximation.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/randomness.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    steps = np.arange(0, NUM_STEPS + 1, RECORD_EVERY)
-    expected_history = np.empty((len(steps), 8))
-    expected_history[0] = initial
-    weights = initial.copy()
-    for step in range(NUM_STEPS):
-        values = features @ weights
-        # Mean over the uniform behavior-state distribution; no sampling noise.
-        weights += STEP_SIZE / 7 * features.T @ (GAMMA * values[6] - values)
-        if (step + 1) % RECORD_EVERY == 0:
-            expected_history[(step + 1) // RECORD_EVERY] = weights
-    sampled_history = np.empty((NUM_RUNS, len(steps), 8))
-    sampled_history[:, 0] = initial
-    states = np.empty((NUM_RUNS, NUM_STEPS + 1), dtype=np.int64)
-    solid_actions = np.empty((NUM_RUNS, NUM_STEPS), dtype=bool)
-    seeds = []
-    for run in range(NUM_RUNS):
-        action_rng, transition_rng, streams = make_rngs(SEED, run, 81)
-        state = int(transition_rng.integers(7))
-        states[run, 0] = state
-        weights = initial.copy()
-        for step in range(NUM_STEPS):
-            solid = action_rng.random() < 1 / 7
-            next_state = 6 if solid else int(transition_rng.integers(6))
-            rho = 7.0 if solid else 0.0
-            delta = GAMMA * float(features[next_state] @ weights) - float(
-                features[state] @ weights
-            )
-            weights += STEP_SIZE * rho * delta * features[state]
-            states[run, step + 1], solid_actions[run, step] = next_state, solid
-            state = next_state
-            if (step + 1) % RECORD_EVERY == 0:
-                sampled_history[run, (step + 1) // RECORD_EVERY] = weights
-        seeds.append({"run": run, "streams": streams})
-    expected_values, sampled_values = (
-        expected_history @ features.T,
-        sampled_history @ features.T,
+    (
+        steps,
+        expected_history,
+        sampled_history,
+        states,
+        solid_actions,
+        seeds,
+        expected_values,
+        sampled_values,
+        eigenvalues,
+    ) = run_baird_counterexample(
+        features,
+        initial,
+        base_seed=SEED,
+        gamma=GAMMA,
+        step_size=STEP_SIZE,
+        num_runs=NUM_RUNS,
+        num_steps=NUM_STEPS,
+        record_every=RECORD_EVERY,
     )
-    target_transition = np.zeros((7, 7))
-    target_transition[:, 6] = 1
-    A = features.T @ (np.eye(7) - GAMMA * target_transition) @ features / 7
-    eigenvalues = np.linalg.eigvals(np.eye(8) - STEP_SIZE * A)
     for name, curves, ylabel in (
         (
             "weight_norm",

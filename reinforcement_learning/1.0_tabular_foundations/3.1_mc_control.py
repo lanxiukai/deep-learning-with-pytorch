@@ -9,10 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.returns import discounted_returns, visit_indices
-from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
+from dl_utils.classical_rl.monte_carlo import run_mc_control
+from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -54,6 +52,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/policies.py"),
             Path("dl_utils/classical_rl/returns.py"),
@@ -62,65 +61,28 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    training_returns = np.empty((NUM_RUNS, NUM_EPISODES))
-    lengths = np.empty_like(training_returns, dtype=int)
-    evaluation = np.empty((NUM_RUNS, EVALUATION_EPISODES))
-    evaluation_truncated = np.zeros_like(evaluation, dtype=bool)
-    evaluation_lengths = np.empty_like(evaluation, dtype=int)
-    final_q, final_counts, final_policies, exact_scores, seeds = [], [], [], [], []
-    for run in range(NUM_RUNS):
-        action_rng, reward_rng, streams = make_rngs(SEED, run, ALGORITHM_ID)
-        seeds.append({"run_index": run, "phase": "training", "streams": streams})
-        q = np.zeros((mdp.num_states, mdp.num_actions))
-        counts = np.zeros_like(q, dtype=int)
-        policy = epsilon_greedy_probabilities(q, EPSILON)
-        for episode in range(NUM_EPISODES):
-            # Freeze this epsilon-soft behavior until the episode truly ends.
-            episode_policy = policy.copy()
-            state, terminated = mdp.start_state, False
-            pairs, rewards = [], []
-            while not terminated:
-                action = int(
-                    action_rng.choice(mdp.num_actions, p=episode_policy[state])
-                )
-                pairs.append((state, action))
-                state, reward, terminated = mdp.sample(state, action, reward_rng)
-                rewards.append(reward)
-            targets = discounted_returns(rewards, GAMMA)
-            for time in visit_indices(pairs, first_visit=True):
-                pair = pairs[time]
-                counts[pair] += 1
-                q[pair] += (targets[time] - q[pair]) / counts[pair]
-            # Improve only after completing all return updates.
-            policy = epsilon_greedy_probabilities(q, EPSILON)
-            training_returns[run, episode] = targets[0]
-            lengths[run, episode] = len(rewards)
-        frozen_policy = epsilon_greedy_probabilities(q, 0.0)
-        exact_scores.append(
-            exact_policy_value(mdp, frozen_policy, GAMMA)[mdp.start_state]
-        )
-        final_q.append(q.copy())
-        final_counts.append(counts.copy())
-        final_policies.append(frozen_policy.copy())
-        eval_actions, eval_rewards, streams = make_rngs(SEED, run, ALGORITHM_ID + 10000)
-        seeds.append(
-            {"run_index": run, "phase": "frozen_evaluation", "streams": streams}
-        )
-        for episode in range(EVALUATION_EPISODES):
-            state, score, terminated = mdp.start_state, 0.0, False
-            episode_length = 0
-            for time in range(EVALUATION_MAX_STEPS):
-                episode_length += 1
-                action = int(
-                    eval_actions.choice(mdp.num_actions, p=frozen_policy[state])
-                )
-                state, reward, terminated = mdp.sample(state, action, eval_rewards)
-                score += GAMMA**time * reward
-                if terminated:
-                    break
-            evaluation[run, episode] = score
-            evaluation_lengths[run, episode] = episode_length
-            evaluation_truncated[run, episode] = not terminated
+    (
+        training_returns,
+        lengths,
+        evaluation,
+        evaluation_truncated,
+        evaluation_lengths,
+        exact_scores,
+        final_q,
+        final_counts,
+        final_policies,
+        seeds,
+    ) = run_mc_control(
+        mdp,
+        base_seed=SEED,
+        algorithm_id=ALGORITHM_ID,
+        gamma=GAMMA,
+        epsilon=EPSILON,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        evaluation_episodes=EVALUATION_EPISODES,
+        evaluation_max_steps=EVALUATION_MAX_STEPS,
+    )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

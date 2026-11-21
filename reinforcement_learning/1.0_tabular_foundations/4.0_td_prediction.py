@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
+from dl_utils.classical_rl.temporal_difference import run_td_prediction
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -51,48 +51,34 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/temporal_difference.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/randomness.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    errors = np.empty((NUM_RUNS, NUM_EPISODES))
-    lengths = np.empty_like(errors, dtype=int)
-    truncated = np.empty_like(errors, dtype=bool)
-    last_states = np.empty_like(lengths)
-    observed_returns = np.empty_like(errors)
-    final_values, final_visits, seeds = [], [], []
-    for run in range(NUM_RUNS):
-        action_rng, reward_rng, streams = make_rngs(SEED, run, ALGORITHM_ID)
-        seeds.append({"run_index": run, "streams": streams})
-        values = np.zeros(mdp.num_states)
-        visits = np.zeros(mdp.num_states, dtype=int)
-        for episode in range(NUM_EPISODES):
-            state, score, terminated = mdp.start_state, 0.0, False
-            episode_length = 0
-            for time in range(MAX_EPISODE_STEPS):
-                episode_length += 1
-                action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                next_state, reward, terminated = mdp.sample(state, action, reward_rng)
-                # Compute both terms from the old table, including self-loops.
-                target = reward + GAMMA * (0.0 if terminated else values[next_state])
-                delta = target - values[state]
-                values[state] += ALPHA * delta
-                visits[state] += 1
-                score += GAMMA**time * reward
-                state = next_state
-                if terminated:
-                    break
-            errors[run, episode] = np.sqrt(
-                np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-            )
-            lengths[run, episode] = episode_length
-            observed_returns[run, episode] = score
-            truncated[run, episode] = not terminated
-            last_states[run, episode] = state
-        final_values.append(values.copy())
-        final_visits.append(visits.copy())
+    (
+        errors,
+        lengths,
+        truncated,
+        last_states,
+        observed_returns,
+        final_values,
+        final_visits,
+        seeds,
+    ) = run_td_prediction(
+        mdp,
+        policy,
+        truth,
+        base_seed=SEED,
+        algorithm_id=ALGORITHM_ID,
+        alpha=ALPHA,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        max_episode_steps=MAX_EPISODE_STEPS,
+    )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

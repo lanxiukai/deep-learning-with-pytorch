@@ -14,14 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
+from dl_utils.classical_rl.dyna import run_prioritized_sweeping
 from dl_utils.classical_rl.planning import (
-    DeterministicModel,
-    PriorityQueue,
     maze,
-    model_state,
 )
-from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
-from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +55,7 @@ def main():
     }
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
+        Path("dl_utils/classical_rl/dyna.py"),
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/policies.py"),
         Path("dl_utils/classical_rl/randomness.py"),
@@ -74,125 +71,28 @@ def main():
         scores = np.zeros((NUM_RUNS, len(checkpoints)))
         backups = np.zeros_like(scores)
         for run_index in range(NUM_RUNS):
-            algorithm_id = 620 + int(prioritized)
-            action_rng, environment_rng, stream = make_rngs(
-                SEED, run_index, algorithm_id
-            )
-            sequence = np.random.SeedSequence(
-                SEED, spawn_key=(run_index, algorithm_id, 2)
-            )
-            planning_rng = np.random.default_rng(sequence)
-            streams.append(
-                {
-                    "method": label,
-                    "run": run_index,
-                    **stream,
-                    "planning": sequence.state,
-                }
-            )
-            q = np.zeros((mdp.num_states, mdp.num_actions))
-            model = DeterministicModel(mdp.num_states, mdp.num_actions)
-            queue = PriorityQueue(PRIORITY_THRESHOLD)
-            state, goals, model_backups, model_queries, real_updates = (
-                mdp.start_state,
-                0,
-                0,
-                0,
-                0,
-            )
-            rewards, actions = np.zeros(REAL_STEPS), np.zeros(REAL_STEPS, dtype=int)
-            states, terminated = (
-                np.zeros(REAL_STEPS, dtype=int),
-                np.zeros(REAL_STEPS, dtype=bool),
-            )
-            for index in range(REAL_STEPS):
-                action = int(
-                    action_rng.choice(
-                        mdp.num_actions,
-                        p=epsilon_greedy_probabilities(q[state], EPSILON),
-                    )
+            scores[run_index], backups[run_index], seed_record, metric, arrays = (
+                run_prioritized_sweeping(
+                    mdp,
+                    prioritized,
+                    label,
+                    run_index,
+                    base_seed=SEED,
+                    real_steps=REAL_STEPS,
+                    record_every=RECORD_EVERY,
+                    planning_steps=PLANNING_STEPS,
+                    priority_threshold=PRIORITY_THRESHOLD,
+                    alpha=ALPHA,
+                    epsilon=EPSILON,
+                    gamma=GAMMA,
                 )
-                next_state, reward, done = mdp.sample(state, action, environment_rng)
-                model.observe(
-                    state, action, next_state, reward, done, real_step=index + 1
-                )
-                target = reward + GAMMA * (not done) * q[next_state].max()
-                if prioritized:
-                    # The sample seeds the queue; its backup is charged to planning.
-                    queue.push((state, action), abs(target - q[state, action]))
-                else:
-                    q[state, action] += ALPHA * (target - q[state, action])
-                    real_updates += 1
-                for _ in range(PLANNING_STEPS):
-                    pair = (
-                        queue.pop() if prioritized else model.sample_pair(planning_rng)
-                    )
-                    if pair is None:
-                        break
-                    simulated_state, simulated_action = pair
-                    successor, simulated_reward, simulated_done = model.transition(
-                        *pair
-                    )
-                    model_queries += 1
-                    target = (
-                        simulated_reward
-                        + GAMMA * (not simulated_done) * q[successor].max()
-                    )
-                    residual = target - q[simulated_state, simulated_action]
-                    if prioritized and abs(residual) <= PRIORITY_THRESHOLD:
-                        continue  # Priority became numerically stale after other backups.
-                    q[simulated_state, simulated_action] += ALPHA * residual
-                    model_backups += 1
-                    if prioritized:
-                        # A changed Q(s,.) can affect only model predecessors of s.
-                        for predecessor in sorted(
-                            model.predecessors.get(simulated_state, ())
-                        ):
-                            predecessor_state, predecessor_action = predecessor
-                            successor, predecessor_reward, predecessor_done = (
-                                model.transition(*predecessor)
-                            )
-                            model_queries += 1
-                            predecessor_target = (
-                                predecessor_reward
-                                + GAMMA * (not predecessor_done) * q[successor].max()
-                            )
-                            queue.push(
-                                predecessor,
-                                abs(
-                                    predecessor_target
-                                    - q[predecessor_state, predecessor_action]
-                                ),
-                            )
-                states[index], actions[index] = state, action
-                rewards[index], terminated[index] = reward, done
-                goals += int(done)
-                if (index + 1) % RECORD_EVERY == 0:
-                    record = (index + 1) // RECORD_EVERY - 1
-                    scores[run_index, record] = goals
-                    backups[run_index, record] = model_backups
-                state = mdp.start_state if done else next_state
-            metrics.append(
-                {
-                    "method": label,
-                    "run": run_index,
-                    "real_samples": REAL_STEPS,
-                    "real_value_updates": real_updates,
-                    "model_backups": model_backups,
-                    "model_queries_including_priority_checks": model_queries,
-                    "queue_stale_entries_discarded": queue.stale_pops,
-                    "goals": goals,
-                }
             )
+            streams.append(seed_record)
+            metrics.append(metric)
             np.savez_compressed(
                 output / f"method{int(prioritized)}_run{run_index:02d}.npz",
-                q=q,
-                states=states,
-                actions=actions,
-                rewards=rewards,
-                terminated=terminated,
                 allow_pickle=False,
-                **model_state(model),
+                **arrays,
             )
         curves[label], costs[label] = scores, backups
     write_json(output / "seeds.json", streams)

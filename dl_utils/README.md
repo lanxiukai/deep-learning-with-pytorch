@@ -41,17 +41,22 @@ environment or dependency workflow.
   implementation tasks. Removed tutorials are identified as pinned historical
   references in the relevant source comments.
 
-- [classical_rl/](classical_rl/) keeps finite MDPs, exact evaluation, local
-  action probabilities, trajectory targets, trace operations and sample-moment
-  solves together. [planning.py](classical_rl/planning.py) and
-  [search.py](classical_rl/search.py) retain classical models and single-agent
-  discounted search; known-rule zero-sum backups remain separately defined in
-  [model_based_rl/game_search.py](model_based_rl/game_search.py).
+- [classical_rl/](classical_rl/) implements the NumPy computations behind the
+  classical lessons. [bandits.py](classical_rl/bandits.py),
+  [dynamic_programming.py](classical_rl/dynamic_programming.py),
+  [monte_carlo.py](classical_rl/monte_carlo.py) and
+  [temporal_difference.py](classical_rl/temporal_difference.py) cover the tabular
+  foundations. [multistep.py](classical_rl/multistep.py),
+  [eligibility_traces.py](classical_rl/eligibility_traces.py) and
+  [value_approximation.py](classical_rl/value_approximation.py) cover multistep,
+  trace and linear or batch value learning. [dyna.py](classical_rl/dyna.py) and
+  [search.py](classical_rl/search.py) return per-run data for planning and
+  single-agent search. [model_based_rl/game_search.py](model_based_rl/game_search.py)
+  contains known-rule zero-sum search. The numbered lessons supply task settings,
+  show progress and save the returned data and figures using the reporting and
+  plotting helpers.
   [randomness.py](classical_rl/randomness.py) retains independent NumPy streams
   and stable algorithm IDs without changing global RNGs or requiring Torch.
-  The introductory [10-arm bandit lesson](../reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py)
-  keeps its four small learners, interaction loop, per-step averages and eight
-  plots together in the teaching script.
 
 - [deep_rl/](deep_rl/) supplies the scalar, quantile and recurrent value
   primitives alongside bounded policies and targets. Its

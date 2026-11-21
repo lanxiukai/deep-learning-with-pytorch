@@ -10,9 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.returns import discounted_target
+from dl_utils.classical_rl.multistep import run_n_step_sarsa
 from dl_utils.classical_rl.tabular import cliff_walking
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -62,6 +60,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/multistep.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/policies.py"),
             Path("dl_utils/classical_rl/returns.py"),
@@ -70,117 +69,20 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    returns, interactions, evaluation, logs, tables, seeds = {}, {}, {}, {}, {}, []
-    for n in N_STEPS:
-        label = f"n_{n}"
-        returns[label] = np.empty((NUM_RUNS, NUM_EPISODES))
-        lengths = np.empty_like(returns[label], dtype=int)
-        updates = np.empty_like(lengths)
-        truncated = np.empty_like(lengths, dtype=bool)
-        last_states = np.empty_like(lengths)
-        eval_scores = np.empty((NUM_RUNS, EVALUATION_EPISODES))
-        eval_truncated = np.empty_like(eval_scores, dtype=bool)
-        for run in range(NUM_RUNS):
-            action_rng, reward_rng, streams = make_rngs(
-                SEED, run, ALGORITHM_ID_BASE + n
-            )
-            seeds.append(
-                {"n": n, "run_index": run, "phase": "training", "streams": streams}
-            )
-            q = np.zeros((mdp.num_states, mdp.num_actions))
-            counts = np.zeros_like(q, dtype=int)
-            for episode in range(NUM_EPISODES):
-                state, score, terminated, update_count = mdp.start_state, 0.0, False, 0
-                action = int(
-                    action_rng.choice(
-                        mdp.num_actions,
-                        p=epsilon_greedy_probabilities(q[state], EPSILON),
-                    )
-                )
-                states, actions, rewards = [state], [action], []
-                length = 0
-                for time in range(MAX_EPISODE_STEPS):
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
-                    )
-                    score += reward
-                    # Sample A[t+1] before any pending Q update, then carry it.
-                    next_action = (
-                        0
-                        if terminated
-                        else int(
-                            action_rng.choice(
-                                mdp.num_actions,
-                                p=epsilon_greedy_probabilities(q[next_state], EPSILON),
-                            )
-                        )
-                    )
-                    states.append(next_state)
-                    rewards.append(reward)
-                    if not terminated:
-                        actions.append(next_action)
-                    length = len(rewards)
-                    boundary = 0.0 if terminated else float(q[next_state, next_action])
-                    if length >= n:
-                        tau = length - n
-                        target = discounted_target(
-                            rewards[tau:length], GAMMA, bootstrap_value=boundary
-                        )
-                        pair = states[tau], actions[tau]
-                        q[pair] += ALPHA * (target - q[pair])
-                        counts[pair] += 1
-                        update_count += 1
-                    if terminated or length == MAX_EPISODE_STEPS:
-                        for tau in range(max(0, length - n + 1), length):
-                            target = discounted_target(
-                                rewards[tau:length], GAMMA, bootstrap_value=boundary
-                            )
-                            pair = states[tau], actions[tau]
-                            q[pair] += ALPHA * (target - q[pair])
-                            counts[pair] += 1
-                            update_count += 1
-                        break
-                    state, action = next_state, next_action
-                returns[label][run, episode] = score
-                lengths[run, episode] = length
-                updates[run, episode] = update_count
-                truncated[run, episode] = not terminated
-                last_states[run, episode] = states[-1]
-            frozen = epsilon_greedy_probabilities(q, 0.0)
-            for key, value in (("q", q), ("counts", counts), ("greedy_policy", frozen)):
-                tables.setdefault(f"{label}_{key}", []).append(value.copy())
-            eval_actions, eval_rewards, streams = make_rngs(
-                SEED, run, ALGORITHM_ID_BASE + n + 10000
-            )
-            seeds.append(
-                {
-                    "n": n,
-                    "run_index": run,
-                    "phase": "frozen_evaluation",
-                    "streams": streams,
-                }
-            )
-            for episode in range(EVALUATION_EPISODES):
-                state, score, terminated = mdp.start_state, 0.0, False
-                for time in range(EVALUATION_MAX_STEPS):
-                    action = int(eval_actions.choice(mdp.num_actions, p=frozen[state]))
-                    state, reward, terminated = mdp.sample(state, action, eval_rewards)
-                    score += reward
-                    if terminated:
-                        break
-                eval_scores[run, episode] = score
-                eval_truncated[run, episode] = not terminated
-        interactions[label] = lengths.cumsum(axis=1)
-        evaluation[label] = eval_scores.mean(axis=1)[:, None]
-        for key, value in (
-            ("lengths", lengths),
-            ("updates", updates),
-            ("truncated", truncated),
-            ("last_states", last_states),
-            ("evaluation_returns", eval_scores),
-            ("evaluation_truncated", eval_truncated),
-        ):
-            logs[f"{label}_{key}"] = value
+    (returns, interactions, evaluation, logs, tables, seeds) = run_n_step_sarsa(
+        mdp,
+        base_seed=SEED,
+        algorithm_id_base=ALGORITHM_ID_BASE,
+        alpha=ALPHA,
+        epsilon=EPSILON,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        max_episode_steps=MAX_EPISODE_STEPS,
+        n_steps=N_STEPS,
+        evaluation_episodes=EVALUATION_EPISODES,
+        evaluation_max_steps=EVALUATION_MAX_STEPS,
+    )
     np.savez_compressed(output / "final_tables.npz", allow_pickle=False, **tables)
     np.savez_compressed(output / "episodes.npz", allow_pickle=False, **logs)
     write_json(output / "seeds.json", seeds)

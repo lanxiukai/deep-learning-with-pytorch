@@ -12,8 +12,11 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.tabular import TabularMDP, exact_policy_value
+from dl_utils.classical_rl.tabular import TabularMDP
+from dl_utils.classical_rl.value_approximation import (
+    linear_td_references,
+    run_linear_td_projection,
+)
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -42,19 +45,17 @@ def main():
         np.broadcast_to(reward[:, None, None], (3, 1, 3)),
         np.zeros(3, dtype=bool),
     )
-    policy = np.ones((3, 1))
-    true_value = exact_policy_value(mdp, policy, GAMMA)
-    stationary_system = transition.T - np.eye(3)
-    stationary_system[-1] = 1
-    distribution = np.linalg.solve(stationary_system, [0, 0, 1])
-    gram = features.T @ (distribution[:, None] * features)
-    A = features.T @ (
-        distribution[:, None] * ((np.eye(3) - GAMMA * transition) @ features)
-    )
-    b = features.T @ (distribution * reward)
-    td_weights = np.linalg.solve(A, b)
-    ls_weights = np.linalg.solve(gram, features.T @ (distribution * true_value))
-    td_value, ls_value = features @ td_weights, features @ ls_weights
+    (
+        true_value,
+        distribution,
+        gram,
+        A,
+        b,
+        td_weights,
+        ls_weights,
+        td_value,
+        ls_value,
+    ) = linear_td_references(mdp, transition, features, reward, GAMMA)
     output = create_run(
         OUTPUT_DIR,
         {
@@ -77,6 +78,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/value_approximation.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/randomness.py"),
@@ -84,41 +86,32 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    steps = np.arange(0, NUM_STEPS + 1, RECORD_EVERY)
-    weight_history = np.zeros((NUM_RUNS, len(steps), features.shape[1]))
-    states = np.empty((NUM_RUNS, NUM_STEPS + 1), dtype=np.int64)
-    rewards = np.empty((NUM_RUNS, NUM_STEPS))
-    seeds = []
-    for run in range(NUM_RUNS):
-        initial_rng, transition_rng, streams = make_rngs(SEED, run, 80)
-        state = int(initial_rng.choice(3, p=distribution))
-        states[run, 0] = state
-        weights = np.zeros(features.shape[1])
-        for step in range(NUM_STEPS):
-            next_state, observed_reward, terminated = mdp.sample(
-                state, 0, transition_rng
-            )
-            prediction = float(features[state] @ weights)
-            target = observed_reward + GAMMA * (not terminated) * float(
-                features[next_state] @ weights
-            )
-            alpha = STEP_SIZE / (1 + step / DECAY_SCALE) ** DECAY_POWER
-            weights += alpha * (target - prediction) * features[state]
-            states[run, step + 1], rewards[run, step] = next_state, observed_reward
-            state = next_state
-            if (step + 1) % RECORD_EVERY == 0:
-                weight_history[run, (step + 1) // RECORD_EVERY] = weights
-        seeds.append({"run": run, "streams": streams})
-    predictions = weight_history @ features.T
-    weighted_rmse = np.sqrt(
-        ((predictions - true_value) ** 2 * distribution).sum(axis=2)
-    )
-    distance_td = np.sqrt(((predictions - td_value) ** 2 * distribution).sum(axis=2))
-    reference_td_error = float(
-        np.sqrt(np.sum(distribution * (td_value - true_value) ** 2))
-    )
-    reference_ls_error = float(
-        np.sqrt(np.sum(distribution * (ls_value - true_value) ** 2))
+    (
+        steps,
+        weight_history,
+        states,
+        rewards,
+        seeds,
+        predictions,
+        weighted_rmse,
+        distance_td,
+        reference_td_error,
+        reference_ls_error,
+    ) = run_linear_td_projection(
+        mdp,
+        features,
+        distribution,
+        true_value,
+        td_value,
+        ls_value,
+        base_seed=SEED,
+        gamma=GAMMA,
+        step_size=STEP_SIZE,
+        decay_power=DECAY_POWER,
+        decay_scale=DECAY_SCALE,
+        num_runs=NUM_RUNS,
+        num_steps=NUM_STEPS,
+        record_every=RECORD_EVERY,
     )
     save_report(
         output,

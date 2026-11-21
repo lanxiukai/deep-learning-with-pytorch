@@ -9,9 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import epsilon_greedy_probabilities, random_argmax
-from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.classical_rl.tabular import cliff_walking
+from dl_utils.classical_rl.temporal_difference import run_tabular_control
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -63,6 +62,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/temporal_difference.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/policies.py"),
             Path("dl_utils/classical_rl/randomness.py"),
@@ -70,161 +70,28 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    returns = {name: np.empty((NUM_RUNS, NUM_EPISODES)) for name in METHOD_IDS}
-    lengths = {
-        name: np.empty((NUM_RUNS, NUM_EPISODES), dtype=int) for name in METHOD_IDS
-    }
-    truncations = {
-        name: np.zeros((NUM_RUNS, NUM_EPISODES), dtype=bool) for name in METHOD_IDS
-    }
-    last_states = {
-        name: np.empty((NUM_RUNS, NUM_EPISODES), dtype=int) for name in METHOD_IDS
-    }
-    evaluation = {
-        name: np.empty((NUM_RUNS, EVALUATION_EPISODES)) for name in METHOD_IDS
-    }
-    eval_truncated = {
-        name: np.empty((NUM_RUNS, EVALUATION_EPISODES), dtype=bool)
-        for name in METHOD_IDS
-    }
-    tables, seeds = {}, []
-    for method, method_id in METHOD_IDS.items():
-        for run in range(NUM_RUNS):
-            action_rng, reward_rng, streams = make_rngs(SEED, run, method_id)
-            seeds.append(
-                {
-                    "method": method,
-                    "run_index": run,
-                    "phase": "training",
-                    "streams": streams,
-                }
-            )
-            q_a = np.zeros((mdp.num_states, mdp.num_actions))
-            q_b = np.zeros_like(q_a)
-            counts = np.zeros_like(q_a, dtype=int)
-            for episode in range(NUM_EPISODES):
-                state, score, terminated = mdp.start_state, 0.0, False
-                # Sarsa must carry the action sampled before its preceding update.
-                action = (
-                    int(
-                        action_rng.choice(
-                            mdp.num_actions,
-                            p=epsilon_greedy_probabilities(q_a[state], EPSILON),
-                        )
-                    )
-                    if method == "sarsa"
-                    else 0
-                )
-                action_to_carry = action
-                episode_length = 0
-                for time in range(MAX_EPISODE_STEPS):
-                    episode_length += 1
-                    if method != "sarsa":
-                        behavior_values = (
-                            q_a[state] + q_b[state]
-                            if method == "double_q"
-                            else q_a[state]
-                        )
-                        action = int(
-                            action_rng.choice(
-                                mdp.num_actions,
-                                p=epsilon_greedy_probabilities(
-                                    behavior_values, EPSILON
-                                ),
-                            )
-                        )
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
-                    )
-                    if method == "sarsa":
-                        next_action = (
-                            0
-                            if terminated
-                            else int(
-                                action_rng.choice(
-                                    mdp.num_actions,
-                                    p=epsilon_greedy_probabilities(
-                                        q_a[next_state], EPSILON
-                                    ),
-                                )
-                            )
-                        )
-                        target = reward + GAMMA * (
-                            0.0 if terminated else q_a[next_state, next_action]
-                        )
-                        q_a[state, action] += ALPHA * (target - q_a[state, action])
-                        action_to_carry = next_action
-                    elif method == "expected_sarsa":
-                        probabilities = epsilon_greedy_probabilities(
-                            q_a[next_state], EPSILON
-                        )
-                        target = reward + GAMMA * (
-                            0.0 if terminated else probabilities @ q_a[next_state]
-                        )
-                        q_a[state, action] += ALPHA * (target - q_a[state, action])
-                    elif method == "q_learning":
-                        target = reward + GAMMA * (
-                            0.0 if terminated else q_a[next_state].max()
-                        )
-                        q_a[state, action] += ALPHA * (target - q_a[state, action])
-                    else:
-                        # Select with the table being updated, evaluate with the
-                        # other unchanged table. The coin is independent of reward.
-                        update, other = (
-                            (q_a, q_b) if action_rng.random() < 0.5 else (q_b, q_a)
-                        )
-                        next_action = (
-                            0
-                            if terminated
-                            else random_argmax(update[next_state], action_rng)
-                        )
-                        target = reward + GAMMA * (
-                            0.0 if terminated else other[next_state, next_action]
-                        )
-                        update[state, action] += ALPHA * (
-                            target - update[state, action]
-                        )
-                    counts[state, action] += 1
-                    score += reward
-                    state = next_state
-                    if method == "sarsa":
-                        action = action_to_carry
-                    if terminated:
-                        break
-                returns[method][run, episode] = score
-                lengths[method][run, episode] = episode_length
-                truncations[method][run, episode] = not terminated
-                last_states[method][run, episode] = state
-            behavior_values = q_a + q_b if method == "double_q" else q_a
-            frozen = epsilon_greedy_probabilities(behavior_values, 0.0)
-            for key, value in (
-                ("q_a", q_a),
-                ("q_b", q_b),
-                ("counts", counts),
-                ("greedy_policy", frozen),
-            ):
-                tables.setdefault(f"{method}_{key}", []).append(value.copy())
-            eval_actions, eval_rewards, streams = make_rngs(
-                SEED, run, method_id + 10000
-            )
-            seeds.append(
-                {
-                    "method": method,
-                    "run_index": run,
-                    "phase": "frozen_evaluation",
-                    "streams": streams,
-                }
-            )
-            for episode in range(EVALUATION_EPISODES):
-                state, score, terminated = mdp.start_state, 0.0, False
-                for time in range(EVALUATION_MAX_STEPS):
-                    action = int(eval_actions.choice(mdp.num_actions, p=frozen[state]))
-                    state, reward, terminated = mdp.sample(state, action, eval_rewards)
-                    score += reward
-                    if terminated:
-                        break
-                evaluation[method][run, episode] = score
-                eval_truncated[method][run, episode] = not terminated
+    (
+        returns,
+        lengths,
+        truncations,
+        last_states,
+        evaluation,
+        eval_truncated,
+        tables,
+        seeds,
+    ) = run_tabular_control(
+        mdp,
+        base_seed=SEED,
+        method_ids=METHOD_IDS,
+        alpha=ALPHA,
+        epsilon=EPSILON,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        max_episode_steps=MAX_EPISODE_STEPS,
+        evaluation_episodes=EVALUATION_EPISODES,
+        evaluation_max_steps=EVALUATION_MAX_STEPS,
+    )
     np.savez_compressed(output / "final_tables.npz", allow_pickle=False, **tables)
     episode_arrays = {}
     for method in METHOD_IDS:

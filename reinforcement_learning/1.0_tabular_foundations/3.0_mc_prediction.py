@@ -9,8 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.returns import discounted_returns, visit_indices
+from dl_utils.classical_rl.monte_carlo import run_mc_prediction
 from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -50,6 +49,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/returns.py"),
             Path("dl_utils/classical_rl/randomness.py"),
@@ -57,43 +57,17 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    errors = {name: np.empty((NUM_RUNS, NUM_EPISODES)) for name in methods}
-    lengths = np.empty((NUM_RUNS, NUM_EPISODES), dtype=int)
-    returns = np.empty_like(lengths, dtype=float)
-    terminal_states = np.empty_like(lengths)
-    tables, seeds = {}, []
-    for run in range(NUM_RUNS):
-        action_rng, reward_rng, streams = make_rngs(SEED, run, ALGORITHM_ID)
-        seeds.append({"run_index": run, "streams": streams})
-        values = {name: np.zeros(mdp.num_states) for name in methods}
-        counts = {name: np.zeros(mdp.num_states, dtype=int) for name in methods}
-        for episode in range(NUM_EPISODES):
-            state, terminated = mdp.start_state, False
-            states, rewards = [], []
-            # This proper finite walk terminates almost surely. No cap is
-            # converted into an artificial zero-tail Monte Carlo episode.
-            while not terminated:
-                states.append(state)
-                action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                state, reward, terminated = mdp.sample(state, action, reward_rng)
-                rewards.append(reward)
-            targets = discounted_returns(rewards, GAMMA)
-            for name, first_visit in methods.items():
-                for time in visit_indices(states, first_visit=first_visit):
-                    visited = states[time]
-                    counts[name][visited] += 1
-                    values[name][visited] += (
-                        targets[time] - values[name][visited]
-                    ) / counts[name][visited]
-                errors[name][run, episode] = np.sqrt(
-                    np.mean((values[name][~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-                )
-            lengths[run, episode] = len(rewards)
-            returns[run, episode] = targets[0]
-            terminal_states[run, episode] = state
-        for name in methods:
-            tables.setdefault(f"{name}_values", []).append(values[name].copy())
-            tables.setdefault(f"{name}_counts", []).append(counts[name].copy())
+    (errors, lengths, returns, terminal_states, tables, seeds) = run_mc_prediction(
+        mdp,
+        policy,
+        truth,
+        methods,
+        base_seed=SEED,
+        algorithm_id=ALGORITHM_ID,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+    )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

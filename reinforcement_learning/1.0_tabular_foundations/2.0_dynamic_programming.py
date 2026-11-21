@@ -8,6 +8,10 @@ would give exact policy iteration.
 import numpy as np
 from tqdm import tqdm
 
+from dl_utils.classical_rl.dynamic_programming import (
+    evaluate_policy,
+    truncated_policy_iteration,
+)
 from dl_utils.classical_rl.tabular import exact_policy_value, gridworld
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import write_json
@@ -22,35 +26,15 @@ MAX_OUTER_ITERATIONS = 1000
 J_TRUNCATE_VALUES = (1, 3, 10, 256)
 
 
-def bellman_backup(rewards, continuation, values):
-    """Use an old value vector to compute one set of expected return targets."""
-    return rewards + continuation @ values
-
-
 def evaluate_uniform_policy(mdp, output):
     from dl_utils.plot.curves import save_curve
 
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, GAMMA)
-    rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)
-    continuation = GAMMA * transition * (~mdp.terminal)  # (S, S)
-    values = np.zeros(mdp.num_states)
-    history, residuals = [values], []
-    for _ in range(MAX_EVALUATION_SWEEPS):
-        updated = bellman_backup(rewards, continuation, values)
-        residual = float(np.max(np.abs(updated - values)))
-        values = updated
-        history.append(values)
-        residuals.append(residual)
-        if residual < TOLERANCE:
-            break
-
-    history = np.asarray(history)
-    errors = np.max(np.abs(history - exact), axis=1)
-    final_residual = float(
-        np.max(np.abs(bellman_backup(rewards, continuation, values) - values))
+    history, residuals, final_residual = evaluate_policy(
+        mdp, policy, GAMMA, max_sweeps=MAX_EVALUATION_SWEEPS, tolerance=TOLERANCE
     )
+    errors = np.max(np.abs(history - exact), axis=1)
     np.savez_compressed(
         output / "policy_evaluation.npz",
         P=mdp.P,
@@ -59,7 +43,7 @@ def evaluate_uniform_policy(mdp, output):
         policy=policy,
         exact=exact,
         history=history,
-        residuals=np.asarray(residuals),
+        residuals=residuals,
     )
     save_curve(
         np.arange(len(history)),
@@ -76,7 +60,8 @@ def evaluate_uniform_policy(mdp, output):
         output / "policy_evaluation.json",
         {
             "sweeps": len(residuals),
-            "logical_state_backups": len(residuals) * int(np.count_nonzero(~mdp.terminal)),
+            "logical_state_backups": len(residuals)
+            * int(np.count_nonzero(~mdp.terminal)),
             "linear_solves": 1,
             "final_bellman_residual": final_residual,
             "max_value_error": float(errors[-1]),
@@ -85,41 +70,8 @@ def evaluate_uniform_policy(mdp, output):
     )
 
 
-def iterate(mdp, j_truncate, *, record_every_sweep=False):
-    """Return value snapshots after each round or after every synchronous sweep."""
-    states = np.arange(mdp.num_states)
-    expected_rewards = mdp.expected_rewards  # (S, A)
-    continuation = GAMMA * mdp.P * (~mdp.terminal)  # (S, A, S)
-    values = np.zeros(mdp.num_states)
-    actions = np.zeros(mdp.num_states, dtype=int)
-    history = [values]
-    for outer in range(MAX_OUTER_ITERATIONS + 1):
-        q = bellman_backup(expected_rewards, continuation, values)
-        greedy_actions = q.argmax(axis=1)
-        best_values = q[states, greedy_actions]
-        # Keep an existing maximizer when actions tie.
-        actions = np.where(q[states, actions] == best_values, actions, greedy_actions)
-        residual = float(np.max(np.abs(best_values - values)))
-        if residual < TOLERANCE or outer == MAX_OUTER_ITERATIONS:
-            break
-
-        # The greedy lookahead already supplies the first fixed-policy sweep.
-        values = best_values
-        history.append(values)
-        policy_rewards = expected_rewards[states, actions]
-        policy_continuation = continuation[states, actions]
-        for _ in range(1, j_truncate):
-            values = bellman_backup(policy_rewards, policy_continuation, values)
-            history.append(values)
-
-    policy = np.eye(mdp.num_actions)[actions]
-    stride = 1 if record_every_sweep else j_truncate
-    return np.asarray(history[::stride]), policy, residual
-
-
 def main():
-    from dl_utils.plot._backend import pyplot as plt
-    from dl_utils.plot.curves import save_metric_comparison
+    from dl_utils.plot.curves import save_convergence_comparison, save_metric_comparison
 
     mdp = gridworld(ROWS, COLS)
     nonterminal_count = int(np.count_nonzero(~mdp.terminal))
@@ -152,8 +104,13 @@ def main():
             method = f"j_{j_truncate}"
             label = f"j = {j_truncate}"
             progress.set_postfix_str(label)
-            sweep_history, policy, residual = iterate(
-                mdp, j_truncate, record_every_sweep=True
+            sweep_history, policy, residual = truncated_policy_iteration(
+                mdp,
+                j_truncate,
+                GAMMA,
+                max_outer_iterations=MAX_OUTER_ITERATIONS,
+                tolerance=TOLERANCE,
+                record_every_sweep=True,
             )
             history = sweep_history[::j_truncate]
             sweep_backups = np.arange(len(sweep_history)) * nonterminal_count
@@ -174,7 +131,9 @@ def main():
                 "residual_scans": len(history),
                 "bellman_residual": residual,
                 "max_value_error": float(error[-1]),
-                "extracted_policy_error": float(np.max(np.abs(policy_value - reference))),
+                "extracted_policy_error": float(
+                    np.max(np.abs(policy_value - reference))
+                ),
             }
             raw[f"{method}_values"] = history
             raw[f"{method}_policy"] = policy
@@ -185,31 +144,21 @@ def main():
         progress.set_postfix_str("Saving comparison")
         np.savez_compressed(output / "solutions.npz", **raw)
         write_json(output / "summary.json", summary)
-        figure, (overview, early) = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
-        for axis in (overview, early):
-            for label, (backups, error) in curves.items():
-                axis.plot(backups, error, marker=".", markersize=3, label=label)
-            axis.set(
-                xlabel="Logical nonterminal state backups", xscale="linear", xlim=(0, None)
-            )
-            axis.grid(alpha=0.25)
-        endpoints = sorted({int(backups[-1]) for backups, _ in curves.values()})
-        early_limit = endpoints[-2] if len(endpoints) > 1 else endpoints[-1] / 2
-        early.set(
-            title="Early backups",
-            xlim=(0, max(1.05 * early_limit, nonterminal_count)),
+        save_convergence_comparison(
+            curves,
+            output / "convergence_comparison.png",
+            xlabel="Logical nonterminal state backups",
+            ylabel="Maximum absolute optimal-value error",
+            title="Convergence by truncation setting",
+            minimum_early_span=nonterminal_count,
         )
-        overview.set(title="All backups", ylabel="Maximum absolute optimal-value error")
-        overview.legend()
-        figure.suptitle("Convergence by truncation setting")
-        figure.tight_layout()
-        figure.savefig(output / "convergence_comparison.png", dpi=160)
-        plt.close(figure)
         save_metric_comparison(
             {
                 f"j = {result['j_truncate']}": {
                     "Outer iterations": result["outer_iterations"],
-                    "Nonterminal state-action backups": result["logical_state_action_backups"],
+                    "Nonterminal state-action backups": result[
+                        "logical_state_action_backups"
+                    ],
                 }
                 for result in summary.values()
             },

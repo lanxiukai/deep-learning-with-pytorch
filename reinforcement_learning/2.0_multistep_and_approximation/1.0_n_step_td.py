@@ -10,8 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.returns import discounted_target
+from dl_utils.classical_rl.multistep import run_n_step_td
 from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -55,6 +54,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/multistep.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/returns.py"),
             Path("dl_utils/classical_rl/randomness.py"),
@@ -62,71 +62,19 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    errors, logs, tables, seeds = {}, {}, {}, []
-    for n in N_STEPS:
-        label = f"n_{n}"
-        errors[label] = np.empty((NUM_RUNS, NUM_EPISODES))
-        lengths = np.empty_like(errors[label], dtype=int)
-        updates = np.empty_like(lengths)
-        truncated = np.empty_like(lengths, dtype=bool)
-        last_states = np.empty_like(lengths)
-        for run in range(NUM_RUNS):
-            action_rng, reward_rng, streams = make_rngs(
-                SEED, run, ALGORITHM_ID_BASE + n
-            )
-            seeds.append({"n": n, "run_index": run, "streams": streams})
-            values = np.zeros(mdp.num_states)
-            counts = np.zeros(mdp.num_states, dtype=int)
-            for episode in range(NUM_EPISODES):
-                state, terminated, update_count = mdp.start_state, False, 0
-                states, rewards = [state], []
-                length = 0
-                for time in range(MAX_EPISODE_STEPS):
-                    action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
-                    )
-                    states.append(next_state)
-                    rewards.append(reward)
-                    length = len(rewards)
-                    boundary = 0.0 if terminated else float(values[next_state])
-                    if length >= n:
-                        tau = length - n
-                        target = discounted_target(
-                            rewards[tau:length], GAMMA, bootstrap_value=boundary
-                        )
-                        values[states[tau]] += ALPHA * (target - values[states[tau]])
-                        counts[states[tau]] += 1
-                        update_count += 1
-                    if terminated or length == MAX_EPISODE_STEPS:
-                        # This also runs when length < n: no start is dropped.
-                        for tau in range(max(0, length - n + 1), length):
-                            target = discounted_target(
-                                rewards[tau:length], GAMMA, bootstrap_value=boundary
-                            )
-                            values[states[tau]] += ALPHA * (
-                                target - values[states[tau]]
-                            )
-                            counts[states[tau]] += 1
-                            update_count += 1
-                        break
-                    state = next_state
-                errors[label][run, episode] = np.sqrt(
-                    np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-                )
-                lengths[run, episode] = length
-                updates[run, episode] = update_count
-                truncated[run, episode] = not terminated
-                last_states[run, episode] = states[-1]
-            tables.setdefault(f"{label}_values", []).append(values.copy())
-            tables.setdefault(f"{label}_counts", []).append(counts.copy())
-        for key, value in (
-            ("lengths", lengths),
-            ("updates", updates),
-            ("truncated", truncated),
-            ("last_states", last_states),
-        ):
-            logs[f"{label}_{key}"] = value
+    (errors, logs, tables, seeds) = run_n_step_td(
+        mdp,
+        policy,
+        truth,
+        base_seed=SEED,
+        algorithm_id_base=ALGORITHM_ID_BASE,
+        alpha=ALPHA,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        max_episode_steps=MAX_EPISODE_STEPS,
+        n_steps=N_STEPS,
+    )
     np.savez_compressed(
         output / "final_tables.npz",
         allow_pickle=False,

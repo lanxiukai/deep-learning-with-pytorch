@@ -15,12 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.returns import (
-    discounted_returns,
-    suffix_importance_weights,
-    visit_indices,
-)
+from dl_utils.classical_rl.monte_carlo import run_off_policy_mc
 from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -78,6 +73,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/returns.py"),
             Path("dl_utils/classical_rl/randomness.py"),
@@ -85,114 +81,30 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    errors = {
-        name: np.empty((NUM_RUNS, NUM_EPISODES))
-        for name in ("ordinary_is", "weighted_is")
-    }
-    coverage = np.empty((NUM_RUNS, NUM_EPISODES))
-    lengths = np.empty_like(coverage, dtype=int)
-    maximum_weights = np.empty_like(coverage)
-    evaluation = np.empty((NUM_RUNS, EVALUATION_EPISODES))
-    eval_truncated = np.zeros_like(evaluation, dtype=bool)
-    tables, seeds = {}, []
-    logs = {
-        key: []
-        for key in (
-            "states",
-            "actions",
-            "rewards",
-            "behavior_probabilities",
-            "target_probabilities",
-        )
-    }
-    offsets = [0]
-    for run in range(NUM_RUNS):
-        action_rng, reward_rng, streams = make_rngs(SEED, run, ALGORITHM_ID)
-        seeds.append({"run_index": run, "phase": "behavior", "streams": streams})
-        ordinary, weighted = np.zeros(mdp.num_states), np.zeros(mdp.num_states)
-        counts = np.zeros(mdp.num_states, dtype=int)
-        weight_sums = np.zeros(mdp.num_states)
-        q = np.zeros((mdp.num_states, mdp.num_actions))
-        control_weights = np.zeros_like(q)
-        for episode in range(NUM_EPISODES):
-            state, terminated = mdp.start_state, False
-            states, actions, rewards, behavior_probs, target_probs = [], [], [], [], []
-            while not terminated:
-                action = int(action_rng.choice(mdp.num_actions, p=behavior[state]))
-                states.append(state)
-                actions.append(action)
-                # Save probabilities actually used when collecting this action.
-                behavior_probs.append(float(behavior[state, action]))
-                target_probs.append(float(target_policy[state, action]))
-                state, reward, terminated = mdp.sample(state, action, reward_rng)
-                rewards.append(reward)
-            targets = discounted_returns(rewards, GAMMA)
-            weights = suffix_importance_weights(target_probs, behavior_probs)
-            for time in visit_indices(states, first_visit=True):
-                visited, weight = states[time], weights[time]
-                counts[visited] += 1  # Zero-weight episodes still enter ordinary IS.
-                ordinary[visited] += (
-                    weight * targets[time] - ordinary[visited]
-                ) / counts[visited]
-                weight_sums[visited] += weight
-                if weight_sums[visited] > 0:
-                    weighted[visited] += (
-                        weight
-                        / weight_sums[visited]
-                        * (targets[time] - weighted[visited])
-                    )
-            # Weighted Q control: current action is already conditioned upon.
-            # Incorporate its ratio only after updating this pair and improving.
-            total_return, weight = 0.0, 1.0
-            for time in range(len(rewards) - 1, -1, -1):
-                total_return = rewards[time] + GAMMA * total_return
-                pair = states[time], actions[time]
-                control_weights[pair] += weight
-                q[pair] += weight / control_weights[pair] * (total_return - q[pair])
-                greedy_action = int(np.argmax(q[states[time]]))
-                if actions[time] != greedy_action:
-                    break
-                weight /= behavior_probs[time]
-            for name, values in (("ordinary_is", ordinary), ("weighted_is", weighted)):
-                errors[name][run, episode] = np.sqrt(
-                    np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-                )
-            coverage[run, episode] = np.mean(weight_sums[~mdp.terminal] > 0)
-            lengths[run, episode] = len(rewards)
-            maximum_weights[run, episode] = weights.max()
-            for key, items in zip(
-                logs, (states, actions, rewards, behavior_probs, target_probs)
-            ):
-                logs[key].extend(items)
-            offsets.append(offsets[-1] + len(rewards))
-        for name, values in (
-            ("ordinary", ordinary),
-            ("weighted", weighted),
-            ("counts", counts),
-            ("weight_sums", weight_sums),
-            ("control_q", q),
-            ("control_weight_sums", control_weights),
-        ):
-            tables.setdefault(name, []).append(values.copy())
-        frozen = np.eye(mdp.num_actions)[q.argmax(axis=1)]
-        tables.setdefault("frozen_control_policy", []).append(frozen)
-        tables.setdefault("exact_control_start_value", []).append(
-            exact_policy_value(mdp, frozen, GAMMA)[mdp.start_state]
-        )
-        eval_actions, eval_rewards, streams = make_rngs(SEED, run, ALGORITHM_ID + 10000)
-        seeds.append(
-            {"run_index": run, "phase": "frozen_evaluation", "streams": streams}
-        )
-        for episode in range(EVALUATION_EPISODES):
-            state, score, terminated = mdp.start_state, 0.0, False
-            for time in range(EVALUATION_MAX_STEPS):
-                action = int(eval_actions.choice(mdp.num_actions, p=frozen[state]))
-                state, reward, terminated = mdp.sample(state, action, eval_rewards)
-                score += GAMMA**time * reward
-                if terminated:
-                    break
-            evaluation[run, episode] = score
-            eval_truncated[run, episode] = not terminated
+    (
+        errors,
+        coverage,
+        lengths,
+        maximum_weights,
+        evaluation,
+        eval_truncated,
+        tables,
+        logs,
+        offsets,
+        seeds,
+    ) = run_off_policy_mc(
+        mdp,
+        behavior,
+        target_policy,
+        truth,
+        base_seed=SEED,
+        algorithm_id=ALGORITHM_ID,
+        gamma=GAMMA,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        evaluation_episodes=EVALUATION_EPISODES,
+        evaluation_max_steps=EVALUATION_MAX_STEPS,
+    )
     np.savez_compressed(
         output / "final_tables.npz", allow_pickle=False, target_truth=truth, **tables
     )

@@ -166,7 +166,8 @@ tutorial was removed, source comments distinguish the current map location from
 the pinned historical derivation at `ai-notebooks@16ff2bc`; historical references
 are not presented as files in the current guide.
 
-Numbered entries keep collection, targets, losses, updates and evaluation visible.
+Classical entries configure experiments and call the algorithms in
+[`dl_utils/classical_rl/`](dl_utils/classical_rl/).
 Reinforcement-learning outputs are grouped by algorithm family under
 `output/rl/<category>/<experiment>/`.
 The bandit and dynamic programming entries write directly to
