@@ -94,9 +94,24 @@ def _grid(rows: int, cols: int, *, cliff: bool) -> TabularMDP:
     return TabularMDP(transitions, rewards, terminal, start)
 
 
-def gridworld(rows: int = 4, cols: int = 4) -> TabularMDP:
-    """Bounded grid, opposite-corner terminals, reward -1 per transition."""
-    return _grid(rows, cols, cliff=False)
+def gridworld(
+    rows: int = 4, cols: int = 4, *, slip_probability: float = 0.0
+) -> TabularMDP:
+    """Bounded grid with opposite-corner terminals and optional side slip.
+
+    Split the slip probability equally between the two perpendicular moves.
+    Each move from a nonterminal state costs one, including a boundary collision.
+    """
+    mdp = _grid(rows, cols, cliff=False)
+    if slip_probability == 0:
+        return mdp
+
+    perpendicular = mdp.P[:, [2, 2, 0, 0]] + mdp.P[:, [3, 3, 1, 1]]
+    transitions = (1 - slip_probability) * mdp.P + (
+        slip_probability / 2
+    ) * perpendicular
+    rewards = np.where((transitions > 0) & ~mdp.terminal[:, None, None], -1.0, 0.0)
+    return TabularMDP(transitions, rewards, mdp.terminal, mdp.start_state)
 
 
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:

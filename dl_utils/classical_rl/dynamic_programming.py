@@ -30,7 +30,6 @@ def evaluate_policy(
     gamma: float,
     *,
     max_sweeps: int,
-    tolerance: float,
 ) -> tuple[NDArray, NDArray, float]:
     """Return value history, sweep residuals, and the final fixed-policy residual."""
     rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
@@ -40,12 +39,9 @@ def evaluate_policy(
     history, residuals = [values], []
     for _ in range(max_sweeps):
         updated = bellman_backup(rewards, continuation, values)
-        residual = float(np.max(np.abs(updated - values)))
+        residuals.append(float(np.max(np.abs(updated - values))))
         values = updated
         history.append(values)
-        residuals.append(residual)
-        if residual < tolerance:
-            break
 
     final_residual = float(
         np.max(np.abs(bellman_backup(rewards, continuation, values) - values))
@@ -59,13 +55,13 @@ def truncated_policy_iteration(
     gamma: float,
     *,
     max_outer_iterations: int,
-    tolerance: float,
+    residual_tolerance: float | None = None,
     record_every_sweep: bool = False,
 ) -> tuple[NDArray, NDArray, float]:
     """Return value snapshots, a greedy policy, and the final optimality residual.
 
-    Record values after each outer round by default, or after every synchronous
-    sweep when record_every_sweep is set.
+    Check the optional optimality residual tolerance at outer boundaries.
+    Record values after each outer round or, with record_every_sweep, every sweep.
     """
     states = np.arange(mdp.num_states)
     expected_rewards = mdp.expected_rewards  # (S, A)
@@ -80,7 +76,9 @@ def truncated_policy_iteration(
         # Keep an existing maximizer when actions tie.
         actions = np.where(q[states, actions] == best_values, actions, greedy_actions)
         residual = float(np.max(np.abs(best_values - values)))
-        if residual < tolerance or outer == max_outer_iterations:
+        if outer == max_outer_iterations or (
+            residual_tolerance is not None and residual <= residual_tolerance
+        ):
             break
 
         # The greedy lookahead already supplies the first fixed-policy sweep.

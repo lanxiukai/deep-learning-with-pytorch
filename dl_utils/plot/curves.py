@@ -108,24 +108,24 @@ def save_convergence_comparison(
     xlabel: str,
     ylabel: str,
     title: str,
-    minimum_early_span: float = 1.0,
 ) -> None:
-    """Show curves with individual x coordinates in full and early linear views."""
-    figure, (overview, early) = _plt.subplots(1, 2, figsize=(12, 5), sharey=True)
-    for axis in (overview, early):
-        for label, (steps, values) in curves.items():
-            axis.plot(steps, values, marker=".", markersize=3, label=label)
-        axis.set(xlabel=xlabel, xscale="linear", xlim=(0, None))
-        axis.grid(alpha=0.25)
-    endpoints = sorted({float(steps[-1]) for steps, _ in curves.values()})
-    early_limit = endpoints[-2] if len(endpoints) > 1 else endpoints[-1] / 2
-    early.set(
-        title="Early backups",
-        xlim=(0, max(1.05 * early_limit, minimum_early_span)),
+    """Plot convergence on a log-like residual axis that includes zero."""
+    from matplotlib.ticker import MaxNLocator
+
+    figure, axis = _plt.subplots(figsize=(9, 5))
+    for label, (steps, values) in curves.items():
+        axis.plot(steps, values, marker=".", markersize=3, label=label)
+    axis.xaxis.set_major_locator(MaxNLocator(integer=True))
+    axis.set_yscale("symlog", linthresh=1e-12)
+    axis.set(
+        xlabel=xlabel,
+        ylabel=ylabel,
+        title=title,
+        xlim=(0, max(1, axis.get_xlim()[1])),
+        ylim=(0, None),
     )
-    overview.set(title="All backups", ylabel=ylabel)
-    overview.legend()
-    figure.suptitle(title)
+    axis.grid(alpha=0.25)
+    axis.legend()
     figure.tight_layout()
     figure.savefig(path, dpi=160)
     _plt.close(figure)
