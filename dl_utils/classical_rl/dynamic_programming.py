@@ -6,19 +6,6 @@ from numpy.typing import NDArray
 from dl_utils.classical_rl.tabular import TabularMDP
 
 
-def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
-    """Solve policy evaluation, masking all continuation into terminal states.
-
-    gamma=1 is supported for proper episodic policies; singular continuing
-    systems raise NumPy's LinAlgError instead of manufacturing a solution.
-    """
-    policy = np.asarray(policy, dtype=float)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)
-    transition = transition * (~mdp.terminal)[None, :]
-    reward = (policy * mdp.expected_rewards).sum(axis=1)
-    return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
-
-
 def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> NDArray:
     """Use an old value vector to compute one set of expected return targets."""
     return rewards + continuation @ values
@@ -47,6 +34,19 @@ def evaluate_policy(
         np.max(np.abs(bellman_backup(rewards, continuation, values) - values))
     )
     return np.asarray(history), np.asarray(residuals), final_residual
+
+
+def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
+    """Solve policy evaluation, masking all continuation into terminal states.
+
+    gamma=1 is supported for proper episodic policies; singular continuing
+    systems raise NumPy's LinAlgError instead of manufacturing a solution.
+    """
+    policy = np.asarray(policy, dtype=float)
+    transition = np.einsum("sa,san->sn", policy, mdp.P)
+    transition = transition * (~mdp.terminal)[None, :]
+    reward = (policy * mdp.expected_rewards).sum(axis=1)
+    return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
 
 
 def truncated_policy_iteration(

@@ -52,21 +52,6 @@ class TabularMDP:
         )
 
 
-def random_walk(num_nonterminal: int = 5) -> TabularMDP:
-    states = num_nonterminal + 2
-    transitions = np.zeros((states, 2, states))
-    rewards = np.zeros_like(transitions)
-    terminal = np.zeros(states, dtype=bool)
-    terminal[[0, -1]] = True
-    for state in range(states):
-        for action, direction in enumerate((-1, 1)):
-            next_state = state if terminal[state] else state + direction
-            transitions[state, action, next_state] = 1
-            if not terminal[state] and next_state == states - 1:
-                rewards[state, action, next_state] = 1
-    return TabularMDP(transitions, rewards, terminal, (num_nonterminal + 1) // 2)
-
-
 def _grid(rows: int, cols: int, *, cliff: bool) -> TabularMDP:
     states = rows * cols
     transitions = np.zeros((states, 4, states))
@@ -112,6 +97,21 @@ def gridworld(
     ) * perpendicular
     rewards = np.where((transitions > 0) & ~mdp.terminal[:, None, None], -1.0, 0.0)
     return TabularMDP(transitions, rewards, mdp.terminal, mdp.start_state)
+
+
+def random_walk(num_nonterminal: int = 5) -> TabularMDP:
+    states = num_nonterminal + 2
+    transitions = np.zeros((states, 2, states))
+    rewards = np.zeros_like(transitions)
+    terminal = np.zeros(states, dtype=bool)
+    terminal[[0, -1]] = True
+    for state in range(states):
+        for action, direction in enumerate((-1, 1)):
+            next_state = state if terminal[state] else state + direction
+            transitions[state, action, next_state] = 1
+            if not terminal[state] and next_state == states - 1:
+                rewards[state, action, next_state] = 1
+    return TabularMDP(transitions, rewards, terminal, (num_nonterminal + 1) // 2)
 
 
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
