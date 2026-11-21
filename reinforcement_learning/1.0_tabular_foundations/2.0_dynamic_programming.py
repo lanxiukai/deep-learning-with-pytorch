@@ -1,11 +1,14 @@
-"""Plot convergence to the Bellman optimality equation on a slippery grid.
+"""Compare truncated policy iteration (Math-RL Algorithm 4.3) on a slippery grid.
 
-Set J_TRUNCATE_VALUES to the positive sweep counts to compare. One sweep gives
-synchronous value iteration. Evaluating each greedy policy to its fixed point
-would give exact policy iteration.
-The plotted runs share the DELTA residual threshold and MAX_OUTER_ITERATIONS cap.
-Fixed-policy evaluation and the reference VI run use a residual tolerance of 1e-12.
-Write one convergence plot per discount and one per truncation length.
+Start at v_0 = 0, improve to pi_1, then alternate j sweeps of fixed-policy
+evaluation with greedy improvement. J_TRUNCATE_VALUES sets the sweep counts.
+One sweep gives synchronous value iteration. Evaluating each policy to its
+fixed point would give exact policy iteration.
+
+For each discount, compare uniform-policy evaluation with its linear solution
+and plot the optimality residual of each control run at outer boundaries.
+DELTA and MAX_OUTER_ITERATIONS govern the plotted runs. Fixed-policy evaluation
+and the reference value iteration use a residual tolerance of 1e-12.
 """
 
 import numpy as np
@@ -37,7 +40,6 @@ def main():
     mdp = gridworld(ROWS, COLS, slip_probability=SLIP_PROBABILITY)
     uniform_policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     uniform_rewards, uniform_masked_transition = policy_model(mdp, uniform_policy)
-    nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     output = OUTPUT_DIR
     reset_dir(output)
     model = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
@@ -52,24 +54,33 @@ def main():
         def show_truncation(gamma: float, j_truncate: int) -> None:
             progress.set_postfix_str(f"gamma={gamma}, j = {j_truncate}")
 
+        def save_residual_plot(
+            curves: dict[str, tuple[np.ndarray, np.ndarray]], case: str, label: str
+        ) -> None:
+            progress.set_postfix_str(f"saving {case} plot")
+            save_convergence_comparison(
+                curves,
+                output / f"convergence_{case}.png",
+                xlabel="Completed outer iterations",
+                ylabel="Maximum Bellman optimality residual",
+                title=f"{grid_title} ({label})",
+            )
+            progress.update(1)
+
         for gamma in GAMMA_VALUES:
             case = f"gamma_{gamma}"
             gamma_label = rf"$\gamma={gamma}$"
             progress.set_postfix_str(f"gamma={gamma}, uniform policy evaluation")
-            policy_arrays, uniform_summary = compare_policy_evaluation(
+            policy_arrays, policy_summary[case] = compare_policy_evaluation(
                 uniform_policy,
                 uniform_rewards,
                 uniform_masked_transition,
                 gamma=gamma,
-                nonterminal_count=nonterminal_count,
+                nonterminal_count=mdp.num_nonterminal_states,
             )
-            policy_data.update(
-                {f"{case}_{name}": value for name, value in policy_arrays.items()}
-            )
-            policy_summary[case] = uniform_summary
             progress.update(1)
 
-            control_arrays, truncation_summary, curves = compare_truncations(
+            control_arrays, control_summary[case], curves = compare_truncations(
                 mdp,
                 gamma,
                 J_TRUNCATE_VALUES,
@@ -78,37 +89,28 @@ def main():
                 on_stage_start=show_truncation,
                 on_stage_complete=progress.update,
             )
-            control_data.update(
-                {f"{case}_{name}": value for name, value in control_arrays.items()}
-            )
-            control_summary[case] = truncation_summary
+            for archive, arrays in (
+                (policy_data, policy_arrays),
+                (control_data, control_arrays),
+            ):
+                archive.update(
+                    {f"{case}_{name}": value for name, value in arrays.items()}
+                )
             for j, curve in curves.items():
                 curves_by_j[j][gamma_label] = curve
 
-            progress.set_postfix_str(f"gamma={gamma}, saving plot")
-            save_convergence_comparison(
-                {f"j = {j}": curve for j, curve in curves.items()},
-                output / f"convergence_{case}.png",
-                xlabel="Completed outer iterations",
-                ylabel="Maximum Bellman optimality residual",
-                title=f"{grid_title} ({gamma_label})",
+            save_residual_plot(
+                {f"j = {j}": curve for j, curve in curves.items()}, case, gamma_label
             )
-            progress.update(1)
 
         for j, curves in curves_by_j.items():
-            progress.set_postfix_str(f"j={j}, saving plot")
-            save_convergence_comparison(
-                curves,
-                output / f"convergence_j_{j}.png",
-                xlabel="Completed outer iterations",
-                ylabel="Maximum Bellman optimality residual",
-                title=f"{grid_title} ($j={j}$)",
-            )
-            progress.update(1)
+            save_residual_plot(curves, f"j_{j}", f"$j={j}$")
 
-    np.savez_compressed(output / "policy_evaluation.npz", **policy_data)
+    np.savez_compressed(
+        output / "policy_evaluation.npz", allow_pickle=False, **policy_data
+    )
     write_json(output / "policy_evaluation.json", policy_summary)
-    np.savez_compressed(output / "solutions.npz", **control_data)
+    np.savez_compressed(output / "solutions.npz", allow_pickle=False, **control_data)
     write_json(output / "summary.json", control_summary)
     print(output)
     return output

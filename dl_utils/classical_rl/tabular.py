@@ -44,9 +44,17 @@ class TabularMDP:
         return self.P.shape[1]
 
     @property
+    def num_nonterminal_states(self) -> int:
+        return int(np.count_nonzero(~self.terminal))
+
+    @property
     def expected_rewards(self) -> NDArray:
         """Average the conditional rewards over next states to get (S, A)."""
         return (self.P * self.rewards).sum(axis=2)
+
+    def mask_terminal_successors(self, transitions: NDArray) -> NDArray:
+        """Zero terminal columns of a state or state-action transition table."""
+        return transitions * ~self.terminal
 
     def sample(
         self, state: int, action: int, rng: np.random.Generator

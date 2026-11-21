@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 
+from numpy.typing import ArrayLike
+
 from dl_utils.plot._backend import pyplot as _plt
 
 
@@ -102,7 +104,7 @@ def save_bandit_curves(
 
 
 def save_convergence_comparison(
-    curves: Mapping[str, tuple[Sequence[float], Sequence[float]]],
+    curves: Mapping[str, tuple[ArrayLike, ArrayLike]],
     path: str | PathLike[str],
     *,
     xlabel: str,
