@@ -64,7 +64,7 @@ def compare_truncations(mdp: TabularMDP):
             }
             prefix = f"{case}_{method}"
             solutions[f"{prefix}_values"] = values
-            solutions[f"{prefix}_policy"] = np.eye(mdp.num_actions)[actions]
+            solutions[f"{prefix}_policy"] = np.eye(mdp.num_actions)[actions]  # (S, A)
             solutions[f"{prefix}_policy_value"] = policy_value
             solutions[f"{prefix}_backups"] = backups
             solutions[f"{prefix}_bellman_residuals"] = residuals

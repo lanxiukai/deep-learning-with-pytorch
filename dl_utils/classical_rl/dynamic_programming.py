@@ -114,29 +114,6 @@ def policy_improvement(
     return actions, best_values
 
 
-def truncated_policy_iteration(
-    mdp: TabularMDP,
-    j_truncate: int,
-    gamma: float,
-    *,
-    max_outer_iterations: int | None = None,
-    residual_tolerance: float | None = None,
-) -> tuple[NDArray, NDArray, float]:
-    """Run Math-RL Algorithm 4.3 from v_0 = 0.
-
-    One sweep per round gives value iteration. With both stopping parameters
-    omitted, use an optimality residual tolerance of 1e-12.
-    """
-    history, actions, residuals = truncated_policy_iteration_history(
-        action_model(mdp, gamma),
-        j_truncate,
-        max_outer_iterations=max_outer_iterations,
-        residual_tolerance=residual_tolerance,
-    )
-    # K rounds -> history (K + 1, S), one-hot policy (S, A), final residual
-    return history, np.eye(mdp.num_actions)[actions], float(residuals[-1])
-
-
 def truncated_policy_iteration_history(
     model: tuple[NDArray, NDArray],
     j_truncate: int,
@@ -144,7 +121,12 @@ def truncated_policy_iteration_history(
     max_outer_iterations: int | None = None,
     residual_tolerance: float | None = None,
 ) -> tuple[NDArray, NDArray, NDArray]:
-    """Return outer values, final greedy actions, and residuals for an action model."""
+    """Run Math-RL Algorithm 4.3 from v_0 = 0 on a prepared action model.
+
+    Return outer values, final greedy actions, and one residual per outer value.
+    One sweep per round gives value iteration. With both stopping parameters
+    omitted, use an optimality residual tolerance of 1e-12.
+    """
     if j_truncate < 1:
         raise ValueError("j_truncate must be at least 1")
     if max_outer_iterations is None and residual_tolerance is None:
