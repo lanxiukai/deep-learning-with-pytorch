@@ -1,7 +1,6 @@
 """Synchronous policy evaluation and truncated policy iteration for finite MDPs."""
 
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
 from itertools import count
 
 import numpy as np
@@ -251,7 +250,7 @@ def tpi_backup_counts(
     return state_backups, state_action_backups
 
 
-def _evaluate_uniform_policy(
+def compare_policy_evaluation(
     policy: NDArray,
     rewards: NDArray,
     masked_transition: NDArray,
@@ -282,21 +281,25 @@ def _evaluate_uniform_policy(
     return arrays, summary
 
 
-def _compare_truncations(
+def compare_truncations(
     mdp: TabularMDP,
     gamma: float,
     j_truncate_values: Sequence[int],
     *,
-    max_outer_iterations: int | None,
-    residual_tolerance: float | None,
-    on_stage_start: Callable[[float, int | None], None] | None,
-    on_stage_complete: Callable[[int], object] | None,
+    max_outer_iterations: int | None = None,
+    residual_tolerance: float | None = None,
+    on_stage_start: Callable[[float, int], None] | None = None,
+    on_stage_complete: Callable[[int], object] | None = None,
 ) -> tuple[
     dict[str, NDArray],
     dict[str, dict[str, int | float | None]],
     dict[int, tuple[NDArray, NDArray]],
 ]:
-    """Compare truncation lengths using value iteration to find a reference policy."""
+    """Compare truncation lengths using value iteration to find a reference policy.
+
+    For each setting, report (gamma, j_truncate) at the start and one
+    completed stage at the end when the callbacks are supplied.
+    """
     action_rewards, action_continuation = action_model(mdp, gamma)
     _, reference_policy, _ = truncated_policy_iteration(mdp, 1, gamma)
     reference_values = exact_policy_value(mdp, reference_policy, gamma)
@@ -348,66 +351,3 @@ def _compare_truncations(
             on_stage_complete(1)
 
     return arrays, summary, curves
-
-
-@dataclass(frozen=True)
-class DPComparison:
-    """Numerical results for one discount factor."""
-
-    gamma: float
-    policy_arrays: dict[str, NDArray]
-    policy_summary: dict[str, int | float]
-    control_arrays: dict[str, NDArray]
-    control_summary: dict[str, dict[str, int | float | None]]
-    curves: dict[int, tuple[NDArray, NDArray]]
-
-
-def iter_dp_comparisons(
-    mdp: TabularMDP,
-    gamma_values: Sequence[float],
-    j_truncate_values: Sequence[int],
-    *,
-    max_outer_iterations: int | None = None,
-    residual_tolerance: float | None = None,
-    on_stage_start: Callable[[float, int | None], None] | None = None,
-    on_stage_complete: Callable[[int], object] | None = None,
-) -> Iterator[DPComparison]:
-    """Evaluate the uniform policy and compare TPI settings for each discount.
-
-    Report one stage per uniform-policy evaluation or TPI run. The start
-    callback receives the discount and truncation length, with None for the
-    uniform policy. The completion callback receives one completed stage.
-    """
-    uniform_policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
-    uniform_rewards, uniform_masked_transition = policy_model(mdp, uniform_policy)
-    nonterminal_count = int(np.count_nonzero(~mdp.terminal))
-
-    for gamma in gamma_values:
-        if on_stage_start is not None:
-            on_stage_start(gamma, None)
-        policy_arrays, policy_summary = _evaluate_uniform_policy(
-            uniform_policy,
-            uniform_rewards,
-            uniform_masked_transition,
-            gamma=gamma,
-            nonterminal_count=nonterminal_count,
-        )
-        if on_stage_complete is not None:
-            on_stage_complete(1)
-        control_arrays, control_summary, curves = _compare_truncations(
-            mdp,
-            gamma,
-            j_truncate_values,
-            max_outer_iterations=max_outer_iterations,
-            residual_tolerance=residual_tolerance,
-            on_stage_start=on_stage_start,
-            on_stage_complete=on_stage_complete,
-        )
-        yield DPComparison(
-            gamma=gamma,
-            policy_arrays=policy_arrays,
-            policy_summary=policy_summary,
-            control_arrays=control_arrays,
-            control_summary=control_summary,
-            curves=curves,
-        )

@@ -11,7 +11,11 @@ Write one convergence plot per discount and one per truncation length.
 import numpy as np
 from tqdm import tqdm
 
-from dl_utils.classical_rl.dynamic_programming import iter_dp_comparisons
+from dl_utils.classical_rl.dynamic_programming import (
+    compare_policy_evaluation,
+    compare_truncations,
+    policy_model,
+)
 from dl_utils.classical_rl.tabular import gridworld
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
@@ -31,6 +35,9 @@ def main():
     from dl_utils.plot.curves import save_convergence_comparison
 
     mdp = gridworld(ROWS, COLS, slip_probability=SLIP_PROBABILITY)
+    uniform_policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
+    uniform_rewards, uniform_masked_transition = policy_model(mdp, uniform_policy)
+    nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     output = OUTPUT_DIR
     reset_dir(output)
     model = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
@@ -42,46 +49,45 @@ def main():
     total_stages += len(curves_by_j)
     with tqdm(total=total_stages, desc="DP experiments", unit="stage") as progress:
 
-        def show_stage(gamma: float, j_truncate: int | None) -> None:
-            label = (
-                "uniform policy evaluation"
-                if j_truncate is None
-                else f"j = {j_truncate}"
-            )
-            progress.set_postfix_str(f"gamma={gamma}, {label}")
+        def show_truncation(gamma: float, j_truncate: int) -> None:
+            progress.set_postfix_str(f"gamma={gamma}, j = {j_truncate}")
 
-        for comparison in iter_dp_comparisons(
-            mdp,
-            GAMMA_VALUES,
-            J_TRUNCATE_VALUES,
-            max_outer_iterations=MAX_OUTER_ITERATIONS,
-            residual_tolerance=DELTA,
-            on_stage_start=show_stage,
-            on_stage_complete=progress.update,
-        ):
-            gamma = comparison.gamma
+        for gamma in GAMMA_VALUES:
             case = f"gamma_{gamma}"
             gamma_label = rf"$\gamma={gamma}$"
+            progress.set_postfix_str(f"gamma={gamma}, uniform policy evaluation")
+            policy_arrays, uniform_summary = compare_policy_evaluation(
+                uniform_policy,
+                uniform_rewards,
+                uniform_masked_transition,
+                gamma=gamma,
+                nonterminal_count=nonterminal_count,
+            )
             policy_data.update(
-                {
-                    f"{case}_{name}": value
-                    for name, value in comparison.policy_arrays.items()
-                }
+                {f"{case}_{name}": value for name, value in policy_arrays.items()}
             )
-            policy_summary[case] = comparison.policy_summary
+            policy_summary[case] = uniform_summary
+            progress.update(1)
+
+            control_arrays, truncation_summary, curves = compare_truncations(
+                mdp,
+                gamma,
+                J_TRUNCATE_VALUES,
+                max_outer_iterations=MAX_OUTER_ITERATIONS,
+                residual_tolerance=DELTA,
+                on_stage_start=show_truncation,
+                on_stage_complete=progress.update,
+            )
             control_data.update(
-                {
-                    f"{case}_{name}": value
-                    for name, value in comparison.control_arrays.items()
-                }
+                {f"{case}_{name}": value for name, value in control_arrays.items()}
             )
-            control_summary[case] = comparison.control_summary
-            for j, curve in comparison.curves.items():
+            control_summary[case] = truncation_summary
+            for j, curve in curves.items():
                 curves_by_j[j][gamma_label] = curve
 
             progress.set_postfix_str(f"gamma={gamma}, saving plot")
             save_convergence_comparison(
-                {f"j = {j}": curve for j, curve in comparison.curves.items()},
+                {f"j = {j}": curve for j, curve in curves.items()},
                 output / f"convergence_{case}.png",
                 xlabel="Completed outer iterations",
                 ylabel="Maximum Bellman optimality residual",
