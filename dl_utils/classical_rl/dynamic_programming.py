@@ -16,7 +16,7 @@ def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> 
     return rewards + continuation @ values
 
 
-def policy_evaluation(
+def policy_evaluation_sweeps(
     rewards: NDArray,
     continuation: NDArray,
     values: NDArray,
@@ -34,7 +34,7 @@ def policy_evaluation(
         yield values
 
 
-def evaluate_policy_to_convergence(
+def policy_evaluation(
     mdp: TabularMDP,
     policy: NDArray,
     gamma: float,
@@ -56,7 +56,9 @@ def evaluate_policy_to_convergence(
     continuation = gamma * transition * (~mdp.terminal)  # (S, S)
     values = np.zeros(mdp.num_states)
     history, residuals = [values], []
-    for updated in policy_evaluation(rewards, continuation, values, j_truncate=None):
+    for updated in policy_evaluation_sweeps(
+        rewards, continuation, values, j_truncate=None
+    ):
         residual = float(np.max(np.abs(updated - values)))
         if residual <= residual_tolerance:
             break
@@ -140,7 +142,7 @@ def truncated_policy_iteration(
         policy_continuation = action_continuation[states, actions]  # (S, S)
         history.append(first_sweep)
         history.extend(
-            policy_evaluation(
+            policy_evaluation_sweeps(
                 policy_rewards,
                 policy_continuation,
                 first_sweep,

@@ -13,8 +13,8 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import (
     bellman_backup,
-    evaluate_policy_to_convergence,
     exact_policy_value,
+    policy_evaluation,
     truncated_policy_iteration,
 )
 from dl_utils.classical_rl.tabular import gridworld
@@ -35,9 +35,7 @@ J_TRUNCATE_VALUES = (1, 3, 10)
 def evaluate_uniform_policy(mdp, gamma):
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, gamma)
-    history, residuals, final_residual = evaluate_policy_to_convergence(
-        mdp, policy, gamma
-    )
+    history, residuals, final_residual = policy_evaluation(mdp, policy, gamma)
     data = {
         "policy": policy,
         "exact": exact,
