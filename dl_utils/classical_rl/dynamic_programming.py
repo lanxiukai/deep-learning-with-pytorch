@@ -153,6 +153,7 @@ def truncated_policy_iteration_history(
         next_values = greedy_values
         if j_truncate > 1:
             # Remaining j_truncate - 1 sweeps under pi_{k+1}
+            # One-hot pi(a | s) = 1[a == greedy_actions[s]] -> action indexing
             rewards, continuation = _model_for_actions(model, greedy_actions)
             next_values = policy_evaluation(
                 rewards, continuation, greedy_values, j_truncate=j_truncate - 1
@@ -193,29 +194,34 @@ def compare_truncations(
 
     Return solution arrays, run summaries, and outer-iteration residual curves.
     """
+    # P, rewards: (S, A, S) [state, action, next state], terminal: (S,)
     solutions = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
     summaries, curves = {}, {}
-    one_hot_actions = np.eye(mdp.num_actions)
+    one_hot_actions = np.eye(mdp.num_actions)  # (A, A) [selected action, action]
     for gamma in gamma_values:
         case = f"gamma_{gamma}"
-        model = action_model(mdp, gamma)
+        model = action_model(mdp, gamma)  # rewards (S, A), continuation (S, A, S)
+        # Value iteration (j = 1, default tolerance), reference_actions: (S,)
         _, reference_actions, _ = truncated_policy_iteration_history(model, 1)
-        reference_policy = one_hot_actions[reference_actions]
-        reference = exact_policy_value(mdp, reference_policy, gamma)
+        reference_policy = one_hot_actions[reference_actions]  # (S, A) [state, action]
+        reference = exact_policy_value(mdp, reference_policy, gamma)  # (S,)
         solutions[f"{case}_reference"] = reference
         summaries[case], curves[gamma] = {}, {}
 
         for j in j_truncate_values:
+            # values: (K + 1, S), actions: (S,), residuals: (K + 1,)
             values, actions, residuals = truncated_policy_iteration_history(
                 model,
                 j,
                 max_outer_iterations=max_outer_iterations,
                 residual_tolerance=residual_tolerance,
             )
-            rounds = len(values) - 1
+            rounds = len(values) - 1  # K completed rounds, values[0] = v_0
+            # backups: (K + 1,), action_backups: scalar
             backups, action_backups = tpi_backup_counts(mdp, j, rounds)
             policy = one_hot_actions[actions]  # (S, A)
-            policy_value = exact_policy_value(mdp, policy, gamma)
+            policy_value = exact_policy_value(mdp, policy, gamma)  # (S,) [exact v_pi]
+            # (outer round indices, residuals), both (K + 1,)
             curves[gamma][j] = (np.arange(rounds + 1), residuals)
 
             method = f"j_{j}"
@@ -226,7 +232,9 @@ def compare_truncations(
                 "logical_state_action_backups": action_backups,
                 "bellman_residual": float(residuals[-1]),
                 "residual_tolerance": residual_tolerance,
+                # ||v_K - reference||_inf
                 "max_value_error": float(max_value_difference(values[-1], reference)),
+                # ||v_pi - reference||_inf
                 "extracted_policy_error": float(
                     max_value_difference(policy_value, reference)
                 ),
