@@ -190,9 +190,10 @@ def compare_truncations(
     dict[str, dict[str, dict[str, int | float | None]]],
     dict[float, dict[int, tuple[NDArray, NDArray]]],
 ]:
-    """Compare truncation lengths with a value-iteration reference for each discount.
+    """Compare truncation lengths by their outer-iteration Bellman residuals.
 
-    Return solution arrays, run summaries, and outer-iteration residual curves.
+    Return solution arrays (including reference and policy values), run summaries,
+    and residual curves for each discount.
     """
     # P, rewards: (S, A, S) [state, action, next state], terminal: (S,)
     solutions = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
@@ -232,12 +233,6 @@ def compare_truncations(
                 "logical_state_action_backups": action_backups,
                 "bellman_residual": float(residuals[-1]),
                 "residual_tolerance": residual_tolerance,
-                # ||v_K - reference||_inf
-                "max_value_error": float(max_value_difference(values[-1], reference)),
-                # ||v_pi - reference||_inf
-                "extracted_policy_error": float(
-                    max_value_difference(policy_value, reference)
-                ),
             }
             prefix = f"{case}_{method}"
             solutions[f"{prefix}_values"] = values
