@@ -9,8 +9,6 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.training.experiment_reporting import save_report, write_json
-
 COUNTERS = (
     "real_steps",
     "episodes",
@@ -68,46 +66,6 @@ def append_transition(columns, values):
     """Copy mutable transition vectors exactly once, preserving column order."""
     for name, value in zip(columns, values, strict=True):
         columns[name].append(value.copy() if isinstance(value, np.ndarray) else value)
-
-
-def append_model_batch(
-    pool,
-    columns,
-    states,
-    actions,
-    rewards,
-    successors,
-    terminated,
-    truncated,
-    origins,
-    members,
-    *,
-    real_step,
-    depth,
-):
-    """Store caller-computed branch labels; never infer termination or rollout length."""
-    for index in range(len(states)):
-        transition = (
-            states[index].numpy(),
-            actions[index].numpy(),
-            float(rewards[index]),
-            successors[index].numpy(),
-            bool(terminated[index]),
-            bool(truncated[index]),
-        )
-        origin = int(origins[index])
-        pool.add(*transition, real_step=real_step, origin_index=origin, depth=depth)
-        append_transition(
-            columns,
-            (
-                *transition,
-                origin,
-                depth,
-                real_step,
-                pool.generation,
-                int(members[index]),
-            ),
-        )
 
 
 def source_files(entry_path: Path, project_root: Path):
@@ -193,6 +151,8 @@ def export_run(
     record_every,
 ):
     """Render already computed records; never evaluate or update a policy."""
+    from dl_utils.training.experiment_reporting import write_json
+
     real_data, synthetic, diagnostics, losses, _ = records
     initial, final, expert = evaluations
     updates_at_restore, model_updates_at_restore = restored_updates
@@ -248,6 +208,8 @@ def save_comparison(
     real_fraction,
 ):
     """Render caller-selected budgets and curves with the existing filenames."""
+    from dl_utils.training.experiment_reporting import save_report, write_json
+
     write_json(output / "run_metrics.json", metrics)
     protocol = {
         "comparison": "same real interactions and one SAC update per real step after shared warmup",

@@ -37,23 +37,3 @@ class NormalizedGaussianPolicy(nn.Module):
 
     def log_prob(self, observations, actions):
         return self.distribution.log_prob(self.normalize(observations), actions)
-
-
-def dataset_policy_config(dataset, *, hidden_dim=64):
-    normalization = dataset.metadata["normalization"]
-    return {
-        "observation_mean": normalization["observation_mean"],
-        "observation_std": normalization["observation_std"],
-        "action_low": dataset.metadata["action_low"],
-        "action_high": dataset.metadata["action_high"],
-        "hidden_dim": hidden_dim,
-    }
-
-
-def load_policy(path):
-    """Load an internally produced checkpoint's actor without loading its dataset."""
-    payload = torch.load(path, map_location="cpu", weights_only=False)
-    config = payload["training_state"]["extra"]["policy_config"]
-    policy = NormalizedGaussianPolicy(**config)
-    policy.load_state_dict(payload["models"]["actor"])
-    return policy.eval(), payload["training_state"]["counters"]

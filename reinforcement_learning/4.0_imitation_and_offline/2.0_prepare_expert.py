@@ -12,11 +12,8 @@ from pathlib import Path
 
 from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.policy_learning.datasets import (
-    collect_mixed_dataset,
-    load_dataset,
-    save_dataset,
-)
+from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
+from dl_utils.policy_learning.datasets import collect_mixed_dataset
 
 PROJECT_ROOT = infer_project_root()
 DATA_DIR = PROJECT_ROOT / "data/reinforcement_learning/expert_control_v1"

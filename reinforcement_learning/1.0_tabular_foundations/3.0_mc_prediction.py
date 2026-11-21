@@ -9,8 +9,9 @@ from pathlib import Path
 
 import numpy as np
 
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.monte_carlo import run_mc_prediction
-from dl_utils.classical_rl.tabular import exact_policy_value, random_walk
+from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -51,6 +52,7 @@ def main():
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
+            Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/returns.py"),
             Path("dl_utils/classical_rl/randomness.py"),
             Path("dl_utils/training/experiment_reporting.py"),

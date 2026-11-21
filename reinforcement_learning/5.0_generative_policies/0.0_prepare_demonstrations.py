@@ -10,7 +10,7 @@ contains real trajectories, end flags and executed actions, not synthetic pairs.
 from pathlib import Path
 from time import perf_counter
 
-from dl_utils.policy_learning.datasets import load_dataset, save_dataset
+from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
 from dl_utils.policy_learning.demonstrations import collect_demonstrations
 from dl_utils.training.experiment_reporting import create_run, write_json
 
@@ -35,6 +35,7 @@ def main():
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/policy_learning/demonstrations.py"),
             Path("dl_utils/policy_learning/datasets.py"),
+            Path("dl_utils/policy_learning/dataset_io.py"),
         ],
         project_root=PROJECT_ROOT,
     )

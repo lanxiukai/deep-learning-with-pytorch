@@ -1,8 +1,6 @@
 """Immutable transition logs, whole-trajectory splits, and training-only scaling."""
 
-import json
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -199,19 +197,12 @@ def collect_mixed_dataset(
     return finalize_dataset(arrays, metadata, split_seed=seed + 1)
 
 
-def save_dataset(directory: Path, arrays: dict, metadata: dict) -> None:
-    """Create a frozen dataset directory; never replace an existing dataset."""
-    directory.mkdir(parents=True, exist_ok=False)
-    np.savez_compressed(directory / "dataset.npz", allow_pickle=False, **arrays)
-    (directory / "metadata.json").write_text(
-        json.dumps(metadata, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-    )
-
-
-def load_dataset(directory: Path) -> FrozenDataset:
-    with np.load(directory / "dataset.npz", allow_pickle=False) as source:
-        arrays = {name: np.array(source[name], copy=True) for name in source.files}
-    metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
-    for array in arrays.values():
-        array.setflags(write=False)
-    return FrozenDataset(arrays, metadata)
+def dataset_policy_config(dataset, *, hidden_dim=64):
+    normalization = dataset.metadata["normalization"]
+    return {
+        "observation_mean": normalization["observation_mean"],
+        "observation_std": normalization["observation_std"],
+        "action_low": dataset.metadata["action_low"],
+        "action_high": dataset.metadata["action_high"],
+        "hidden_dim": hidden_dim,
+    }

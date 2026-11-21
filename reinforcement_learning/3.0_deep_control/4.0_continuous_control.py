@@ -15,6 +15,7 @@ import numpy as np
 import torch
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
+from dl_utils.deep_rl.continuous_training import train_continuous_step
 from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.deep_rl.evaluation import deterministic_continuous, evaluate_policy
 from dl_utils.deep_rl.networks import (
@@ -26,11 +27,7 @@ from dl_utils.deep_rl.networks import (
 )
 from dl_utils.deep_rl.replay import ReplayBuffer
 from dl_utils.deep_rl.targets import (
-    frozen_parameters,
     make_target,
-    sac_bootstrap,
-    soft_update,
-    td3_smoothed_action,
 )
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -132,6 +129,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/continuous_training.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -202,162 +200,39 @@ def main():
             )
             scale = (high - low) / 2
             for _ in range(REAL_STEPS + RESUME_STEPS):
-                if counters["environment_steps"] < WARMUP:
-                    action = behavior_rng.uniform(
-                        task.action_low, task.action_high
-                    ).astype(np.float32)
-                else:
-                    with torch.no_grad():
-                        tensor_obs = torch.as_tensor(observation)[None]
-                        action = (
-                            actor.sample(tensor_obs)[0][0].numpy()
-                            if method == "sac"
-                            else actor(tensor_obs)[0].numpy()
-                        )
-                    if method != "sac":
-                        action = (
-                            action
-                            + behavior_rng.normal(size=2)
-                            * BEHAVIOR_NOISE
-                            * scale.numpy()
-                        )
-                    action = np.clip(action, task.action_low, task.action_high).astype(
-                        np.float32
-                    )
-                next_obs, reward, terminated, truncated, _ = env.step(action)
-                environment_truncated = truncated
-                reset_boundary = counters["environment_steps"] + 1 in (
-                    REAL_STEPS,
-                    REAL_STEPS + RESUME_STEPS,
-                )
-                collector_cutoff = reset_boundary and not (
-                    terminated or environment_truncated
-                )
-                truncated = environment_truncated or collector_cutoff
-                counters["collector_cutoffs"] += int(collector_cutoff)
-                replay.add(observation, action, reward, next_obs, terminated, truncated)
-                for key, item in zip(
+                env, observation = train_continuous_step(
+                    env,
+                    observation,
+                    method,
+                    actor,
+                    critic,
+                    target_critic,
+                    models,
+                    optimizers,
+                    replay,
+                    behavior_rng,
+                    replay_rng,
+                    counters,
                     transitions,
-                    (
-                        observation.copy(),
-                        action.copy(),
-                        reward,
-                        next_obs.copy(),
-                        terminated,
-                        truncated,
-                        environment_truncated,
-                        collector_cutoff,
-                    ),
-                ):
-                    transitions[key].append(item)
-                counters["environment_steps"] += 1
-                if len(replay) >= WARMUP:
-                    batch = replay.sample(BATCH_SIZE, replay_rng)
-                    with torch.no_grad():
-                        if method == "sac":
-                            next_action, next_log_prob = actor.sample(batch["next_obs"])
-                            target_q1, target_q2 = target_critic(
-                                batch["next_obs"], next_action
-                            )
-                            next_value = sac_bootstrap(
-                                target_q1,
-                                target_q2,
-                                next_log_prob,
-                                models["temperature"](),
-                            )
-                        else:
-                            next_action = models["target_actor"](batch["next_obs"])
-                            if method == "td3":
-                                # Target noise is independent of behavior exploration.
-                                next_action = td3_smoothed_action(
-                                    next_action,
-                                    torch.randn_like(next_action) * TARGET_NOISE,
-                                    scale,
-                                    low,
-                                    high,
-                                    TARGET_NOISE_CLIP,
-                                )
-                                target_q1, target_q2 = target_critic(
-                                    batch["next_obs"], next_action
-                                )
-                                next_value = torch.minimum(target_q1, target_q2)
-                            else:
-                                next_value = target_critic(
-                                    batch["next_obs"], next_action
-                                )
-                        target = (
-                            batch["rewards"]
-                            + GAMMA * (1 - batch["terminated"]) * next_value
-                        )
-                    if method == "ddpg":
-                        prediction = critic(batch["obs"], batch["actions"])
-                        critic_loss = 0.5 * (prediction - target).square().mean()
-                    else:
-                        prediction1, prediction2 = critic(
-                            batch["obs"], batch["actions"]
-                        )
-                        critic_loss = (
-                            0.5
-                            * (
-                                (prediction1 - target).square()
-                                + (prediction2 - target).square()
-                            ).mean()
-                        )
-                    optimizers["critic"].zero_grad()
-                    critic_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(critic.parameters(), 10.0)
-                    optimizers["critic"].step()
-                    counters["updates"] += 1
-                    actor_loss_value, alpha_value = 0.0, 0.0
-                    log_prob = None
-                    if method != "td3" or counters["updates"] % POLICY_DELAY == 0:
-                        with frozen_parameters(critic):
-                            if method == "sac":
-                                policy_action, log_prob = actor.sample(batch["obs"])
-                                q1, q2 = critic(batch["obs"], policy_action)
-                                actor_loss = (
-                                    models["temperature"]().detach() * log_prob
-                                    - torch.minimum(q1, q2)
-                                ).mean()
-                            else:
-                                policy_action = actor(batch["obs"])
-                                policy_value = (
-                                    critic(batch["obs"], policy_action)
-                                    if method == "ddpg"
-                                    else critic.q1(batch["obs"], policy_action)
-                                )
-                                actor_loss = -policy_value.mean()
-                            optimizers["actor"].zero_grad()
-                            actor_loss.backward()
-                            optimizers["actor"].step()
-                        counters["actor_updates"] += 1
-                        actor_loss_value = float(actor_loss.detach())
-                        if method == "sac":
-                            assert log_prob is not None
-                            # This detached logp came from the pre-actor-update sample.
-                            alpha_loss = -(
-                                models["temperature"]()
-                                * (log_prob.detach() + target_entropy)
-                            ).mean()
-                            optimizers["temperature"].zero_grad()
-                            alpha_loss.backward()
-                            optimizers["temperature"].step()
-                            counters["temperature_updates"] += 1
-                            alpha_value = float(models["temperature"]().detach())
-                        else:
-                            soft_update(models["target_actor"], actor, TAU)
-                        soft_update(target_critic, critic, TAU)
-                        counters["target_updates"] += 1
-                    losses.append(
-                        [float(critic_loss.detach()), actor_loss_value, alpha_value]
-                    )
-                observation = next_obs
-                if terminated or environment_truncated:
-                    counters["episodes"] += 1
-                if (terminated or truncated) and not reset_boundary:
-                    env = factory()
-                    observation = env.reset(seed * 100000 + counters["resets"])
-                    counters["resets"] += 1
+                    losses,
+                    low,
+                    high,
+                    scale,
+                    target_entropy,
+                    task,
+                    factory,
+                    seed,
+                    batch_size=BATCH_SIZE,
+                    behavior_noise=BEHAVIOR_NOISE,
+                    gamma=GAMMA,
+                    policy_delay=POLICY_DELAY,
+                    real_steps=REAL_STEPS,
+                    resume_steps=RESUME_STEPS,
+                    target_noise=TARGET_NOISE,
+                    target_noise_clip=TARGET_NOISE_CLIP,
+                    tau=TAU,
+                    warmup=WARMUP,
+                )
                 if counters["environment_steps"] == REAL_STEPS:
                     save_checkpoint(
                         run_dir / "training.pth",

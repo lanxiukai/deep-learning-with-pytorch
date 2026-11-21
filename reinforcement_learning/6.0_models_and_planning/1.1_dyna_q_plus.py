@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 from dl_utils.classical_rl.dyna import run_dyna_q_plus
-from dl_utils.classical_rl.planning import maze
+from dl_utils.classical_rl.dyna_records import save_dyna_run
+from dl_utils.classical_rl.tabular import maze
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -56,11 +57,13 @@ def main():
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
         Path("dl_utils/classical_rl/dyna.py"),
+        Path("dl_utils/classical_rl/dyna_records.py"),
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/policies.py"),
         Path("dl_utils/classical_rl/randomness.py"),
         Path("dl_utils/training/experiment_reporting.py"),
         Path("dl_utils/classical_rl/tabular.py"),
+        Path("dl_utils/classical_rl/dynamic_programming.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
     checkpoints = np.arange(RECORD_EVERY, REAL_STEPS + 1, RECORD_EVERY)
@@ -73,32 +76,35 @@ def main():
             scores = np.zeros((NUM_RUNS, len(checkpoints)))
             windows = np.zeros_like(scores)
             for run_index in range(NUM_RUNS):
-                scores[run_index], windows[run_index], seed_record, metric, arrays = (
-                    run_dyna_q_plus(
-                        original,
-                        changed,
-                        layout,
-                        layout_index,
-                        plus,
-                        label,
-                        run_index,
-                        base_seed=SEED,
-                        real_steps=REAL_STEPS,
-                        record_every=RECORD_EVERY,
-                        change_step=CHANGE_STEP,
-                        planning_steps=PLANNING_STEPS,
-                        alpha=ALPHA,
-                        epsilon=EPSILON,
-                        gamma=GAMMA,
-                        kappa=KAPPA,
-                    )
+                (
+                    scores[run_index],
+                    windows[run_index],
+                    seed_record,
+                    metric,
+                    arrays,
+                    model,
+                ) = run_dyna_q_plus(
+                    original,
+                    changed,
+                    layout,
+                    layout_index,
+                    plus,
+                    label,
+                    run_index,
+                    base_seed=SEED,
+                    real_steps=REAL_STEPS,
+                    record_every=RECORD_EVERY,
+                    change_step=CHANGE_STEP,
+                    planning_steps=PLANNING_STEPS,
+                    alpha=ALPHA,
+                    epsilon=EPSILON,
+                    gamma=GAMMA,
+                    kappa=KAPPA,
                 )
                 streams.append(seed_record)
                 metrics.append(metric)
-                np.savez_compressed(
-                    output / f"{layout}_{int(plus)}_run{run_index:02d}.npz",
-                    allow_pickle=False,
-                    **arrays,
+                save_dyna_run(
+                    output / f"{layout}_{int(plus)}_run{run_index:02d}.npz", arrays, model
                 )
             curves[label], rates[label] = scores, windows
         protocol = {

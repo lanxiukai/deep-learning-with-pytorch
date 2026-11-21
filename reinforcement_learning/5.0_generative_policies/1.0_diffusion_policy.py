@@ -14,13 +14,17 @@ from time import perf_counter
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.policy_learning.checkpointing import diffusion_models, load_policy
-from dl_utils.policy_learning.datasets import load_dataset
+from dl_utils.policy_learning.checkpointing import load_policy
+from dl_utils.policy_learning.dataset_io import load_dataset
 from dl_utils.policy_learning.demonstrations import demonstration_windows
 from dl_utils.policy_learning.evaluation import evaluate_diffusion
+from dl_utils.policy_learning.generative_networks import diffusion_models
+from dl_utils.policy_learning.generative_training import (
+    record_diffusion_validation,
+    train_diffusion_update,
+)
 from dl_utils.policy_learning.sampling import ActionDDPM
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -83,6 +87,7 @@ def main():
     }
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
+        Path("dl_utils/policy_learning/generative_training.py"),
         Path("dl_utils/policy_learning/demonstrations.py"),
         Path("dl_utils/policy_learning/generative_networks.py"),
         Path("dl_utils/policy_learning/sampling.py"),
@@ -93,6 +98,7 @@ def main():
         Path("dl_utils/deep_rl/checkpointing.py"),
         Path("dl_utils/deep_rl/environments.py"),
         Path("dl_utils/policy_learning/datasets.py"),
+        Path("dl_utils/policy_learning/dataset_io.py"),
         Path("dl_utils/training/experiment_reporting.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
@@ -153,55 +159,32 @@ def main():
             run_dir = output / f"{method}_seed{seed}"
             run_dir.mkdir()
             for update in range(start, UPDATES):
-                indices = batch_rng.integers(len(observations), size=BATCH_SIZE)
-                condition = torch.as_tensor(observations[indices])
-                clean = torch.as_tensor(actions[indices])
-                if method == "diffusion_policy":
-                    time = torch.randint(
-                        DENOISING_STEPS, (BATCH_SIZE,), generator=generator
-                    )
-                    noise = torch.randn(clean.shape, generator=generator)
-                    noisy = sampler.add_noise(clean, noise, time)
-                    prediction = policy(noisy, time, condition)
-                    loss = F.mse_loss(prediction, noise)
-                else:
-                    mean = policy(condition)
-                    # Fixed diagonal Gaussian NLL, with the constant omitted.
-                    loss = ((mean - clean).square() / (2 * GAUSSIAN_STD**2)).mean()
-                optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                optimizer.step()
-                history.append(float(loss.detach()))
+                train_diffusion_update(
+                    method,
+                    observations,
+                    actions,
+                    policy,
+                    optimizer,
+                    sampler,
+                    batch_rng,
+                    generator,
+                    history,
+                    batch_size=BATCH_SIZE,
+                    denoising_steps=DENOISING_STEPS,
+                    gaussian_std=GAUSSIAN_STD,
+                )
                 if (update + 1) % SAVE_EVERY == 0 or update + 1 == UPDATES:
-                    validation_generator = torch.Generator().manual_seed(
-                        seed + 50000 + update
-                    )
-                    with torch.no_grad():
-                        val_condition = torch.as_tensor(
-                            validation_observations[:BATCH_SIZE]
-                        )
-                        val_clean = torch.as_tensor(validation_actions[:BATCH_SIZE])
-                        if method == "diffusion_policy":
-                            val_time = torch.randint(
-                                DENOISING_STEPS,
-                                (len(val_clean),),
-                                generator=validation_generator,
-                            )
-                            val_noise = torch.randn(
-                                val_clean.shape, generator=validation_generator
-                            )
-                            val_loss = F.mse_loss(
-                                policy(
-                                    sampler.add_noise(val_clean, val_noise, val_time),
-                                    val_time,
-                                    val_condition,
-                                ),
-                                val_noise,
-                            )
-                        else:
-                            val_loss = F.mse_loss(policy(val_condition), val_clean)
-                    validation.append(
-                        {"update": update + 1, "held_out_loss": float(val_loss)}
+                    record_diffusion_validation(
+                        method,
+                        validation_observations,
+                        validation_actions,
+                        policy,
+                        sampler,
+                        seed,
+                        update,
+                        validation,
+                        batch_size=BATCH_SIZE,
+                        denoising_steps=DENOISING_STEPS,
                     )
                     save_checkpoint(
                         run_dir / "training.pth",

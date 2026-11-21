@@ -2,14 +2,10 @@
 
 import numpy as np
 
-from dl_utils.classical_rl.planning import (
-    DeterministicModel,
-    PriorityQueue,
-    model_state,
-)
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value
+from dl_utils.classical_rl.planning import DeterministicModel, PriorityQueue
 from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
 from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.tabular import exact_policy_value
 
 
 def run_dyna_q(
@@ -87,15 +83,14 @@ def run_dyna_q(
         "goals": goals,
         "frozen_greedy_start_value": value,
     }
-    arrays = dict(
-        q=q,
-        states=states,
-        actions=actions,
-        rewards=rewards,
-        terminated=terminated,
-        **model_state(model),
-    )
-    return scores, seed_record, metric, arrays
+    arrays = {
+        "q": q,
+        "states": states,
+        "actions": actions,
+        "rewards": rewards,
+        "terminated": terminated,
+    }
+    return scores, seed_record, metric, arrays, model
 
 
 def run_dyna_q_plus(
@@ -208,15 +203,14 @@ def run_dyna_q_plus(
         "goals_after_change": rewards[change_step:].sum(),
         "first_goal_steps_after_change": first_changed_goal,
     }
-    arrays = dict(
-        q=q,
-        states=states,
-        actions=actions,
-        rewards=rewards,
-        terminated=terminated,
-        **model_state(model),
-    )
-    return scores, windows, seed_record, metric, arrays
+    arrays = {
+        "q": q,
+        "states": states,
+        "actions": actions,
+        "rewards": rewards,
+        "terminated": terminated,
+    }
+    return scores, windows, seed_record, metric, arrays, model
 
 
 def run_prioritized_sweeping(
@@ -330,12 +324,11 @@ def run_prioritized_sweeping(
         "queue_stale_entries_discarded": queue.stale_pops,
         "goals": goals,
     }
-    arrays = dict(
-        q=q,
-        states=states,
-        actions=actions,
-        rewards=rewards,
-        terminated=terminated,
-        **model_state(model),
-    )
-    return scores, backups, seed_record, metric, arrays
+    arrays = {
+        "q": q,
+        "states": states,
+        "actions": actions,
+        "rewards": rewards,
+        "terminated": terminated,
+    }
+    return scores, backups, seed_record, metric, arrays, model

@@ -10,9 +10,10 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import (
     evaluate_policy,
+    exact_policy_value,
     truncated_policy_iteration,
 )
-from dl_utils.classical_rl.tabular import exact_policy_value, gridworld
+from dl_utils.classical_rl.tabular import gridworld
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import write_json
 

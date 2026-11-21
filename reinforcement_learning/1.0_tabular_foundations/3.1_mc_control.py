@@ -54,6 +54,7 @@ def main():
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
+            Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/policies.py"),
             Path("dl_utils/classical_rl/returns.py"),
             Path("dl_utils/classical_rl/randomness.py"),

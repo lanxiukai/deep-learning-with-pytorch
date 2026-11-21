@@ -4,9 +4,9 @@ import itertools
 
 import numpy as np
 
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.least_squares import lstd_moments, solve_moments
 from dl_utils.classical_rl.randomness import make_rngs
-from dl_utils.classical_rl.tabular import exact_policy_value
 
 
 def run_linear_td_projection(

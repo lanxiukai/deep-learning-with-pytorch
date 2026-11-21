@@ -14,19 +14,17 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch.nn import functional as F
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
+from dl_utils.deep_rl.discrete_training import action_values, train_quantile_step
 from dl_utils.deep_rl.distributional import (
     QuantileQ,
-    quantile_huber_loss,
-    quantile_targets,
 )
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.deep_rl.replay import ReplayBuffer
-from dl_utils.deep_rl.targets import hard_update, make_target
+from dl_utils.deep_rl.targets import make_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -63,11 +61,6 @@ def new_objects(method):
     target = make_target(online)
     optimizer = torch.optim.Adam(online.parameters(), lr=LEARNING_RATE)
     return online, target, optimizer, ReplayBuffer(REPLAY_CAPACITY, 3, discrete=True)
-
-
-def action_values(model, observations, method):
-    outputs = model(observations)
-    return outputs.mean(-1) if method == "qr_dqn" else outputs
 
 
 def evaluate(model, method, seed, phase=0):
@@ -125,6 +118,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/discrete_training.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/targets.py"),
@@ -187,90 +181,27 @@ def main():
             directory = output / f"{method}-seed-{seed}"
             directory.mkdir()
             while counters["environment_steps"] < REAL_STEPS:
-                epsilon = max(
-                    0.05, 1 - 0.95 * counters["environment_steps"] / EPSILON_DECAY_STEPS
+                observation, terminated, truncated = train_quantile_step(
+                    env,
+                    observation,
+                    method,
+                    online,
+                    target,
+                    optimizer,
+                    replay,
+                    rngs,
+                    counters,
+                    raw,
+                    losses,
+                    auto_restore_step=AUTO_RESTORE_STEP,
+                    batch_size=BATCH_SIZE,
+                    epsilon_decay_steps=EPSILON_DECAY_STEPS,
+                    gamma=GAMMA,
+                    kappa=KAPPA,
+                    real_steps=REAL_STEPS,
+                    target_interval=TARGET_INTERVAL,
+                    warmup=WARMUP,
                 )
-                if rngs["behavior"].random() < epsilon:
-                    action = int(rngs["behavior"].integers(3))
-                else:
-                    with torch.no_grad():
-                        action = int(
-                            action_values(
-                                online, torch.as_tensor(observation)[None], method
-                            )
-                            .argmax(-1)
-                            .item()
-                        )
-                next_observation, reward, terminated, truncated, _ = env.step(action)
-                boundary = counters["environment_steps"] + 1 in (
-                    AUTO_RESTORE_STEP,
-                    REAL_STEPS,
-                )
-                collector_cutoff = boundary and not (terminated or truncated)
-                truncated = truncated or collector_cutoff
-                replay.add(
-                    observation, action, reward, next_observation, terminated, truncated
-                )
-                for name, value in (
-                    ("observations", observation.copy()),
-                    ("actions", action),
-                    ("rewards", reward),
-                    ("next_observations", next_observation.copy()),
-                    ("terminated", terminated),
-                    ("truncated", truncated),
-                    ("collector_cutoff", collector_cutoff),
-                    ("epsilon", epsilon),
-                ):
-                    raw[name].append(value)
-                counters["environment_steps"] += 1
-                counters["collector_cutoffs"] += int(collector_cutoff)
-                if len(replay) >= WARMUP:
-                    batch = replay.sample(BATCH_SIZE, rngs["replay"])
-                    if method == "qr_dqn":
-                        assert isinstance(online, QuantileQ)
-                        labels = quantile_targets(
-                            target,
-                            batch["next_obs"],
-                            batch["rewards"],
-                            batch["terminated"],
-                            GAMMA,
-                        )
-                        prediction = online(batch["obs"])[
-                            torch.arange(BATCH_SIZE), batch["actions"]
-                        ]
-                        loss = quantile_huber_loss(
-                            prediction, labels, online.taus, KAPPA
-                        )
-                    else:
-                        with torch.no_grad():
-                            labels = batch["rewards"].clone()
-                            live = ~batch["terminated"][:, 0].bool()
-                            if live.any():
-                                labels[live] += (
-                                    GAMMA
-                                    * target(batch["next_obs"][live])
-                                    .max(-1, keepdim=True)
-                                    .values
-                                )
-                        prediction = online(batch["obs"]).gather(
-                            -1, batch["actions"][:, None]
-                        )
-                        loss = F.smooth_l1_loss(prediction, labels, beta=KAPPA)
-                    optimizer.zero_grad(set_to_none=True)
-                    loss.backward()
-                    torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
-                    optimizer.step()
-                    counters["updates"] += 1
-                    counters["resumed_updates"] += int(
-                        counters["environment_steps"] > AUTO_RESTORE_STEP
-                    )
-                    if counters["updates"] % TARGET_INTERVAL == 0:
-                        hard_update(target, online)
-                        counters["target_copies"] += 1
-                    losses.append(float(loss.detach()))
-                observation = next_observation
-                if terminated or truncated:
-                    counters["collected_segments"] += 1
                 if counters["environment_steps"] == AUTO_RESTORE_STEP:
                     save_checkpoint(
                         directory / "training.pth",

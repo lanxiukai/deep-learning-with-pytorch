@@ -16,11 +16,12 @@ import numpy as np
 import torch
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
+from dl_utils.deep_rl.discrete_training import train_dqn_episode
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.deep_rl.replay import ReplayBuffer
-from dl_utils.deep_rl.targets import dqn_bootstrap, hard_update, make_target
+from dl_utils.deep_rl.targets import make_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -94,6 +95,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/discrete_training.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -135,75 +137,29 @@ def main():
             run_dir = output / f"{label}_seed{seed}"
             run_dir.mkdir()
             for episode in range(NUM_EPISODES + RESUME_EPISODES):
-                env = env_factory()
-                observation = env.reset(seed * 10000 + episode)
-                score = 0.0
-                while True:
-                    epsilon = max(0.05, 1 - episode / EPSILON_DECAY_EPISODES)
-                    with torch.no_grad():
-                        q_values = online(torch.as_tensor(observation)[None])[0].numpy()
-                    if action_rng.random() < epsilon:
-                        action = int(action_rng.integers(3))
-                    else:
-                        action = int(
-                            action_rng.choice(
-                                np.flatnonzero(q_values == q_values.max())
-                            )
-                        )
-                    next_observation, reward, terminated, truncated, _ = env.step(
-                        action
-                    )
-                    replay.add(
-                        observation,
-                        action,
-                        reward,
-                        next_observation,
-                        terminated,
-                        truncated,
-                    )
-                    counters["environment_steps"] += 1
-                    score += reward
-                    if (
-                        len(replay) >= WARMUP
-                        and counters["environment_steps"] % UPDATE_EVERY == 0
-                    ):
-                        beta = min(1.0, 0.4 + 0.6 * episode / NUM_EPISODES)
-                        batch = replay.sample(BATCH_SIZE, replay_rng, beta=beta)
-                        with torch.no_grad():
-                            # DDQN selects with online values, evaluates with target.
-                            next_value = dqn_bootstrap(
-                                online(batch["next_obs"]),
-                                target(batch["next_obs"]),
-                                double=flags["double"],
-                            )
-                            td_target = (
-                                batch["rewards"]
-                                + GAMMA * (1 - batch["terminated"]) * next_value
-                            )
-                        prediction = online(batch["obs"]).gather(
-                            1, batch["actions"][:, None]
-                        )
-                        td_error = td_target - prediction
-                        loss = 0.5 * (batch["weights"] * td_error.square()).mean()
-                        optimizer.zero_grad()
-                        loss.backward()
-                        torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
-                        optimizer.step()
-                        counters["updates"] += 1
-                        resumed_updates += int(episode >= NUM_EPISODES)
-                        if flags["per"]:
-                            replay.update_priorities(
-                                batch["indices"], td_error.detach().numpy()
-                            )
-                        if counters["updates"] % TARGET_INTERVAL == 0:
-                            hard_update(target, online)
-                            counters["target_copies"] += 1
-                        losses.append(float(loss.detach()))
-                    observation = next_observation
-                    if terminated or truncated:
-                        break
-                returns.append(score)
-                counters["episodes"] += 1
+                resumed_updates = train_dqn_episode(
+                    env_factory,
+                    seed,
+                    episode,
+                    flags,
+                    online,
+                    target,
+                    optimizer,
+                    replay,
+                    action_rng,
+                    replay_rng,
+                    counters,
+                    returns,
+                    losses,
+                    resumed_updates,
+                    batch_size=BATCH_SIZE,
+                    epsilon_decay_episodes=EPSILON_DECAY_EPISODES,
+                    gamma=GAMMA,
+                    num_episodes=NUM_EPISODES,
+                    target_interval=TARGET_INTERVAL,
+                    update_every=UPDATE_EVERY,
+                    warmup=WARMUP,
+                )
                 if counters["episodes"] == NUM_EPISODES:
                     save_checkpoint(
                         run_dir / "training.pth",

@@ -75,6 +75,7 @@ def main():
             Path("dl_utils/classical_rl/eligibility_traces.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
+            Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/policies.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/randomness.py"),

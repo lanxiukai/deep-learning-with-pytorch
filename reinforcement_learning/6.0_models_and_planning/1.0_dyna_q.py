@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 
 from dl_utils.classical_rl.dyna import run_dyna_q
-from dl_utils.classical_rl.planning import maze
+from dl_utils.classical_rl.dyna_records import save_dyna_run
+from dl_utils.classical_rl.tabular import maze
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -47,11 +48,13 @@ def main():
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
         Path("dl_utils/classical_rl/dyna.py"),
+        Path("dl_utils/classical_rl/dyna_records.py"),
         Path("dl_utils/classical_rl/planning.py"),
         Path("dl_utils/classical_rl/policies.py"),
         Path("dl_utils/classical_rl/randomness.py"),
         Path("dl_utils/training/experiment_reporting.py"),
         Path("dl_utils/classical_rl/tabular.py"),
+        Path("dl_utils/classical_rl/dynamic_programming.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
     mdp = maze()
@@ -61,7 +64,7 @@ def main():
         label = f"Dyna-Q: {planning_steps} planning backups"
         scores = np.zeros((NUM_RUNS, len(checkpoints)))
         for run_index in range(NUM_RUNS):
-            scores[run_index], seed_record, metric, arrays = run_dyna_q(
+            scores[run_index], seed_record, metric, arrays, model = run_dyna_q(
                 mdp,
                 planning_steps,
                 run_index,
@@ -74,10 +77,8 @@ def main():
             )
             streams.append(seed_record)
             totals.append(metric)
-            np.savez_compressed(
-                output / f"n{planning_steps}_run{run_index:02d}.npz",
-                allow_pickle=False,
-                **arrays,
+            save_dyna_run(
+                output / f"n{planning_steps}_run{run_index:02d}.npz", arrays, model
             )
         curves[label] = scores
     write_json(output / "seeds.json", streams)

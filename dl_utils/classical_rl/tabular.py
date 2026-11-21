@@ -52,19 +52,6 @@ class TabularMDP:
         )
 
 
-def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
-    """Solve policy evaluation, masking all continuation into terminal states.
-
-    gamma=1 is supported for proper episodic policies; singular continuing
-    systems raise NumPy's LinAlgError instead of manufacturing a solution.
-    """
-    policy = np.asarray(policy, dtype=float)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)
-    transition = transition * (~mdp.terminal)[None, :]
-    reward = (policy * mdp.expected_rewards).sum(axis=1)
-    return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
-
-
 def random_walk(num_nonterminal: int = 5) -> TabularMDP:
     states = num_nonterminal + 2
     transitions = np.zeros((states, 2, states))
@@ -115,3 +102,65 @@ def gridworld(rows: int = 4, cols: int = 4) -> TabularMDP:
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     """Cliff contact costs -100 and resets to start without terminating."""
     return _grid(rows, cols, cliff=True)
+
+
+def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
+    """6x9 deterministic maze, reward +1 on goal entry and zero otherwise.
+
+    Actions are up/down/left/right. For shortcut, a wall initially spans row 3,
+    columns 1..8; opening column 8 reveals a shorter route. For blocking, row 3
+    initially blocks columns 0..7, then moves to columns 1..8. The environment
+    switches after a caller-selected number of real steps, including mid-episode.
+    An agent standing in a newly blocked cell can leave it but cannot re-enter.
+    """
+    rows, cols = 6, 9
+    if layout == "stationary":
+        walls = {(1, 2), (2, 2), (3, 2), (4, 5), (0, 7), (1, 7), (2, 7)}
+        start, goal = (2, 0), (0, 8)
+    elif layout == "shortcut":
+        walls = {(3, col) for col in range(1, 8 if changed else 9)}
+        start, goal = (5, 3), (0, 8)
+    elif layout == "blocking":
+        walls = {(3, col) for col in (range(1, 9) if changed else range(8))}
+        start, goal = (5, 3), (0, 8)
+    states = rows * cols
+    transitions = np.zeros((states, 4, states))
+    rewards = np.zeros_like(transitions)
+    terminal = np.zeros(states, dtype=bool)
+    terminal[goal[0] * cols + goal[1]] = True
+    for state in range(states):
+        row, col = divmod(state, cols)
+        for action, (dr, dc) in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
+            target = (max(0, min(rows - 1, row + dr)), max(0, min(cols - 1, col + dc)))
+            if terminal[state] or target in walls:
+                target = (row, col)
+            next_state = target[0] * cols + target[1]
+            transitions[state, action, next_state] = 1
+            rewards[state, action, next_state] = float(
+                terminal[next_state] and not terminal[state]
+            )
+    return TabularMDP(transitions, rewards, terminal, start[0] * cols + start[1])
+
+
+def delayed_path() -> TabularMDP:
+    """Three zero-reward advances precede a stochastic final prize.
+
+    Action 0 exits early for 0.65 at root, 0.25 in the corridor, or 0.4 at its
+    end. Action 1 advances; at state 3 it yields 1.6 with probability 0.75 and
+    zero otherwise. States 4/5 terminate. A uniform continuation policy makes
+    the long path look worse than its optimal continuation does.
+    """
+    transitions = np.zeros((6, 2, 6))
+    rewards = np.zeros_like(transitions)
+    terminal = np.array([False] * 4 + [True, True])
+    for state in range(4):
+        transitions[state, 0, 4] = 1
+        rewards[state, 0, 4] = (0.65, 0.25, 0.25, 0.4)[state]
+        if state < 3:
+            transitions[state, 1, state + 1] = 1
+        else:
+            transitions[state, 1, 4:] = (0.75, 0.25)
+            rewards[state, 1, 4] = 1.6
+    for state in (4, 5):
+        transitions[state, :, state] = 1
+    return TabularMDP(transitions, rewards, terminal)

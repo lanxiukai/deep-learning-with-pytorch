@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.policies import epsilon_greedy_probabilities
 from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.classical_rl.returns import (
@@ -9,7 +10,6 @@ from dl_utils.classical_rl.returns import (
     suffix_importance_weights,
     visit_indices,
 )
-from dl_utils.classical_rl.tabular import exact_policy_value
 
 
 def run_mc_prediction(

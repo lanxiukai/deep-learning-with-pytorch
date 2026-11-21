@@ -17,22 +17,16 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch.nn import functional as F
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.evaluation import (
-    evaluate_goal_policy,
-    save_goal_comparison,
-    save_goal_run_records,
-)
+from dl_utils.deep_rl.continuous_training import train_goal_episode
+from dl_utils.deep_rl.evaluation import evaluate_goal_policy
 from dl_utils.deep_rl.goal_env import GoalReach, GoalTask
+from dl_utils.deep_rl.goal_records import save_goal_comparison, save_goal_run_records
 from dl_utils.deep_rl.goal_replay import GoalEpisodeReplay
 from dl_utils.deep_rl.networks import DeterministicActor, TwinQ
 from dl_utils.deep_rl.targets import (
-    frozen_parameters,
     make_target,
-    soft_update,
-    td3_smoothed_action,
 )
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run
@@ -146,10 +140,12 @@ def main():
         recipe,
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/continuous_training.py"),
             Path("dl_utils/deep_rl/__init__.py"),
             Path("dl_utils/deep_rl/goal_env.py"),
             Path("dl_utils/deep_rl/goal_replay.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
+            Path("dl_utils/deep_rl/goal_records.py"),
             Path("dl_utils/deep_rl/environments.py"),
             Path("dl_utils/deep_rl/recurrent.py"),
             Path("dl_utils/deep_rl/networks.py"),
@@ -227,122 +223,26 @@ def main():
                 counters["real_steps"] // EVALUATE_EVERY + 1
             ) * EVALUATE_EVERY
             while counters["real_steps"] < REAL_STEPS:
-                env = GoalReach(TASK)
-                observation = env.reset(seed * 1_000_000 + counters["episodes"])
-                original_goal = env.desired_goal.copy()
-                states = [env.state.copy()]
-                actions, rewards, failures, cutoffs = [], [], [], []
-                ended, pending_updates, ever_success = False, 0, False
-                while not ended:
-                    if counters["real_steps"] < PREFILL_STEPS:
-                        action = (
-                            rngs["warmup"]
-                            .uniform(env.action_low, env.action_high)
-                            .astype(np.float32)
-                        )
-                    else:
-                        with torch.no_grad():
-                            action = models["actor"](
-                                torch.as_tensor(observation)[None]
-                            )[0].numpy()
-                        action = np.clip(
-                            action
-                            + rngs["behavior"].normal(0, BEHAVIOR_NOISE, size=1)
-                            * (env.action_high - env.action_low)
-                            / 2,
-                            env.action_low,
-                            env.action_high,
-                        ).astype(np.float32)
-                    observation, reward, terminated, truncated, info = env.step(action)
-                    states.append(env.state.copy())
-                    actions.append(action.copy())
-                    rewards.append(reward)
-                    failures.append(info["physical_failure"])
-                    cutoffs.append(truncated)
-                    counters["real_steps"] += 1
-                    pending_updates += int(counters["real_steps"] > PREFILL_STEPS)
-                    ever_success = ever_success or info["success"]
-                    ended = terminated or truncated
-                replay.add_episode(
-                    states, actions, original_goal, rewards, failures, cutoffs
+                train_goal_episode(
+                    models,
+                    optimizers,
+                    replay,
+                    rngs,
+                    counters,
+                    history,
+                    training_episodes,
+                    replay_k,
+                    seed,
+                    batch_size=BATCH_SIZE,
+                    behavior_noise=BEHAVIOR_NOISE,
+                    gamma=GAMMA,
+                    policy_delay=POLICY_DELAY,
+                    prefill_steps=PREFILL_STEPS,
+                    target_noise=TARGET_NOISE,
+                    target_noise_clip=TARGET_NOISE_CLIP,
+                    task=TASK,
+                    tau=TAU,
                 )
-                counters["episodes"] += 1
-                training_episodes.append(
-                    {
-                        "real_steps": counters["real_steps"],
-                        "return": sum(rewards),
-                        "ever_success": ever_success,
-                        "length": len(actions),
-                        "goal": original_goal.tolist(),
-                    }
-                )
-                for _ in range(pending_updates):
-                    batch = replay.sample(
-                        BATCH_SIZE, rngs["replay"], rngs["relabel"], replay_k=replay_k
-                    )
-                    # The same replacement goal is present in both observations.
-                    # Only real terminal flags suppress the TD3 bootstrap.
-                    with torch.no_grad():
-                        next_action = models["actor_target"](batch["next_obs"])
-                        normalized_noise = torch.as_tensor(
-                            rngs["target_noise"].normal(
-                                0, TARGET_NOISE, size=batch["actions"].shape
-                            ),
-                            dtype=torch.float32,
-                        )
-                        next_action = td3_smoothed_action(
-                            next_action,
-                            normalized_noise,
-                            models["actor_target"].action_scale,
-                            torch.as_tensor(env.action_low),
-                            torch.as_tensor(env.action_high),
-                            TARGET_NOISE_CLIP,
-                        )
-                        target1, target2 = models["critic_target"](
-                            batch["next_obs"], next_action
-                        )
-                        target = batch["rewards"] + GAMMA * (
-                            1 - batch["terminated"]
-                        ) * torch.minimum(target1, target2)
-                    q1, q2 = models["critic"](batch["obs"], batch["actions"])
-                    critic_loss = F.mse_loss(q1, target) + F.mse_loss(q2, target)
-                    optimizers["critic"].zero_grad(set_to_none=True)
-                    critic_loss.backward()
-                    optimizers["critic"].step()
-                    optimizers["critic"].zero_grad(set_to_none=True)
-                    counters["updates"] += 1
-                    if counters["automatic_resume_done"]:
-                        counters["resumed_updates"] += 1
-                    actor_loss_value = None
-                    if counters["updates"] % POLICY_DELAY == 0:
-                        # Freeze critic parameters while retaining dQ/da.
-                        with frozen_parameters(models["critic"]):
-                            actor_loss = (
-                                -models["critic"]
-                                .q1(batch["obs"], models["actor"](batch["obs"]))
-                                .mean()
-                            )
-                            optimizers["actor"].zero_grad(set_to_none=True)
-                            actor_loss.backward()
-                            optimizers["actor"].step()
-                        soft_update(models["actor_target"], models["actor"], TAU)
-                        soft_update(models["critic_target"], models["critic"], TAU)
-                        counters["actor_updates"] += 1
-                        counters["target_updates"] += 1
-                        actor_loss_value = actor_loss.detach().item()
-                    her_count = int(batch["relabeled"].sum())
-                    counters["her_samples"] += her_count
-                    counters["original_goal_samples"] += BATCH_SIZE - her_count
-                    history.append(
-                        {
-                            "real_steps": counters["real_steps"],
-                            "update": counters["updates"],
-                            "critic_loss": critic_loss.detach().item(),
-                            "actor_loss": actor_loss_value,
-                            "mean_q": q1.detach().mean().item(),
-                            "her_samples": her_count,
-                        }
-                    )
                 if (
                     counters["real_steps"] >= AUTO_RESUME_REAL_STEPS
                     and not counters["automatic_resume_done"]

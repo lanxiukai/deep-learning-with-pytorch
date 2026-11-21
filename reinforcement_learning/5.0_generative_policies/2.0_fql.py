@@ -17,14 +17,13 @@ from time import perf_counter
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.targets import frozen_parameters, soft_update
-from dl_utils.policy_learning.checkpointing import fql_models, load_policy
-from dl_utils.policy_learning.datasets import load_dataset
+from dl_utils.policy_learning.checkpointing import load_policy
+from dl_utils.policy_learning.dataset_io import load_dataset
 from dl_utils.policy_learning.evaluation import evaluate_fql
-from dl_utils.policy_learning.sampling import integrate_flow
+from dl_utils.policy_learning.generative_networks import fql_models
+from dl_utils.policy_learning.generative_training import train_fql_update
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +72,7 @@ def main():
     }
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
+        Path("dl_utils/policy_learning/generative_training.py"),
         Path("dl_utils/policy_learning/generative_networks.py"),
         Path("dl_utils/policy_learning/sampling.py"),
         Path("dl_utils/policy_learning/checkpointing.py"),
@@ -83,6 +83,7 @@ def main():
         Path("dl_utils/deep_rl/checkpointing.py"),
         Path("dl_utils/deep_rl/environments.py"),
         Path("dl_utils/policy_learning/datasets.py"),
+        Path("dl_utils/policy_learning/dataset_io.py"),
         Path("dl_utils/training/experiment_reporting.py"),
     ]
     output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
@@ -152,107 +153,23 @@ def main():
             run_dir.mkdir()
             started = perf_counter()
             for update in range(start, UPDATES):
-                batch = dataset.sample(BATCH_SIZE, batch_rng)
-                observations = torch.as_tensor(
-                    dataset.normalize_observations(batch["observations"]),
-                    dtype=torch.float32,
-                )
-                actions = torch.as_tensor(
-                    dataset.normalize_actions(batch["actions"]), dtype=torch.float32
-                )
-                zero = torch.zeros(())
-                critic_loss, flow_loss, distillation_loss, q_loss = (
-                    zero,
-                    zero,
-                    zero,
-                    zero,
-                )
-                if method == "gaussian_bc":
-                    mean = models["policy"](observations)
-                    loss = ((mean - actions).square() / (2 * GAUSSIAN_STD**2)).mean()
-                else:
-                    # Independent teacher: reward never enters the flow matching target.
-                    noise = torch.randn(actions.shape, generator=generator)
-                    time = torch.rand((BATCH_SIZE, 1), generator=generator)
-                    interpolation = (1 - time) * noise + time * actions
-                    velocity_target = actions - noise
-                    predicted_velocity = models["teacher"](
-                        observations, interpolation, time
-                    )
-                    flow_loss = F.mse_loss(predicted_velocity, velocity_target)
-                    loss = flow_loss
-                    if method != "flow_bc":
-                        next_observations = torch.as_tensor(
-                            dataset.normalize_observations(batch["next_observations"]),
-                            dtype=torch.float32,
-                        )
-                        rewards = torch.as_tensor(batch["rewards"])[:, None]
-                        mask = (
-                            1
-                            - torch.as_tensor(batch["terminated"], dtype=torch.float32)[
-                                :, None
-                            ]
-                        )
-                        # Current student generates next actions; the entire TD target is frozen.
-                        with torch.no_grad():
-                            next_noise = torch.randn(actions.shape, generator=generator)
-                            next_actions = models["student"](
-                                next_observations, next_noise
-                            ).clamp(-1, 1)
-                            target_qs = models["target_critic"](
-                                next_observations, next_actions
-                            )
-                            next_q = (
-                                target_qs.mean(dim=-1, keepdim=True)
-                                if TARGET_Q_AGGREGATION == "mean"
-                                else target_qs.min(dim=-1, keepdim=True).values
-                            )
-                            target = rewards + GAMMA * mask * next_q
-                        qs = models["critic"](observations, actions)
-                        critic_loss = (qs - target).square().mean()
-                        # Full integration uses the SAME latent as the student, except the named ablation.
-                        student_noise = torch.randn(actions.shape, generator=generator)
-                        teacher_noise = (
-                            torch.randn(actions.shape, generator=generator)
-                            if method == "fql_independent_noise"
-                            else student_noise
-                        )
-                        teacher_actions, _ = integrate_flow(
-                            models["teacher"],
-                            observations,
-                            teacher_noise,
-                            steps=FLOW_STEPS,
-                        )
-                        raw_student = models["student"](observations, student_noise)
-                        distillation_loss = F.mse_loss(
-                            raw_student, teacher_actions.detach()
-                        )
-                        # Freeze critic weights while retaining dQ/da; raw student is unclipped in distillation.
-                        with frozen_parameters(models["critic"]):
-                            actor_q = models["critic"](
-                                observations, raw_student.clamp(-1, 1)
-                            ).mean(dim=-1)
-                            q_loss = -actor_q.mean()
-                        actor_loss = (
-                            DISTILLATION_ALPHA * distillation_loss
-                            + (0 if method == "fql_no_q" else 1) * q_loss
-                        )
-                        loss = critic_loss + flow_loss + actor_loss
-                # Joint one-snapshot update; all teacher labels and TD targets above are detached.
-                optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                optimizer.step()
-                if method.startswith("fql"):
-                    soft_update(models["target_critic"], models["critic"], TAU)
-                history.append(float(loss.detach()))
-                components.append(
-                    {
-                        "update": update + 1,
-                        "critic": float(critic_loss.detach()),
-                        "flow": float(flow_loss.detach()),
-                        "distillation": float(distillation_loss.detach()),
-                        "student_q": float(q_loss.detach()),
-                    }
+                train_fql_update(
+                    method,
+                    dataset,
+                    models,
+                    optimizer,
+                    batch_rng,
+                    generator,
+                    update,
+                    history,
+                    components,
+                    batch_size=BATCH_SIZE,
+                    distillation_alpha=DISTILLATION_ALPHA,
+                    flow_steps=FLOW_STEPS,
+                    gamma=GAMMA,
+                    gaussian_std=GAUSSIAN_STD,
+                    target_q_aggregation=TARGET_Q_AGGREGATION,
+                    tau=TAU,
                 )
                 if (update + 1) % SAVE_EVERY == 0 or update + 1 == UPDATES:
                     save_checkpoint(

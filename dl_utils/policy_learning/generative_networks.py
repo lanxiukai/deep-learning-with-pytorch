@@ -7,6 +7,7 @@ from torch import nn
 
 from dl_utils.deep_rl.networks import TwinQ as SharedTwinQ
 from dl_utils.deep_rl.networks import mlp
+from dl_utils.deep_rl.targets import make_target
 
 
 class GaussianBC(nn.Module):
@@ -130,3 +131,35 @@ class TemporalUNet(nn.Module):
         return self.output(
             self.decoder(torch.cat((hidden, skip), dim=1), condition)
         ).transpose(1, 2)
+
+
+def diffusion_models(recipe):
+    if recipe["method"] == "diffusion_policy":
+        model = TemporalUNet(
+            recipe["observation_dim"],
+            recipe["action_dim"],
+            recipe["observation_horizon"],
+            recipe["width"],
+        )
+    else:
+        model = GaussianBC(
+            recipe["observation_dim"] * recipe["observation_horizon"],
+            (recipe["prediction_horizon"], recipe["action_dim"]),
+            recipe["width"],
+        )
+    return {"policy": model}
+
+
+def fql_models(recipe):
+    dims = recipe["observation_dim"], recipe["action_dim"], recipe["width"]
+    if recipe["method"] == "gaussian_bc":
+        return {"policy": GaussianBC(dims[0], (dims[1],), dims[2])}
+    if recipe["method"] == "flow_bc":
+        return {"teacher": FlowTeacher(*dims)}
+    critic = TwinQ(*dims)
+    return {
+        "teacher": FlowTeacher(*dims),
+        "student": OneStepActor(*dims),
+        "critic": critic,
+        "target_critic": make_target(critic),
+    }

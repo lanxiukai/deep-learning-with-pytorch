@@ -1,12 +1,9 @@
-"""Deterministic models, predecessor bookkeeping, and maze task primitives."""
+"""Learned deterministic models, predecessor bookkeeping, and priorities."""
 
 import heapq
 from dataclasses import dataclass, field
 
 import numpy as np
-from numpy.typing import NDArray
-
-from dl_utils.classical_rl.tabular import TabularMDP
 
 
 class DeterministicModel:
@@ -103,52 +100,3 @@ class PriorityQueue:
             del self._active[pair]
             return pair
         return None
-
-
-def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
-    """6x9 deterministic maze, reward +1 on goal entry and zero otherwise.
-
-    Actions are up/down/left/right. For shortcut, a wall initially spans row 3,
-    columns 1..8; opening column 8 reveals a shorter route. For blocking, row 3
-    initially blocks columns 0..7, then moves to columns 1..8. The environment
-    switches after a caller-selected number of real steps, including mid-episode.
-    An agent standing in a newly blocked cell can leave it but cannot re-enter.
-    """
-    rows, cols = 6, 9
-    if layout == "stationary":
-        walls = {(1, 2), (2, 2), (3, 2), (4, 5), (0, 7), (1, 7), (2, 7)}
-        start, goal = (2, 0), (0, 8)
-    elif layout == "shortcut":
-        walls = {(3, col) for col in range(1, 8 if changed else 9)}
-        start, goal = (5, 3), (0, 8)
-    elif layout == "blocking":
-        walls = {(3, col) for col in (range(1, 9) if changed else range(8))}
-        start, goal = (5, 3), (0, 8)
-    states = rows * cols
-    transitions = np.zeros((states, 4, states))
-    rewards = np.zeros_like(transitions)
-    terminal = np.zeros(states, dtype=bool)
-    terminal[goal[0] * cols + goal[1]] = True
-    for state in range(states):
-        row, col = divmod(state, cols)
-        for action, (dr, dc) in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
-            target = (max(0, min(rows - 1, row + dr)), max(0, min(cols - 1, col + dc)))
-            if terminal[state] or target in walls:
-                target = (row, col)
-            next_state = target[0] * cols + target[1]
-            transitions[state, action, next_state] = 1
-            rewards[state, action, next_state] = float(
-                terminal[next_state] and not terminal[state]
-            )
-    return TabularMDP(transitions, rewards, terminal, start[0] * cols + start[1])
-
-
-def model_state(model: DeterministicModel) -> dict[str, NDArray]:
-    """Arrays sufficient to reconstruct the learned model and predecessor map."""
-    return {
-        "next_states": model.next_states,
-        "model_rewards": model.rewards,
-        "model_terminated": model.terminated,
-        "last_tried": model.last_tried,
-        "real_observed": model.real_observed,
-    }

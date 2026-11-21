@@ -42,8 +42,10 @@ environment or dependency workflow.
   references in the relevant source comments.
 
 - [classical_rl/](classical_rl/) implements the NumPy computations behind the
-  classical lessons. [bandits.py](classical_rl/bandits.py),
-  [dynamic_programming.py](classical_rl/dynamic_programming.py),
+  classical lessons. [tabular.py](classical_rl/tabular.py) defines the MDP
+  environments. [dynamic_programming.py](classical_rl/dynamic_programming.py)
+  implements policy evaluation, including the linear solve, and truncated
+  policy iteration. [bandits.py](classical_rl/bandits.py),
   [monte_carlo.py](classical_rl/monte_carlo.py) and
   [temporal_difference.py](classical_rl/temporal_difference.py) cover the tabular
   foundations. [multistep.py](classical_rl/multistep.py),
@@ -51,7 +53,8 @@ environment or dependency workflow.
   [value_approximation.py](classical_rl/value_approximation.py) cover multistep,
   trace and linear or batch value learning. [dyna.py](classical_rl/dyna.py) and
   [search.py](classical_rl/search.py) return per-run data for planning and
-  single-agent search. [model_based_rl/game_search.py](model_based_rl/game_search.py)
+  single-agent search. [dyna_records.py](classical_rl/dyna_records.py) writes
+  learned models and run arrays. [model_based_rl/game_search.py](model_based_rl/game_search.py)
   contains known-rule zero-sum search. The numbered lessons supply task settings,
   show progress and save the returned data and figures using the reporting and
   plotting helpers.
@@ -70,18 +73,28 @@ environment or dependency workflow.
   local-only execution. Transition, recurrent, goal and joint replay retain
   their different semantics. [evaluation.py](deep_rl/evaluation.py) shares
   frozen original-goal and paired-cue evaluation, with task settings and seeds
-  supplied by the entries; its record writers receive already computed results.
+  supplied by the entries. [goal_records.py](deep_rl/goal_records.py) saves and
+  plots the computed goal evaluation results.
+  [discrete_training.py](deep_rl/discrete_training.py),
+  [policy_gradient.py](deep_rl/policy_gradient.py),
+  [continuous_training.py](deep_rl/continuous_training.py), and
+  [cooperative_training.py](deep_rl/cooperative_training.py) implement the
+  collection and optimizer updates between the lessons' checkpoint boundaries.
 
 - [policy_learning/](policy_learning/) groups reusable data and policy
   components for imitation, offline and generative lessons. Whole-trajectory
-  splitting and training-only normalization remain in
-  [datasets.py](policy_learning/datasets.py); obstacle demonstrations and causal
-  action windows live in [demonstrations.py](policy_learning/demonstrations.py).
+  splitting and training-only normalization live in
+  [datasets.py](policy_learning/datasets.py). [dataset_io.py](policy_learning/dataset_io.py)
+  reads and writes frozen datasets. [demonstrations.py](policy_learning/demonstrations.py)
+  defines obstacle demonstrations and causal action windows.
   [normalized_policies.py](policy_learning/normalized_policies.py) retains the
   bounded, state-dependent Gaussian policies used by offline methods, while
   [generative_networks.py](policy_learning/generative_networks.py) retains the
   distinct Gaussian BC, temporal U-Net and flow/student parameterizations.
-  Their learning objectives and optimizer ordering stay in the lessons.
+  [checkpointing.py](policy_learning/checkpointing.py) restores the trained policies.
+  Optimizer ordering lives in [imitation_training.py](policy_learning/imitation_training.py),
+  [offline_training.py](policy_learning/offline_training.py), and
+  [generative_training.py](policy_learning/generative_training.py).
 
 - [model_based_rl/](model_based_rl/) keeps PETS/MBPO and Dreamer-specific
   distributions, losses, replay and optimization contracts explicit. Game rules
@@ -89,9 +102,13 @@ environment or dependency workflow.
   prediction and completed-game replay are in
   [self_play.py](model_based_rl/self_play.py). Keeping these components in one
   package does not equate learned-dynamics control with known-rule self-play.
+  [mbpo.py](model_based_rl/mbpo.py) updates synthetic replay.
   [mbpo_records.py](model_based_rl/mbpo_records.py) packages transition logs,
-  checkpoint extras and reports. Real collection, model fitting, short model
-  branches and SAC updates remain visible in the MBPO entry.
+  checkpoint extras and reports. Numerical collection, learning and planning
+  live in [alphazero.py](model_based_rl/alphazero.py),
+  [pets_training.py](model_based_rl/pets_training.py),
+  [mbpo_training.py](model_based_rl/mbpo_training.py), and
+  [dreamer_training.py](model_based_rl/dreamer_training.py).
 
 - Shared experiment records live in
   [training/experiment_reporting.py](training/experiment_reporting.py): unique
@@ -100,8 +117,8 @@ environment or dependency workflow.
   and budgets. The existing
   [training/checkpoints.py](training/checkpoints.py) provides checkpoint I/O;
   algorithm-specific adapters retain replay, RNG and recovery boundaries.
-  Numbered entries keep collection, targets, losses, optimization and update
-  order visible, without a generic experiment runner or Trainer.
+  Numbered RL entries select task settings, schedule evaluation and recovery,
+  and write the data returned by the algorithm modules.
 
 - Small probability, random-stream and focused loss helpers may be shorter
   than a typical module because their contracts are narrow and reusable.

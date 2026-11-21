@@ -18,12 +18,11 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.deep_rl.evaluation import deterministic_continuous, evaluate_policy
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.policy_learning.datasets import load_dataset
-from dl_utils.policy_learning.normalized_policies import (
-    NormalizedGaussianPolicy,
-    dataset_policy_config,
-    load_policy,
-)
+from dl_utils.policy_learning.checkpointing import load_gaussian_policy
+from dl_utils.policy_learning.dataset_io import load_dataset
+from dl_utils.policy_learning.datasets import dataset_policy_config
+from dl_utils.policy_learning.imitation_training import train_bc_update
+from dl_utils.policy_learning.normalized_policies import NormalizedGaussianPolicy
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
@@ -64,6 +63,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/policy_learning/imitation_training.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -74,7 +74,9 @@ def main():
             Path("dl_utils/deep_rl/replay.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/policy_learning/datasets.py"),
+            Path("dl_utils/policy_learning/dataset_io.py"),
             Path("dl_utils/policy_learning/normalized_policies.py"),
+            Path("dl_utils/policy_learning/checkpointing.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
         project_root=PROJECT_ROOT,
@@ -103,18 +105,16 @@ def main():
         history, seen = [], set()
         before_restore = 0
         for _ in range(NUM_UPDATES + RESUME_UPDATES):
-            batch = dataset.sample(BATCH_SIZE, rng, split="train")
-            observations = torch.as_tensor(batch["observations"], dtype=torch.float32)
-            actions = torch.as_tensor(batch["actions"], dtype=torch.float32)
-            loss = -policy.log_prob(observations, actions).mean()
-            optimizer.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(policy.parameters(), 5.0)
-            optimizer.step()
-            counters["updates"] += 1
-            counters["actor_updates"] += 1
-            seen.update(map(int, batch["episode_ids"]))
-            history.append(float(loss.detach()))
+            train_bc_update(
+                dataset,
+                policy,
+                optimizer,
+                rng,
+                counters,
+                history,
+                seen,
+                batch_size=BATCH_SIZE,
+            )
             if counters["updates"] == NUM_UPDATES:
                 save_checkpoint(
                     run_dir / "training.pth",
@@ -145,7 +145,7 @@ def main():
             rngs={"data": rng},
             extra={"policy_config": config, "seed": seed},
         )
-        loaded, _ = load_policy(run_dir / "final.pth")
+        loaded, _ = load_gaussian_policy(run_dir / "final.pth")
         final = evaluate_policy(
             ContinuousControl,
             deterministic_continuous(loaded, gaussian=True),

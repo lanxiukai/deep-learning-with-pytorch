@@ -17,17 +17,14 @@ import numpy as np
 import torch
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.environments import CueMemory
+from dl_utils.deep_rl.discrete_training import train_recurrent_episode
 from dl_utils.deep_rl.evaluation import evaluate_cue_policy
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.deep_rl.recurrent import (
     EpisodeSequenceReplay,
     RecurrentQ,
-    masked_td_loss,
-    required_observations,
-    sequence_td_targets,
 )
-from dl_utils.deep_rl.targets import hard_update, make_target
+from dl_utils.deep_rl.targets import make_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -126,6 +123,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/discrete_training.py"),
             Path("dl_utils/deep_rl/recurrent.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/targets.py"),
@@ -171,100 +169,26 @@ def main():
             directory = output / f"{method}-seed-{seed}"
             directory.mkdir()
             while counters["episodes"] < NUM_EPISODES:
-                env = CueMemory(DELAY)
-                observation = env.reset(seed * 100000 + counters["episodes"])
-                hidden = None
-                if method == "drqn":
-                    assert isinstance(online, RecurrentQ)
-                    hidden = online.initial(1)
-                observations, actions, rewards, terminals, truncations = (
-                    [observation.copy()],
-                    [],
-                    [],
-                    [],
-                    [],
+                train_recurrent_episode(
+                    method,
+                    online,
+                    target,
+                    optimizer,
+                    replay,
+                    rngs,
+                    counters,
+                    returns,
+                    losses,
+                    seed,
+                    auto_restore_episode=AUTO_RESTORE_EPISODE,
+                    batch_episodes=BATCH_EPISODES,
+                    delay=DELAY,
+                    epsilon_decay_episodes=EPSILON_DECAY_EPISODES,
+                    gamma=GAMMA,
+                    target_interval=TARGET_INTERVAL,
+                    updates_per_episode=UPDATES_PER_EPISODE,
+                    warmup_episodes=WARMUP_EPISODES,
                 )
-                ended = False
-                epsilon = max(
-                    0.1, 1 - 0.9 * counters["episodes"] / EPSILON_DECAY_EPISODES
-                )
-                while not ended:
-                    # Update recurrent state for every observation, including
-                    # exploratory steps; learner parameters stay fixed here.
-                    with torch.no_grad():
-                        if method == "drqn":
-                            assert isinstance(online, RecurrentQ)
-                            assert hidden is not None
-                            values, hidden = online.step(
-                                torch.as_tensor(observation)[None], hidden
-                            )
-                        else:
-                            values = online(torch.as_tensor(observation)[None])
-                    action = (
-                        int(rngs["behavior"].integers(2))
-                        if rngs["behavior"].random() < epsilon
-                        else int(values.argmax(-1).item())
-                    )
-                    observation, reward, terminated, truncated, _ = env.step(action)
-                    observations.append(observation.copy())
-                    actions.append(action)
-                    rewards.append(reward)
-                    terminals.append(terminated)
-                    truncations.append(truncated)
-                    counters["environment_steps"] += 1
-                    ended = terminated or truncated
-                replay.add(observations, actions, rewards, terminals, truncations)
-                counters["episodes"] += 1
-                returns.append(sum(rewards))
-                if len(replay) >= WARMUP_EPISODES:
-                    for _ in range(UPDATES_PER_EPISODE):
-                        batch = replay.sample(BATCH_EPISODES, rngs["replay"])
-                        needed = required_observations(batch)
-                        if method == "drqn":
-                            # Separate zero-initialized recurrent histories;
-                            # no online hidden state is passed to the target head.
-                            current_values, _ = online(
-                                batch["observations"], batch["is_first"], needed
-                            )
-                            with torch.no_grad():
-                                target_values, _ = target(
-                                    batch["observations"], batch["is_first"], needed
-                                )
-                        else:
-                            safe_observations = torch.where(
-                                needed[..., None],
-                                batch["observations"],
-                                torch.zeros_like(batch["observations"]),
-                            )
-                            current_values = online(safe_observations)
-                            with torch.no_grad():
-                                target_values = target(safe_observations)
-                        labels = sequence_td_targets(
-                            target_values[:, 1:],
-                            batch["rewards"],
-                            batch["terminated"],
-                            batch["loss_mask"],
-                            GAMMA,
-                        )
-                        prediction = (
-                            current_values[:, :-1]
-                            .gather(-1, batch["actions"][..., None])
-                            .squeeze(-1)
-                        )
-                        loss = masked_td_loss(prediction, labels, batch["loss_mask"])
-                        optimizer.zero_grad(set_to_none=True)
-                        loss.backward()
-                        torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
-                        optimizer.step()
-                        counters["updates"] += 1
-                        counters["resumed_updates"] += int(
-                            counters["episodes"] > AUTO_RESTORE_EPISODE
-                        )
-                        counters["valid_loss_rows"] += int(batch["loss_mask"].sum())
-                        if counters["updates"] % TARGET_INTERVAL == 0:
-                            hard_update(target, online)
-                            counters["target_copies"] += 1
-                        losses.append(float(loss.detach()))
                 if counters["episodes"] == AUTO_RESTORE_EPISODE:
                     save_checkpoint(
                         directory / "training.pth",

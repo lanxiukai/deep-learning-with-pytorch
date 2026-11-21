@@ -1,4 +1,4 @@
-"""Age-labelled synthetic replay; generation and SAC updates remain in entries."""
+"""Age-labelled synthetic replay for model-based policy updates."""
 
 import numpy as np
 
@@ -70,3 +70,39 @@ class ModelReplay:
         self.origin_index[:size] = state["origin_index"]
         self.depth[:size] = state["depth"]
         self.generation, self.refreshed_at = state["generation"], state["refreshed_at"]
+
+
+def add_model_batch(
+    pool,
+    states,
+    actions,
+    rewards,
+    successors,
+    terminated,
+    truncated,
+    origins,
+    members,
+    *,
+    real_step,
+    depth,
+):
+    """Add synthetic transitions to replay and yield them with their provenance."""
+    for index in range(len(states)):
+        transition = (
+            states[index].numpy(),
+            actions[index].numpy(),
+            float(rewards[index]),
+            successors[index].numpy(),
+            bool(terminated[index]),
+            bool(truncated[index]),
+        )
+        origin = int(origins[index])
+        pool.add(*transition, real_step=real_step, origin_index=origin, depth=depth)
+        yield (
+            *transition,
+            origin,
+            depth,
+            real_step,
+            pool.generation,
+            int(members[index]),
+        )

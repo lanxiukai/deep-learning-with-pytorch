@@ -10,11 +10,8 @@ from pathlib import Path
 from time import perf_counter
 
 from dl_utils.deep_rl.environments import ContinuousControl
-from dl_utils.policy_learning.datasets import (
-    collect_mixed_dataset,
-    load_dataset,
-    save_dataset,
-)
+from dl_utils.policy_learning.dataset_io import load_dataset, save_dataset
+from dl_utils.policy_learning.datasets import collect_mixed_dataset
 from dl_utils.training.experiment_reporting import create_run, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +49,7 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/policy_learning/datasets.py"),
+            Path("dl_utils/policy_learning/dataset_io.py"),
             Path("dl_utils/deep_rl/environments.py"),
         ],
         project_root=PROJECT_ROOT,

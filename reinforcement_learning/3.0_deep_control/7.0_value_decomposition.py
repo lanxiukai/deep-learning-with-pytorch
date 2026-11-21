@@ -24,19 +24,18 @@ from dl_utils.deep_rl.cooperative import (
     AgentUtilities,
     QMixer,
     VDNMixer,
-    decentralized_actions,
-    target_utilities,
 )
 from dl_utils.deep_rl.cooperative_env import CooperativeReach
+from dl_utils.deep_rl.cooperative_training import (
+    evaluate_cooperative,
+    train_cooperative_phase,
+)
 from dl_utils.deep_rl.joint_replay import JointReplay
-from dl_utils.deep_rl.targets import hard_update, make_target
+from dl_utils.deep_rl.targets import make_target
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = (
-    PROJECT_ROOT
-    / "output/rl/cooperative_multi_agent/value_decomposition"
-)
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/cooperative_multi_agent/value_decomposition"
 METHODS = ("independent_dqn", "vdn", "qmix")
 SEEDS = (17, 31)
 REAL_STEPS = 1200
@@ -81,56 +80,13 @@ def new_objects(method):
     return models, {"joint": optimizer}, JointReplay(REPLAY_EPISODES, HORIZON)
 
 
-@torch.no_grad()
 def evaluate(agents, *, seed):
-    agents.eval()
-    rng = np.random.default_rng(seed + 10000)
-    rows = []
-    for episode in range(EVALUATION_EPISODES):
-        task = CooperativeReach(HORIZON)
-        observations, state, legal = task.reset(seed + episode)
-        total, trajectory = 0.0, []
-        while True:
-            # No state/mixer/target is accepted by this execution API.
-            actions = decentralized_actions(
-                agents, observations, legal, epsilon=0.0, rng=rng
-            )
-            successor, next_state, next_legal, reward, terminated, truncated, info = (
-                task.step(actions)
-            )
-            trajectory.append(
-                {
-                    "local_observations": observations,
-                    "state_for_record_only": state,
-                    "legal": legal,
-                    "joint_actions": actions,
-                    "team_reward": reward,
-                    "next_local_observations": successor,
-                    "next_state_for_record_only": next_state,
-                    "terminated": terminated,
-                    "truncated": truncated,
-                }
-            )
-            total += reward
-            observations, state, legal = successor, next_state, next_legal
-            if terminated or truncated:
-                break
-        rows.append(
-            {
-                "episode": episode,
-                "reset_seed": seed + episode,
-                "return": total,
-                "success": info["success"],
-                "joint_steps": len(trajectory),
-                "individual_actions": task.num_agents * len(trajectory),
-                "trajectory": trajectory,
-            }
-        )
-    return {
-        "episodes": rows,
-        "mean_return": float(np.mean([row["return"] for row in rows])),
-        "success_rate": float(np.mean([row["success"] for row in rows])),
-    }
+    return evaluate_cooperative(
+        agents,
+        seed=seed,
+        evaluation_episodes=EVALUATION_EPISODES,
+        horizon=HORIZON,
+    )
 
 
 def main():
@@ -177,6 +133,7 @@ def main():
     }
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
+        Path("dl_utils/deep_rl/cooperative_training.py"),
         Path("dl_utils/deep_rl/cooperative.py"),
         Path("dl_utils/deep_rl/__init__.py"),
         Path("dl_utils/deep_rl/cooperative_env.py"),
@@ -221,154 +178,30 @@ def main():
             run_dir.mkdir()
             started, updates_at_restore = perf_counter(), 0
             for phase, boundary in enumerate((REAL_STEPS, REAL_STEPS + RESUME_STEPS)):
-                while counters["joint_steps"] < boundary:
-                    task = CooperativeReach(HORIZON)
-                    observations, state, legal = task.reset(
-                        seed * 100000 + counters["episodes"]
-                    )
-                    episode = {
-                        name: []
-                        for name in (
-                            "observations",
-                            "states",
-                            "legal",
-                            "actions",
-                            "rewards",
-                            "next_observations",
-                            "next_states",
-                            "next_legal",
-                            "terminated",
-                            "truncated",
-                            "episode_ids",
-                            "step_ids",
-                        )
-                    }
-                    start_step = counters["joint_steps"]
-                    while True:
-                        epsilon = max(
-                            EPSILON_FINAL,
-                            EPSILON_START
-                            - (EPSILON_START - EPSILON_FINAL)
-                            * counters["joint_steps"]
-                            / EPSILON_DECAY_STEPS,
-                        )
-                        actions = decentralized_actions(
-                            agents,
-                            observations,
-                            legal,
-                            epsilon=epsilon,
-                            rng=rngs["actions"],
-                        )
-                        (
-                            successor,
-                            next_state,
-                            next_legal,
-                            reward,
-                            terminated,
-                            environment_truncated,
-                            info,
-                        ) = task.step(actions)
-                        cutoff = counters["joint_steps"] + 1 == boundary and not (
-                            terminated or environment_truncated
-                        )
-                        truncated = environment_truncated or cutoff
-                        for name, value in zip(
-                            episode,
-                            (
-                                observations,
-                                state,
-                                legal,
-                                actions,
-                                reward,
-                                successor,
-                                next_state,
-                                next_legal,
-                                terminated,
-                                truncated,
-                                counters["episodes"],
-                                task.steps - 1,
-                            ),
-                            strict=True,
-                        ):
-                            episode[name].append(
-                                value.copy() if isinstance(value, np.ndarray) else value
-                            )
-                        rewards.append(reward)
-                        counters["joint_steps"] += 1
-                        counters["individual_actions"] += task.num_agents
-                        counters["collector_cutoffs"] += int(cutoff)
-                        observations, state, legal = successor, next_state, next_legal
-                        if terminated or truncated:
-                            break
-                    replay.add(episode)
-                    episodes.append(
-                        {
-                            "episode": counters["episodes"],
-                            "success": info["success"],
-                            "transitions": episode,
-                        }
-                    )
-                    counters["episodes"] += 1
-                    # Exactly one update for each eligible real joint step, regardless of episode length.
-                    eligible_updates = max(
-                        0, counters["joint_steps"] - max(start_step, WARMUP_STEPS - 1)
-                    )
-                    for _ in range(eligible_updates):
-                        batch = replay.sample(BATCH_EPISODES, rngs["replay"])
-                        filled = batch["filled"]
-                        live = filled & ~batch["terminated"]
-                        with torch.no_grad():
-                            local_next = target_utilities(
-                                target_agents,
-                                batch["next_observations"],
-                                batch["next_legal"],
-                                live,
-                            )
-                            if method == "independent_dqn":
-                                # Each independent learner fits its own shared-reward DQN target.
-                                target = (
-                                    batch["rewards"][..., None] + GAMMA * local_next
-                                )
-                            else:
-                                target = batch["rewards"].clone()
-                                if live.any():
-                                    # One team reward; only live rows need a successor mixer value.
-                                    target[live] += GAMMA * target_mixer(
-                                        local_next[live], batch["next_states"][live]
-                                    )
-                        action_values = agents(batch["observations"])
-                        selected = action_values.gather(
-                            -1, batch["actions"][..., None]
-                        ).squeeze(-1)
-                        if method == "independent_dqn":
-                            squared_error = (selected - target).square().mean(dim=-1)
-                        else:
-                            team_value = mixer(selected, batch["states"])
-                            squared_error = (team_value - target).square()
-                        # A single masked team TD objective, or agent-mean independent objectives.
-                        loss = 0.5 * (squared_error * filled).sum() / filled.sum()
-                        optimizer.zero_grad(set_to_none=True)
-                        loss.backward()
-                        torch.nn.utils.clip_grad_norm_(
-                            [*agents.parameters(), *mixer.parameters()], 10.0
-                        )
-                        optimizer.step()
-                        counters["updates"] += 1
-                        counters["sampled_valid_joint_transitions"] += int(filled.sum())
-                        counters["sampled_padding_positions"] += int((~filled).sum())
-                        if counters["updates"] % TARGET_EVERY_UPDATES == 0:
-                            hard_update(target_agents, agents)
-                            hard_update(target_mixer, mixer)
-                            counters["target_syncs"] += 1
-                        losses.append(
-                            {
-                                "update": counters["updates"],
-                                "joint_steps": counters["joint_steps"],
-                                "loss": float(loss.detach()),
-                                "valid_positions": int(filled.sum()),
-                                "padding_positions": int((~filled).sum()),
-                            }
-                        )
+                train_cooperative_phase(
+                    method,
+                    seed,
+                    boundary,
+                    agents,
+                    mixer,
+                    target_agents,
+                    target_mixer,
+                    optimizer,
+                    replay,
+                    rngs,
+                    counters,
+                    episodes,
+                    losses,
+                    rewards,
+                    batch_episodes=BATCH_EPISODES,
+                    epsilon_decay_steps=EPSILON_DECAY_STEPS,
+                    epsilon_final=EPSILON_FINAL,
+                    epsilon_start=EPSILON_START,
+                    gamma=GAMMA,
+                    horizon=HORIZON,
+                    target_every_updates=TARGET_EVERY_UPDATES,
+                    warmup_steps=WARMUP_STEPS,
+                )
                 checkpoint = run_dir / ("training.pth" if phase == 0 else "final.pth")
                 save_checkpoint(
                     checkpoint,

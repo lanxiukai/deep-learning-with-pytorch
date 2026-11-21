@@ -21,23 +21,14 @@ from dl_utils.deep_rl.environments import ContinuousControl
 from dl_utils.deep_rl.evaluation import deterministic_continuous, evaluate_policy
 from dl_utils.deep_rl.networks import EntropyTemperature, TwinQ, ValueNetwork
 from dl_utils.deep_rl.targets import (
-    frozen_parameters,
     make_target,
-    sac_bootstrap,
-    soft_update,
 )
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.policy_learning.datasets import load_dataset
-from dl_utils.policy_learning.normalized_policies import (
-    NormalizedGaussianPolicy,
-    dataset_policy_config,
-    load_policy,
-)
-from dl_utils.policy_learning.offline_losses import (
-    advantage_weights,
-    cql_penalty,
-    expectile_loss,
-)
+from dl_utils.policy_learning.checkpointing import load_gaussian_policy
+from dl_utils.policy_learning.dataset_io import load_dataset
+from dl_utils.policy_learning.datasets import dataset_policy_config
+from dl_utils.policy_learning.normalized_policies import NormalizedGaussianPolicy
+from dl_utils.policy_learning.offline_training import train_offline_update
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
@@ -126,6 +117,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/policy_learning/offline_training.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -136,7 +128,9 @@ def main():
             Path("dl_utils/deep_rl/replay.py"),
             Path("dl_utils/deep_rl/distributional.py"),
             Path("dl_utils/policy_learning/datasets.py"),
+            Path("dl_utils/policy_learning/dataset_io.py"),
             Path("dl_utils/policy_learning/normalized_policies.py"),
+            Path("dl_utils/policy_learning/checkpointing.py"),
             Path("dl_utils/policy_learning/offline_losses.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
@@ -171,214 +165,38 @@ def main():
             run_dir.mkdir()
             history, diagnostics, seen = [], [], set()
             before_restore = 0
+
+            def save_update_audit(name, arrays, *, directory=run_dir):
+                np.savez_compressed(
+                    directory / f"{name}_audit.npz", allow_pickle=False, **arrays
+                )
+
             for _ in range(NUM_UPDATES + RESUME_UPDATES):
-                raw = dataset.sample(BATCH_SIZE, rng, split="train")
-                obs = torch.tensor(raw["observations"], dtype=torch.float32)
-                actions = torch.tensor(raw["actions"], dtype=torch.float32)
-                next_obs = torch.tensor(raw["next_observations"], dtype=torch.float32)
-                rewards = torch.tensor(raw["rewards"], dtype=torch.float32)[:, None]
-                mask = 1 - torch.tensor(raw["terminated"], dtype=torch.float32)[:, None]
-                normalized, next_normalized = (
-                    actor.normalize(obs),
-                    actor.normalize(next_obs),
-                )
-                value_loss_value, critic_loss_value, gap_value, alpha_value = (
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                )
-                if method == "bc":
-                    actor_loss = -actor.log_prob(obs, actions).mean()
-                    optimizers["actor"].zero_grad()
-                    actor_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
-                    optimizers["actor"].step()
-                elif method == "iql":
-                    # V -> actor with updated V/old target Q -> Q -> target EMA.
-                    with torch.no_grad():
-                        old_q1, old_q2 = models["target_critic"](normalized, actions)
-                        old_min_q = torch.minimum(old_q1, old_q2)
-                    value_prediction = models["value"](normalized)
-                    value_loss = expectile_loss(
-                        old_min_q - value_prediction, EXPECTILE
-                    ).mean()
-                    optimizers["value"].zero_grad()
-                    value_loss.backward()
-                    optimizers["value"].step()
-                    counters["value_updates"] += 1
-                    with torch.no_grad():
-                        updated_value = models["value"](normalized)
-                        weights = advantage_weights(
-                            old_min_q - updated_value,
-                            ADVANTAGE_INVERSE_TEMPERATURE,
-                            MAXIMUM_WEIGHT,
-                        )
-                    actor_loss = -(weights * actor.log_prob(obs, actions)).mean()
-                    optimizers["actor"].zero_grad()
-                    actor_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
-                    optimizers["actor"].step()
-                    with torch.no_grad():
-                        next_value = models["value"](next_normalized)
-                        target = rewards + GAMMA * mask * next_value
-                    if counters["updates"] == 0:
-                        np.savez_compressed(
-                            run_dir / "iql_update_audit.npz",
-                            allow_pickle=False,
-                            old_target_min_q=old_min_q.numpy(),
-                            value_before=value_prediction.detach().numpy(),
-                            updated_value=updated_value.numpy(),
-                            actor_weights=weights.numpy(),
-                            rewards=rewards.numpy(),
-                            bootstrap_mask=mask.numpy(),
-                            next_value=next_value.numpy(),
-                            q_target=target.numpy(),
-                        )
-                    q1, q2 = models["critic"](normalized, actions)
-                    critic_loss = (
-                        0.5 * ((q1 - target).square() + (q2 - target).square()).mean()
-                    )
-                    optimizers["critic"].zero_grad()
-                    critic_loss.backward()
-                    optimizers["critic"].step()
-                    counters["critic_updates"] += 1
-                    soft_update(models["target_critic"], models["critic"], TAU)
-                    counters["target_updates"] += 1
-                    value_loss_value, critic_loss_value = (
-                        float(value_loss.detach()),
-                        float(critic_loss.detach()),
-                    )
-                else:
-                    with torch.no_grad():
-                        next_action, next_log_prob = actor.sample(next_obs)
-                        target_q1, target_q2 = models["target_critic"](
-                            next_normalized, next_action
-                        )
-                        target = rewards + GAMMA * mask * sac_bootstrap(
-                            target_q1, target_q2, next_log_prob, models["temperature"]()
-                        )
-                    q1, q2 = models["critic"](normalized, actions)
-                    bellman_loss = (
-                        0.5 * ((q1 - target).square() + (q2 - target).square()).mean()
-                    )
-                    if method == "cql":
-                        with torch.no_grad():
-                            count = CANDIDATES_PER_SOURCE
-                            repeated_obs = (
-                                obs[:, None, :].expand(-1, count, -1).reshape(-1, 4)
-                            )
-                            repeated_next = (
-                                next_obs[:, None, :]
-                                .expand(-1, count, -1)
-                                .reshape(-1, 4)
-                            )
-                            current_actions, current_logp = actor.sample(repeated_obs)
-                            next_actions, next_logp = actor.sample(repeated_next)
-                            uniform_actions = low + (high - low) * torch.rand(
-                                BATCH_SIZE, count, 2
-                            )
-                            candidates = torch.cat(
-                                (
-                                    uniform_actions,
-                                    current_actions.reshape(BATCH_SIZE, count, 2),
-                                    next_actions.reshape(BATCH_SIZE, count, 2),
-                                ),
-                                dim=1,
-                            )
-                            densities = torch.cat(
-                                (
-                                    uniform_log_density.expand(BATCH_SIZE, count, 1),
-                                    current_logp.reshape(BATCH_SIZE, count, 1),
-                                    next_logp.reshape(BATCH_SIZE, count, 1),
-                                ),
-                                dim=1,
-                            )
-                        # Every proposal, including next-policy actions, is evaluated at s.
-                        current_states = (
-                            normalized[:, None, :]
-                            .expand(-1, 3 * count, -1)
-                            .reshape(-1, 4)
-                        )
-                        candidate_q1, candidate_q2 = models["critic"](
-                            current_states, candidates.reshape(-1, 2)
-                        )
-                        penalty1 = cql_penalty(
-                            q1,
-                            candidate_q1.reshape(BATCH_SIZE, 3 * count, 1),
-                            densities,
-                            temperature=CQL_TEMPERATURE,
-                        )
-                        penalty2 = cql_penalty(
-                            q2,
-                            candidate_q2.reshape(BATCH_SIZE, 3 * count, 1),
-                            densities,
-                            temperature=CQL_TEMPERATURE,
-                        )
-                        if counters["updates"] == 0:
-                            np.savez_compressed(
-                                run_dir / "cql_proposal_audit.npz",
-                                allow_pickle=False,
-                                observations=obs.numpy(),
-                                next_observations=next_obs.numpy(),
-                                normalized_observations=normalized.numpy(),
-                                candidate_critic_observations=current_states.reshape(
-                                    BATCH_SIZE, 3 * count, 4
-                                ).numpy(),
-                                candidate_actions=candidates.numpy(),
-                                proposal_log_prob=densities.numpy(),
-                                data_q1=q1.detach().numpy(),
-                                candidate_q1=candidate_q1.detach()
-                                .reshape(BATCH_SIZE, 3 * count, 1)
-                                .numpy(),
-                                penalty1=penalty1.detach().numpy(),
-                            )
-                        gap = (penalty1 + penalty2).mean()
-                        critic_loss = bellman_loss + CQL_COEFFICIENT * gap
-                        gap_value = float(gap.detach())
-                        counters["candidate_q_evaluations"] += (
-                            2 * BATCH_SIZE * 3 * count
-                        )
-                    else:
-                        critic_loss = (
-                            bellman_loss  # beta_CQL=0 direct offline-SAC baseline.
-                        )
-                    optimizers["critic"].zero_grad()
-                    critic_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(models["critic"].parameters(), 10.0)
-                    optimizers["critic"].step()
-                    counters["critic_updates"] += 1
-                    with frozen_parameters(models["critic"]):
-                        policy_action, log_prob = actor.sample(obs)
-                        policy_q1, policy_q2 = models["critic"](
-                            normalized, policy_action
-                        )
-                        actor_loss = (
-                            models["temperature"]().detach() * log_prob
-                            - torch.minimum(policy_q1, policy_q2)
-                        ).mean()
-                        optimizers["actor"].zero_grad()
-                        actor_loss.backward()
-                        optimizers["actor"].step()
-                    temperature_loss = -(
-                        models["temperature"]() * (log_prob.detach() + target_entropy)
-                    ).mean()
-                    optimizers["temperature"].zero_grad()
-                    temperature_loss.backward()
-                    optimizers["temperature"].step()
-                    counters["temperature_updates"] += 1
-                    soft_update(models["target_critic"], models["critic"], TAU)
-                    counters["target_updates"] += 1
-                    critic_loss_value, alpha_value = (
-                        float(critic_loss.detach()),
-                        float(models["temperature"]().detach()),
-                    )
-                counters["updates"] += 1
-                counters["actor_updates"] += 1
-                seen.update(map(int, raw["episode_ids"]))
-                history.append(float(actor_loss.detach()))
-                diagnostics.append(
-                    [value_loss_value, critic_loss_value, gap_value, alpha_value]
+                train_offline_update(
+                    method,
+                    dataset,
+                    actor,
+                    models,
+                    optimizers,
+                    rng,
+                    counters,
+                    diagnostics,
+                    history,
+                    seen,
+                    low,
+                    high,
+                    target_entropy,
+                    uniform_log_density,
+                    advantage_inverse_temperature=ADVANTAGE_INVERSE_TEMPERATURE,
+                    batch_size=BATCH_SIZE,
+                    candidates_per_source=CANDIDATES_PER_SOURCE,
+                    cql_coefficient=CQL_COEFFICIENT,
+                    cql_temperature=CQL_TEMPERATURE,
+                    expectile=EXPECTILE,
+                    gamma=GAMMA,
+                    maximum_weight=MAXIMUM_WEIGHT,
+                    tau=TAU,
+                    record_audit=save_update_audit,
                 )
                 if counters["updates"] == NUM_UPDATES:
                     save_checkpoint(
@@ -409,7 +227,7 @@ def main():
                 rngs={"data": rng},
                 extra={"policy_config": config, "method": method, "seed": seed},
             )
-            loaded, _ = load_policy(run_dir / "final.pth")
+            loaded, _ = load_gaussian_policy(run_dir / "final.pth")
             final = evaluate_policy(
                 ContinuousControl,
                 deterministic_continuous(loaded, gaussian=True),

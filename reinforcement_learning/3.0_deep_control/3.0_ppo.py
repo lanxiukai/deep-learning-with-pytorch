@@ -20,11 +20,7 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
-from dl_utils.deep_rl.targets import (
-    gae,
-    ppo_clipped_objective,
-    ppo_unclipped_objective,
-)
+from dl_utils.deep_rl.policy_gradient import train_ppo_rollout
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -110,6 +106,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/policy_gradient.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -158,153 +155,31 @@ def main():
         batches, metrics, reward_curve = [], [], []
         updates_at_restore = 0
         for rollout in range(NUM_ROLLOUTS + RESUME_ROLLOUTS):
-            storage = {
-                key: []
-                for key in (
-                    "obs",
-                    "actions",
-                    "next_obs",
-                    "rewards",
-                    "terminated",
-                    "truncated",
-                    "old_log_prob",
-                    "old_value",
-                    "next_value",
-                    "environment_truncated",
-                    "collector_cutoff",
-                )
-            }
-            for collection_step in range(ROLLOUT_STEPS):
-                with torch.no_grad():
-                    tensor_obs = torch.as_tensor(observation)[None]
-                    distribution = actor.distribution(tensor_obs)
-                    sampled = distribution.sample()
-                    action = int(sampled.item())
-                    log_prob = float(distribution.log_prob(sampled).item())
-                    old_value = float(value(tensor_obs).item())
-                next_obs, reward, terminated, truncated, _ = env.step(action)
-                environment_truncated = truncated
-                reset_boundary = (
-                    collection_step == ROLLOUT_STEPS - 1
-                    and rollout + 1 in (NUM_ROLLOUTS, NUM_ROLLOUTS + RESUME_ROLLOUTS)
-                )
-                collector_cutoff = reset_boundary and not (
-                    terminated or environment_truncated
-                )
-                truncated = environment_truncated or collector_cutoff
-                counters["collector_cutoffs"] += int(collector_cutoff)
-                with torch.no_grad():
-                    next_value = float(value(torch.as_tensor(next_obs)[None]).item())
-                for key, item in zip(
-                    storage,
-                    (
-                        observation.copy(),
-                        action,
-                        next_obs.copy(),
-                        reward,
-                        terminated,
-                        truncated,
-                        log_prob,
-                        old_value,
-                        next_value,
-                        environment_truncated,
-                        collector_cutoff,
-                    ),
-                ):
-                    storage[key].append(item)
-                counters["environment_steps"] += 1
-                observation = next_obs
-                if (terminated or truncated) and not reset_boundary:
-                    env = factory()
-                    observation = env.reset(seed * 100000 + counters["resets"])
-                    counters["resets"] += 1
-            batch = {
-                key: torch.as_tensor(
-                    np.asarray(items),
-                    dtype=torch.int64 if key == "actions" else torch.float32,
-                )
-                for key, items in storage.items()
-            }
-            raw_advantage, returns = gae(
-                batch["rewards"][:, None],
-                batch["old_value"][:, None],
-                batch["next_value"][:, None],
-                batch["terminated"][:, None],
-                batch["truncated"][:, None],
-                GAMMA,
-                TRACE_DECAY,
+            env, observation = train_ppo_rollout(
+                env,
+                observation,
+                factory,
+                actor,
+                value,
+                optimizers,
+                shuffle_rng,
+                counters,
+                batches,
+                metrics,
+                reward_curve,
+                rollout,
+                seed,
+                variant,
+                clip_ratio=CLIP_RATIO,
+                entropy_coefficient=ENTROPY_COEFFICIENT,
+                epochs=EPOCHS,
+                gamma=GAMMA,
+                minibatch_size=MINIBATCH_SIZE,
+                num_rollouts=NUM_ROLLOUTS,
+                resume_rollouts=RESUME_ROLLOUTS,
+                rollout_steps=ROLLOUT_STEPS,
+                trace_decay=TRACE_DECAY,
             )
-            advantage = (
-                (
-                    (raw_advantage - raw_advantage.mean())
-                    / (raw_advantage.std(unbiased=False) + 1e-8)
-                )
-                .detach()
-                .clone()
-            )
-            old_log_prob = batch["old_log_prob"][:, None].detach().clone()
-            returns = returns.detach().clone()
-            for _ in range(EPOCHS):
-                order = shuffle_rng.permutation(ROLLOUT_STEPS)
-                for start in range(0, ROLLOUT_STEPS, MINIBATCH_SIZE):
-                    indices = order[start : start + MINIBATCH_SIZE]
-                    distribution = actor.distribution(batch["obs"][indices])
-                    log_prob = distribution.log_prob(batch["actions"][indices])[:, None]
-                    if variant == "ppo_clip":
-                        surrogate = ppo_clipped_objective(
-                            log_prob,
-                            old_log_prob[indices],
-                            advantage[indices],
-                            CLIP_RATIO,
-                        )
-                    else:
-                        surrogate = ppo_unclipped_objective(
-                            log_prob, old_log_prob[indices], advantage[indices]
-                        )
-                    entropy = distribution.entropy().mean()
-                    actor_loss = -surrogate.mean() - ENTROPY_COEFFICIENT * entropy
-                    value_loss = (
-                        0.5
-                        * (value(batch["obs"][indices]) - returns[indices])
-                        .square()
-                        .mean()
-                    )
-                    optimizers["actor"].zero_grad()
-                    actor_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(actor.parameters(), 0.5)
-                    optimizers["actor"].step()
-                    optimizers["value"].zero_grad()
-                    value_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
-                    optimizers["value"].step()
-                    counters["updates"] += 1
-                    with torch.no_grad():
-                        ratio = (log_prob - old_log_prob[indices]).exp()
-                        active_clip = (
-                            ((advantage[indices] > 0) & (ratio > 1 + CLIP_RATIO))
-                            | ((advantage[indices] < 0) & (ratio < 1 - CLIP_RATIO))
-                        ) & (variant == "ppo_clip")
-                        metrics.append(
-                            [
-                                float(actor_loss.detach()),
-                                float(value_loss.detach()),
-                                float((old_log_prob[indices] - log_prob).mean()),
-                                float(((ratio - 1).abs() > CLIP_RATIO).float().mean()),
-                                float(entropy),
-                                float(active_clip.float().mean()),
-                            ]
-                        )
-            reward_curve.append(float(batch["rewards"].mean()))
-            batches.append(
-                {
-                    **{k: v.numpy() for k, v in batch.items()},
-                    "raw_advantage": raw_advantage.numpy(),
-                    "actor_advantage": advantage.numpy(),
-                    "returns": returns.numpy(),
-                    "old_log_prob_snapshot": old_log_prob.numpy(),
-                }
-            )
-            counters["rollouts"] += 1
             if counters["rollouts"] == NUM_ROLLOUTS:
                 save_checkpoint(
                     run_dir / "training.pth",

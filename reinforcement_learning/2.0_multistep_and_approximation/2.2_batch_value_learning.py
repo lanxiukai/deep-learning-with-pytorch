@@ -113,6 +113,7 @@ def main():
             Path("dl_utils/classical_rl/value_approximation.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
+            Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/least_squares.py"),
             Path("dl_utils/classical_rl/randomness.py"),
             Path("dl_utils/training/experiment_reporting.py"),

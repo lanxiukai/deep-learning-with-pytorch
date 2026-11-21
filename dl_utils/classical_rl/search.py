@@ -1,4 +1,4 @@
-"""A finite search task, exact oracle, and UCT statistics; no experiment loop."""
+"""Finite-horizon planning, rollout lookahead, and UCT search."""
 
 from dataclasses import dataclass, field
 
@@ -8,30 +8,6 @@ from numpy.typing import NDArray
 from dl_utils.classical_rl.policies import random_argmax
 from dl_utils.classical_rl.randomness import make_rngs
 from dl_utils.classical_rl.tabular import TabularMDP
-
-
-def delayed_path() -> TabularMDP:
-    """Three zero-reward advances precede a stochastic final prize.
-
-    Action 0 exits early for 0.65 at root, 0.25 in the corridor, or 0.4 at its
-    end. Action 1 advances; at state 3 it yields 1.6 with probability 0.75 and
-    zero otherwise. States 4/5 terminate. A uniform continuation policy makes
-    the long path look worse than its optimal continuation does.
-    """
-    transitions = np.zeros((6, 2, 6))
-    rewards = np.zeros_like(transitions)
-    terminal = np.array([False] * 4 + [True, True])
-    for state in range(4):
-        transitions[state, 0, 4] = 1
-        rewards[state, 0, 4] = (0.65, 0.25, 0.25, 0.4)[state]
-        if state < 3:
-            transitions[state, 1, state + 1] = 1
-        else:
-            transitions[state, 1, 4:] = (0.75, 0.25)
-            rewards[state, 1, 4] = 1.6
-    for state in (4, 5):
-        transitions[state, :, state] = 1
-    return TabularMDP(transitions, rewards, terminal)
 
 
 def finite_horizon_oracle(

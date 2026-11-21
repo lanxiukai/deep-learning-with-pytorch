@@ -14,11 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.search import (
-    delayed_path,
-    finite_horizon_oracle,
-    run_rollout,
-)
+from dl_utils.classical_rl.search import finite_horizon_oracle, run_rollout
+from dl_utils.classical_rl.tabular import delayed_path
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]

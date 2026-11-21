@@ -18,6 +18,7 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
+from dl_utils.deep_rl.policy_gradient import train_policy_gradient_episode
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -72,6 +73,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
+            Path("dl_utils/deep_rl/policy_gradient.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
@@ -112,94 +114,21 @@ def main():
             returns, actor_losses, value_losses = [], [], []
             updates_at_restore = 0
             for episode in range(NUM_EPISODES + RESUME_EPISODES):
-                env = factory()
-                obs = env.reset(seed * 10000 + episode)
-                observations, actions, rewards = [], [], []
-                step = 0
-                while True:
-                    tensor_obs = torch.as_tensor(obs)[None]
-                    distribution = actor.distribution(tensor_obs)
-                    action = int(distribution.sample().item())
-                    next_obs, reward, terminated, truncated, _ = env.step(action)
-                    if method == "a2c":
-                        assert value is not None
-                        prediction = value(tensor_obs)
-                        with torch.no_grad():
-                            target = torch.tensor([[reward]]) + GAMMA * (
-                                not terminated
-                            ) * value(torch.as_tensor(next_obs)[None])
-                            advantage = target - prediction
-                        value_loss = 0.5 * (prediction - target).square().mean()
-                        actor_loss = (
-                            -(GAMMA**step)
-                            * advantage.detach().squeeze()
-                            * distribution.log_prob(torch.tensor([action])).squeeze()
-                        )
-                        optimizers["value"].zero_grad()
-                        value_loss.backward()
-                        torch.nn.utils.clip_grad_norm_(value.parameters(), 5.0)
-                        optimizers["value"].step()
-                        optimizers["actor"].zero_grad()
-                        actor_loss.backward()
-                        torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
-                        optimizers["actor"].step()
-                        counters["updates"] += 1
-                        counters["actor_updates"] += 1
-                        counters["value_updates"] += 1
-                        actor_losses.append(float(actor_loss.detach()))
-                        value_losses.append(float(value_loss.detach()))
-                    observations.append(obs.copy())
-                    actions.append(action)
-                    rewards.append(reward)
-                    counters["environment_steps"] += 1
-                    obs, step = next_obs, step + 1
-                    if terminated or truncated:
-                        break
-                if method != "a2c":
-                    # Actor stayed fixed during the complete episode.
-                    batch_obs = torch.as_tensor(np.asarray(observations))
-                    targets = np.empty(len(rewards), dtype=np.float32)
-                    tail = 0.0
-                    for time_index in range(len(rewards) - 1, -1, -1):
-                        tail = rewards[time_index] + GAMMA * tail
-                        targets[time_index] = tail
-                    target = torch.as_tensor(targets)[:, None]
-                    with torch.no_grad():
-                        old_baseline = (
-                            torch.zeros_like(target)
-                            if value is None
-                            else value(batch_obs)
-                        )
-                        advantage = target - old_baseline
-                    log_prob = actor.distribution(batch_obs).log_prob(
-                        torch.tensor(actions)
-                    )[:, None]
-                    time_weights = (
-                        GAMMA
-                        ** torch.arange(len(rewards), dtype=torch.float32)[:, None]
-                    )
-                    actor_loss = -(time_weights * advantage.detach() * log_prob).sum()
-                    optimizers["actor"].zero_grad()
-                    actor_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
-                    optimizers["actor"].step()
-                    counters["updates"] += 1
-                    counters["actor_updates"] += 1
-                    actor_losses.append(float(actor_loss.detach()))
-                    if value is not None:
-                        for _ in range(VALUE_FIT_STEPS):
-                            value_loss = (
-                                0.5
-                                * (value(batch_obs) - target.detach()).square().mean()
-                            )
-                            optimizers["value"].zero_grad()
-                            value_loss.backward()
-                            torch.nn.utils.clip_grad_norm_(value.parameters(), 5.0)
-                            optimizers["value"].step()
-                            counters["value_updates"] += 1
-                            value_losses.append(float(value_loss.detach()))
-                returns.append(sum(rewards))
-                counters["episodes"] += 1
+                train_policy_gradient_episode(
+                    factory,
+                    seed,
+                    episode,
+                    method,
+                    actor,
+                    value,
+                    optimizers,
+                    counters,
+                    returns,
+                    actor_losses,
+                    value_losses,
+                    gamma=GAMMA,
+                    value_fit_steps=VALUE_FIT_STEPS,
+                )
                 if counters["episodes"] == NUM_EPISODES:
                     save_checkpoint(
                         run_dir / "training.pth",
