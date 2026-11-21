@@ -24,14 +24,8 @@ class TabularMDP:
     start_state: int = 0
 
     def __post_init__(self):
-        transitions = np.array(self.P, dtype=float, copy=True)
-        rewards = np.array(self.rewards, dtype=float, copy=True)
-        terminal = np.array(self.terminal, dtype=bool, copy=True)
-        for name, array in (
-            ("P", transitions),
-            ("rewards", rewards),
-            ("terminal", terminal),
-        ):
+        for name, dtype in (("P", float), ("rewards", float), ("terminal", bool)):
+            array = np.array(getattr(self, name), dtype=dtype, copy=True)
             array.setflags(write=False)
             object.__setattr__(self, name, array)
 
@@ -67,30 +61,32 @@ class TabularMDP:
         )
 
 
-def _grid(rows: int, cols: int, *, cliff: bool) -> TabularMDP:
-    states = rows * cols
-    transitions = np.zeros((states, 4, states))
-    rewards = np.zeros_like(transitions)
-    terminal = np.zeros(states, dtype=bool)
-    terminal[-1] = True
-    if not cliff:
-        terminal[0] = True
-    start = (rows - 1) * cols if cliff else 1
-    for state in range(states):
-        row, col = divmod(state, cols)
-        for action, (vertical, horizontal) in enumerate(
-            ((-1, 0), (1, 0), (0, -1), (0, 1))
-        ):
-            if terminal[state]:
-                next_state, reward = state, 0.0
-            else:
-                next_row = int(np.clip(row + vertical, 0, rows - 1))
-                next_col = int(np.clip(col + horizontal, 0, cols - 1))
-                next_state, reward = next_row * cols + next_col, -1.0
-                if cliff and next_row == rows - 1 and 0 < next_col < cols - 1:
-                    next_state, reward = start, -100.0
-            transitions[state, action, next_state] = 1
-            rewards[state, action, next_state] = reward
+def _grid_successors(rows: int, cols: int) -> NDArray:
+    """Return the bounded successor of each state for up, down, left and right."""
+    row, col = np.indices((rows, cols))
+    next_row = np.clip(row[..., None] + (-1, 1, 0, 0), 0, rows - 1)
+    next_col = np.clip(col[..., None] + (0, 0, -1, 1), 0, cols - 1)
+    return (next_row * cols + next_col).reshape(rows * cols, 4)
+
+
+def _move_transitions(
+    next_states: NDArray, terminals: list[int]
+) -> tuple[NDArray, NDArray]:
+    """Expand successors (S, A) into a transition table with absorbing terminals."""
+    states = np.arange(len(next_states))
+    terminal = np.zeros(len(states), dtype=bool)
+    terminal[terminals] = True
+    next_states = np.where(terminal[:, None], states[:, None], next_states)
+    transitions = (next_states[..., None] == states).astype(float)  # (S, A, S)
+    return transitions, terminal
+
+
+def _from_action_rewards(
+    transitions: NDArray, action_rewards: NDArray | float, terminal: NDArray, start: int
+) -> TabularMDP:
+    """Assign each move's reward to its reachable successors."""
+    move_rewards = np.where(terminal[:, None], 0.0, action_rewards)
+    rewards = np.where(transitions > 0, move_rewards[..., None], 0.0)
     return TabularMDP(transitions, rewards, terminal, start)
 
 
@@ -103,36 +99,31 @@ def gridworld(
     Each move from a nonterminal state costs one, including a boundary collision
     or entry into a terminal state.
     """
-    mdp = _grid(rows, cols, cliff=False)
-    if slip_probability == 0:
-        return mdp
-
-    perpendicular = mdp.P[:, [2, 2, 0, 0]] + mdp.P[:, [3, 3, 1, 1]]
-    transitions = (1 - slip_probability) * mdp.P + (
-        slip_probability / 2
-    ) * perpendicular
-    rewards = np.where((transitions > 0) & ~mdp.terminal[:, None, None], -1.0, 0.0)
-    return TabularMDP(transitions, rewards, mdp.terminal, mdp.start_state)
+    transitions, terminal = _move_transitions(_grid_successors(rows, cols), [0, -1])
+    if slip_probability != 0:
+        side_slip = (slip_probability / 2) * (
+            transitions[:, [2, 2, 0, 0]] + transitions[:, [3, 3, 1, 1]]
+        )
+        transitions = (1 - slip_probability) * transitions + side_slip
+    return _from_action_rewards(transitions, -1.0, terminal, start=1)
 
 
 def random_walk(num_nonterminal: int = 5) -> TabularMDP:
-    states = num_nonterminal + 2
-    transitions = np.zeros((states, 2, states))
-    rewards = np.zeros_like(transitions)
-    terminal = np.zeros(states, dtype=bool)
-    terminal[[0, -1]] = True
-    for state in range(states):
-        for action, direction in enumerate((-1, 1)):
-            next_state = state if terminal[state] else state + direction
-            transitions[state, action, next_state] = 1
-            if not terminal[state] and next_state == states - 1:
-                rewards[state, action, next_state] = 1
-    return TabularMDP(transitions, rewards, terminal, (num_nonterminal + 1) // 2)
+    goal = num_nonterminal + 1
+    next_states = np.arange(goal + 1)[:, None] + (-1, 1)
+    transitions, terminal = _move_transitions(next_states, [0, goal])
+    return _from_action_rewards(transitions, next_states == goal, terminal, goal // 2)
 
 
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     """Cliff contact costs -100 and resets to start without terminating."""
-    return _grid(rows, cols, cliff=True)
+    start, goal = (rows - 1) * cols, rows * cols - 1
+    targets = _grid_successors(rows, cols)
+    falls = (start < targets) & (targets < goal)  # bottom-row cliff cells
+    next_states = np.where(falls, start, targets)
+    transitions, terminal = _move_transitions(next_states, [goal])
+    move_rewards = np.where(falls, -100.0, -1.0)
+    return _from_action_rewards(transitions, move_rewards, terminal, start)
 
 
 def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
@@ -144,33 +135,22 @@ def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
     switches after a caller-selected number of real steps, including mid-episode.
     An agent standing in a newly blocked cell can leave it but cannot re-enter.
     """
-    rows, cols = 6, 9
+    cells = np.arange(6 * 9).reshape(6, 9)
+    goal = int(cells[0, -1])
     if layout == "stationary":
-        walls = {(1, 2), (2, 2), (3, 2), (4, 5), (0, 7), (1, 7), (2, 7)}
-        start, goal = (2, 0), (0, 8)
-    elif layout == "shortcut":
-        walls = {(3, col) for col in range(1, 8 if changed else 9)}
-        start, goal = (5, 3), (0, 8)
-    elif layout == "blocking":
-        walls = {(3, col) for col in (range(1, 9) if changed else range(8))}
-        start, goal = (5, 3), (0, 8)
-    states = rows * cols
-    transitions = np.zeros((states, 4, states))
-    rewards = np.zeros_like(transitions)
-    terminal = np.zeros(states, dtype=bool)
-    terminal[goal[0] * cols + goal[1]] = True
-    for state in range(states):
-        row, col = divmod(state, cols)
-        for action, (dr, dc) in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
-            target = (max(0, min(rows - 1, row + dr)), max(0, min(cols - 1, col + dc)))
-            if terminal[state] or target in walls:
-                target = (row, col)
-            next_state = target[0] * cols + target[1]
-            transitions[state, action, next_state] = 1
-            rewards[state, action, next_state] = float(
-                terminal[next_state] and not terminal[state]
-            )
-    return TabularMDP(transitions, rewards, terminal, start[0] * cols + start[1])
+        start = int(cells[2, 0])
+        wall_cells = [(1, 2), (2, 2), (3, 2), (4, 5), (0, 7), (1, 7), (2, 7)]
+        walls = [cells[position] for position in wall_cells]
+    else:
+        start = int(cells[5, 3])
+        walls = {
+            "shortcut": cells[3, 1:-1] if changed else cells[3, 1:],
+            "blocking": cells[3, 1:] if changed else cells[3, :-1],
+        }[layout]
+    targets = _grid_successors(*cells.shape)
+    next_states = np.where(np.isin(targets, walls), cells.reshape(-1, 1), targets)
+    transitions, terminal = _move_transitions(next_states, [goal])
+    return _from_action_rewards(transitions, next_states == goal, terminal, start)
 
 
 def delayed_path() -> TabularMDP:
@@ -184,14 +164,12 @@ def delayed_path() -> TabularMDP:
     transitions = np.zeros((6, 2, 6))
     rewards = np.zeros_like(transitions)
     terminal = np.array([False] * 4 + [True, True])
-    for state in range(4):
-        transitions[state, 0, 4] = 1
-        rewards[state, 0, 4] = (0.65, 0.25, 0.25, 0.4)[state]
-        if state < 3:
-            transitions[state, 1, state + 1] = 1
-        else:
-            transitions[state, 1, 4:] = (0.75, 0.25)
-            rewards[state, 1, 4] = 1.6
+    transitions[:4, 0, 4] = 1
+    rewards[:4, 0, 4] = (0.65, 0.25, 0.25, 0.4)
+    for state in range(3):
+        transitions[state, 1, state + 1] = 1
+    transitions[3, 1, 4:] = (0.75, 0.25)
+    rewards[3, 1, 4] = 1.6
     for state in (4, 5):
         transitions[state, :, state] = 1
     return TabularMDP(transitions, rewards, terminal)
