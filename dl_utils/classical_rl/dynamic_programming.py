@@ -75,10 +75,19 @@ def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArra
     gamma=1 is supported for proper episodic policies; singular continuing
     systems raise NumPy's LinAlgError instead of manufacturing a solution.
     """
+    # S = mdp.num_states, A = mdp.num_actions
+    # policy, mdp.expected_rewards: (S, A)
+    # mdp.P: (S, A, S) [state, action, next state]
+    # mdp.terminal: (S,) [next state]
     policy = np.asarray(policy, dtype=float)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)
+    # transition[s] = policy[s] @ mdp.P[s] for each current state s
+    # (A,) @ (A, S) -> (S,) [S: next-state axis]
+    transition = np.einsum("sa,san->sn", policy, mdp.P)  # (S, S) [state, next state]
     transition = transition * (~mdp.terminal)[None, :]
     reward = (policy * mdp.expected_rewards).sum(axis=1)
+    # v = reward + (gamma * transition) @ v
+    # (I - gamma * transition) @ v = reward, I = np.eye(S)
+    # (S, S) @ (S,) -> (S,)
     return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
 
 
@@ -94,12 +103,14 @@ def policy_improvement(
     """
     # (S, A) + (S, A, S) @ (S,) -> (S, A) [state, action]
     action_values = bellman_backup(action_rewards, action_continuation, values)
-    states = np.arange(action_values.shape[0])
-    actions = action_values.argmax(axis=1)
-    best_values = action_values[states, actions]
+    # previous_actions: (S,) [action index per state] or None
+    states = np.arange(action_values.shape[0])  # (S,) [state indices]
+    actions = action_values.argmax(axis=1)  # (S,) [greedy action indices]
+    # best_values[s] = action_values[s, actions[s]]
+    best_values = action_values[states, actions]  # (S,)
     if previous_actions is not None:
         actions = np.where(
-            action_values[states, previous_actions] == best_values,
+            action_values[states, previous_actions] == best_values,  # (S,) [bool]
             previous_actions,
             actions,
         )
