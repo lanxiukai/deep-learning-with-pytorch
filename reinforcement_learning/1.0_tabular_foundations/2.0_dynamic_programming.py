@@ -15,6 +15,7 @@ from dl_utils.classical_rl.dynamic_programming import (
     bellman_backup,
     exact_policy_value,
     policy_evaluation,
+    policy_model,
     truncated_policy_iteration,
 )
 from dl_utils.classical_rl.tabular import gridworld
@@ -35,12 +36,17 @@ J_TRUNCATE_VALUES = (1, 3, 10)
 def evaluate_uniform_policy(mdp, gamma):
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, gamma)
-    history, residuals, final_residual = policy_evaluation(mdp, policy, gamma)
+    rewards, transition = policy_model(mdp, policy)
+    history, residual_checks = policy_evaluation(
+        rewards, gamma * transition, np.zeros(mdp.num_states)
+    )
+    residuals = residual_checks[:-1]
+    final_residual = residual_checks[-1]
     data = {
         "policy": policy,
         "exact": exact,
-        "history": history,
-        "residuals": residuals,
+        "history": np.asarray(history),
+        "residuals": np.asarray(residuals),
     }
     summary = {
         "sweeps": len(residuals),

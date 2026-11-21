@@ -1,6 +1,5 @@
 """Synchronous policy evaluation and truncated policy iteration for finite MDPs."""
 
-from collections.abc import Iterator
 from itertools import count
 
 import numpy as np
@@ -16,35 +15,8 @@ def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> 
     return rewards + continuation @ values
 
 
-def policy_evaluation_sweeps(
-    rewards: NDArray,
-    continuation: NDArray,
-    values: NDArray,
-    *,
-    j_truncate: int | None,
-) -> Iterator[NDArray]:
-    """Yield synchronous fixed-policy updates of the (S,) value vector.
-
-    Rewards have shape (S,) and continuation has shape (S, S).
-    Pass None as j_truncate to generate updates until the caller stops.
-    """
-    sweeps = count() if j_truncate is None else range(j_truncate)
-    for _ in sweeps:
-        values = bellman_backup(rewards, continuation, values)
-        yield values
-
-
-def policy_evaluation(
-    mdp: TabularMDP,
-    policy: NDArray,
-    gamma: float,
-    *,
-    residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
-) -> tuple[NDArray, NDArray, float]:
-    """Evaluate a fixed policy until its Bellman residual meets the tolerance.
-
-    Return the value history, sweep residuals, and the final residual.
-    """
+def policy_model(mdp: TabularMDP, policy: NDArray) -> tuple[NDArray, NDArray]:
+    """Return expected rewards and terminal-masked transitions under a policy."""
     # S = mdp.num_states, A = mdp.num_actions
     # policy, mdp.expected_rewards: (S, A)
     # mdp.P: (S, A, S) [state, action, next state]
@@ -53,20 +25,40 @@ def policy_evaluation(
     # transition[s] = policy[s] @ mdp.P[s] for each current state s
     # (A,) @ (A, S) -> (S,) [S: next-state axis]
     transition = np.einsum("sa,san->sn", policy, mdp.P)  # (S, S) [state, next state]
-    continuation = gamma * transition * (~mdp.terminal)  # (S, S)
-    values = np.zeros(mdp.num_states)
-    history, residuals = [values], []
-    for updated in policy_evaluation_sweeps(
-        rewards, continuation, values, j_truncate=None
-    ):
-        residual = float(np.max(np.abs(updated - values)))
-        if residual <= residual_tolerance:
-            break
-        residuals.append(residual)
+    return rewards, transition * (~mdp.terminal)
+
+
+def policy_evaluation(
+    rewards: NDArray,
+    continuation: NDArray,
+    initial_values: NDArray,
+    *,
+    j_truncate: int | None = None,
+    residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
+) -> tuple[list[NDArray], list[float]]:
+    """Evaluate a fixed policy by synchronous Bellman backups.
+
+    Rewards and initial values have shape (S,) and continuation has shape (S, S).
+    With a truncation length, perform exactly that many sweeps. With None,
+    stop at the first value vector whose Bellman residual meets the tolerance.
+
+    Return the history including the initial value, and the residual checks
+    performed in convergence mode, including the check at the final value.
+    """
+    values = initial_values
+    history, residual_checks = [values], []
+    sweeps = count() if j_truncate is None else range(j_truncate)
+    for _ in sweeps:
+        updated = bellman_backup(rewards, continuation, values)
+        if j_truncate is None:
+            residual = float(np.max(np.abs(updated - values)))
+            residual_checks.append(residual)
+            if residual <= residual_tolerance:
+                break
         values = updated
         history.append(values)
 
-    return np.asarray(history), np.asarray(residuals), residual
+    return history, residual_checks
 
 
 def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
@@ -75,20 +67,11 @@ def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArra
     gamma=1 is supported for proper episodic policies; singular continuing
     systems raise NumPy's LinAlgError instead of manufacturing a solution.
     """
-    # S = mdp.num_states, A = mdp.num_actions
-    # policy, mdp.expected_rewards: (S, A)
-    # mdp.P: (S, A, S) [state, action, next state]
-    # mdp.terminal: (S,) [next state]
-    policy = np.asarray(policy, dtype=float)
-    # transition[s] = policy[s] @ mdp.P[s] for each current state s
-    # (A,) @ (A, S) -> (S,) [S: next-state axis]
-    transition = np.einsum("sa,san->sn", policy, mdp.P)  # (S, S) [state, next state]
-    transition = transition * (~mdp.terminal)[None, :]
-    reward = (policy * mdp.expected_rewards).sum(axis=1)
-    # v = reward + (gamma * transition) @ v
-    # (I - gamma * transition) @ v = reward, I = np.eye(S)
+    rewards, transition = policy_model(mdp, np.asarray(policy, dtype=float))
+    # v = rewards + (gamma * transition) @ v
+    # (I - gamma * transition) @ v = rewards, I = np.eye(S)
     # (S, S) @ (S,) -> (S,)
-    return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, reward)
+    return np.linalg.solve(np.eye(mdp.num_states) - gamma * transition, rewards)
 
 
 def policy_improvement(
@@ -170,16 +153,14 @@ def truncated_policy_iteration(
         policy_rewards = action_rewards[states, actions]  # (S,)
         policy_continuation = action_continuation[states, actions]  # (S, S)
         # 1 saved sweep + (j_truncate - 1) more sweeps under pi_{k+1}
-        history.append(first_sweep)
-        history.extend(
-            policy_evaluation_sweeps(
-                policy_rewards,
-                policy_continuation,
-                first_sweep,
-                j_truncate=j_truncate - 1,
-            )
+        evaluation_history, _ = policy_evaluation(
+            policy_rewards,
+            policy_continuation,
+            first_sweep,
+            j_truncate=j_truncate - 1,
         )
-        values = history[-1]  # (S,) [v_{k+1}]
+        history.extend(evaluation_history)
+        values = evaluation_history[-1]  # (S,) [v_{k+1}]
 
         # Improve from v_{k+1} to pi_{k+2} for the next evaluation.
         actions, first_sweep = policy_improvement(
