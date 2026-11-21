@@ -20,26 +20,21 @@ def policy_evaluation(
     policy: NDArray,
     gamma: float,
     *,
-    max_sweeps: int | None = None,
-    residual_tolerance: float | None = None,
+    residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
 ) -> tuple[NDArray, NDArray, float]:
-    """Return value history, sweep residuals, and the final fixed-policy residual.
+    """Evaluate a fixed policy until its Bellman residual meets the tolerance.
 
-    When neither stopping criterion is supplied, use a residual tolerance of 1e-12.
+    Return the value history, sweep residuals, and the final residual.
     """
-    if max_sweeps is None and residual_tolerance is None:
-        residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
     transition = np.einsum("sa,san->sn", policy, mdp.P)
     continuation = gamma * transition * (~mdp.terminal)  # (S, S)
     values = np.zeros(mdp.num_states)
     history, residuals = [values], []
-    for sweep in count():
+    while True:
         updated = bellman_backup(rewards, continuation, values)
         residual = float(np.max(np.abs(updated - values)))
-        if (max_sweeps is not None and sweep >= max_sweeps) or (
-            residual_tolerance is not None and residual <= residual_tolerance
-        ):
+        if residual <= residual_tolerance:
             break
         residuals.append(residual)
         values = updated
