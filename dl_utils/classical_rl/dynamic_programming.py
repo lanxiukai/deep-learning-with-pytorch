@@ -33,36 +33,42 @@ def policy_evaluation(
     continuation: NDArray,
     initial_values: NDArray,
     *,
-    j_truncate: int | None = None,
-    residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
-) -> tuple[list[NDArray], list[float]]:
-    """Evaluate a fixed policy by synchronous Bellman backups.
+    j_truncate: int = 1,
+) -> list[NDArray]:
+    """Perform j_truncate synchronous backups under a fixed policy.
 
     Rewards and initial values have shape (S,) and continuation has shape (S, S).
-    With a truncation length, perform exactly that many sweeps. With None,
-    stop at the first value vector whose Bellman residual meets the tolerance.
-
-    Return the history including the initial value, and the residual checks
-    performed in convergence mode, including the check at the final value.
+    Return the value history including the initial value.
     """
     # rewards, initial_values: (S,) [state]
     # continuation: (S, S) [state, next state]
     values = initial_values
-    history, residual_checks = [values], []  # v_0, scalar checks in convergence mode
-    # Residual-based or fixed-count sweeps
-    sweeps = count() if j_truncate is None else range(j_truncate)
-    for _ in sweeps:
+    history = [values]
+    for _ in range(j_truncate):
         # (S,) + (S, S) @ (S,) -> (S,)
-        updated = bellman_backup(rewards, continuation, values)
-        if j_truncate is None:
-            residual = float(np.max(np.abs(updated - values)))  # ||T_pi v - v||_inf
-            residual_checks.append(residual)
-            if residual <= residual_tolerance:
-                break  # history[-1] within tolerance
-        values = updated
+        values = bellman_backup(rewards, continuation, values)
         history.append(values)
 
-    return history, residual_checks
+    return history
+
+
+def evaluate_policy_to_convergence(
+    rewards: NDArray,
+    continuation: NDArray,
+    initial_values: NDArray,
+    *,
+    residual_tolerance: float = _DEFAULT_RESIDUAL_TOLERANCE,
+) -> tuple[list[NDArray], list[float], float]:
+    """Repeat single-sweep policy evaluation until the residual meets the tolerance."""
+    history, residuals = [initial_values], []
+    while True:
+        values = history[-1]
+        updated = policy_evaluation(rewards, continuation, values)[-1]
+        residual = float(np.max(np.abs(updated - values)))  # ||T_pi v - v||_inf
+        if residual <= residual_tolerance:
+            return history, residuals, residual
+        history.append(updated)
+        residuals.append(residual)
 
 
 def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
@@ -157,7 +163,7 @@ def truncated_policy_iteration(
         policy_rewards = action_rewards[states, actions]  # (S,)
         policy_continuation = action_continuation[states, actions]  # (S, S)
         # 1 saved sweep + (j_truncate - 1) more sweeps under pi_{k+1}
-        evaluation_history, _ = policy_evaluation(
+        evaluation_history = policy_evaluation(
             policy_rewards,
             policy_continuation,
             first_sweep,

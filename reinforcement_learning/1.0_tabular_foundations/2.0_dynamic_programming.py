@@ -13,8 +13,8 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import (
     bellman_backup,
+    evaluate_policy_to_convergence,
     exact_policy_value,
-    policy_evaluation,
     policy_model,
     truncated_policy_iteration,
 )
@@ -37,11 +37,9 @@ def evaluate_uniform_policy(mdp, gamma):
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, gamma)
     rewards, transition = policy_model(mdp, policy)
-    history, residual_checks = policy_evaluation(
+    history, residuals, final_residual = evaluate_policy_to_convergence(
         rewards, gamma * transition, np.zeros(mdp.num_states)
     )
-    residuals = residual_checks[:-1]
-    final_residual = residual_checks[-1]
     data = {
         "policy": policy,
         "exact": exact,
