@@ -45,16 +45,20 @@ def policy_evaluation(
     Return the history including the initial value, and the residual checks
     performed in convergence mode, including the check at the final value.
     """
+    # rewards, initial_values: (S,) [state]
+    # continuation: (S, S) [state, next state]
     values = initial_values
-    history, residual_checks = [values], []
+    history, residual_checks = [values], []  # v_0, scalar checks in convergence mode
+    # Residual-based or fixed-count sweeps
     sweeps = count() if j_truncate is None else range(j_truncate)
     for _ in sweeps:
+        # (S,) + (S, S) @ (S,) -> (S,)
         updated = bellman_backup(rewards, continuation, values)
         if j_truncate is None:
-            residual = float(np.max(np.abs(updated - values)))
+            residual = float(np.max(np.abs(updated - values)))  # ||T_pi v - v||_inf
             residual_checks.append(residual)
             if residual <= residual_tolerance:
-                break
+                break  # history[-1] within tolerance
         values = updated
         history.append(values)
 
