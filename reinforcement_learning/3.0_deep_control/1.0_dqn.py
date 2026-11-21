@@ -1,15 +1,5 @@
-"""DQN/Double DQN mainline with explicitly selectable retained extensions.
+"""7.3a. Compare DQN and Double DQN at matched interaction and learner budgets."""
 
-Input: finite-horizon DiscreteBalance and constants below. Output: real learning
-curves, initial/post-load independent evaluations, replay/checkpoints and costs.
-CPU PyTorch; no data download. Resume only at declared episode boundaries.
-Current reading: 7.3a, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
-Dueling/PER remain code extensions, mapped in current 7.1 section6.1. Their
-removed tutorial sections are pinned historically at ai-notebooks@16ff2bc,
-7.3a sections3.2-3.3.
-"""
-
-import time
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +7,7 @@ import torch
 from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.discrete_training import train_dqn_episode
+from dl_utils.deep_rl.discrete_training import train_dqn_phase
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import DiscreteQ
@@ -27,10 +17,10 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/dqn"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/dqn_ddqn"
 SEEDS = (7, 19)
-NUM_EPISODES = 100
-RESUME_EPISODES = 2
+TRAIN_STEPS = 6000
+RESUME_STEPS = 128
 HORIZON = 80
 HIDDEN_DIM = 64
 GAMMA = 0.98
@@ -39,29 +29,17 @@ BATCH_SIZE = 64
 REPLAY_CAPACITY = 10000
 WARMUP = 256
 UPDATE_EVERY = 2
-TARGET_INTERVAL = 100  # Learner updates, including resumed updates.
-EPSILON_DECAY_EPISODES = 60
+TARGET_INTERVAL = 100  # Learner updates.
+EPSILON_DECAY_STEPS = 3600
 EVALUATION_EPISODES = 10
-THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
-HISTORICAL_EXTENSION_REF = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
-EXTENSION_VARIANTS = {
-    "dueling_ddqn": {"double": True, "dueling": True, "per": False},
-    "per_ddqn": {"double": True, "dueling": False, "per": True},
-    "dueling_per_ddqn": {"double": True, "dueling": True, "per": True},
-}
-# Add selected EXTENSION_VARIANTS entries here to run retained mechanisms.
-VARIANTS = {
-    "dqn": {"double": False, "dueling": False, "per": False},
-    "ddqn": {"double": True, "dueling": False, "per": False},
-}
 
 
-def new_objects(flags):
-    online = DiscreteQ(3, 3, HIDDEN_DIM, dueling=flags["dueling"])
-    target = make_target(online)
-    optimizer = torch.optim.Adam(online.parameters(), lr=LEARNING_RATE)
-    replay = ReplayBuffer(REPLAY_CAPACITY, 3, discrete=True, prioritized=flags["per"])
-    return online, target, optimizer, replay
+def new_objects():
+    online = DiscreteQ(3, 3, HIDDEN_DIM)
+    models = {"online": online, "target": make_target(online)}
+    optimizers = {"q": torch.optim.Adam(online.parameters(), lr=LEARNING_RATE)}
+    replay = ReplayBuffer(REPLAY_CAPACITY, DiscreteBalance.observation_dim)
+    return models, optimizers, replay
 
 
 def main():
@@ -69,13 +47,10 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
-            "theory_ref": THEORY_REF,
-            "theory": "7.3a DQN/DDQN mainline; retained extensions are map-only in 7.1 section6.1",
-            "available_extension_variants": EXTENSION_VARIANTS,
-            "historical_extension_ref": HISTORICAL_EXTENSION_REF,
+            "theory": "7.3a-dqn-double-dqn.md",
             "seeds": SEEDS,
-            "episodes": NUM_EPISODES,
-            "resume_episodes": RESUME_EPISODES,
+            "train_steps": TRAIN_STEPS,
+            "resume_steps": RESUME_STEPS,
             "horizon": HORIZON,
             "hidden_dim": HIDDEN_DIM,
             "gamma": GAMMA,
@@ -85,198 +60,142 @@ def main():
             "warmup": WARMUP,
             "update_every": UPDATE_EVERY,
             "target_interval_updates": TARGET_INTERVAL,
-            "epsilon_decay_episodes": EPSILON_DECAY_EPISODES,
-            "variants": VARIANTS,
+            "epsilon_decay_steps": EPSILON_DECAY_STEPS,
             "evaluation_episodes": EVALUATION_EPISODES,
-            "PER": {
-                "alpha": 0.6,
-                "beta": "linear .4 to1 over training episodes",
-                "weights": "normalized by replay-global maximum",
-            },
         },
         sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/deep_rl/discrete_training.py"),
-            Path("dl_utils/deep_rl/evaluation.py"),
-            Path("dl_utils/deep_rl/networks.py"),
-            Path("dl_utils/deep_rl/__init__.py"),
-            Path("dl_utils/deep_rl/environments.py"),
-            Path("dl_utils/deep_rl/targets.py"),
-            Path("dl_utils/deep_rl/recurrent.py"),
-            Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/deep_rl/replay.py"),
-            Path("dl_utils/deep_rl/distributional.py"),
+            Path(__file__),
+            *(
+                Path(f"dl_utils/deep_rl/{name}.py")
+                for name in (
+                    "discrete_training",
+                    "evaluation",
+                    "networks",
+                    "environments",
+                    "targets",
+                    "checkpointing",
+                    "replay",
+                )
+            ),
             Path("dl_utils/training/experiment_reporting.py"),
             Path("dl_utils/filesystem/directories.py"),
         ],
         project_root=PROJECT_ROOT,
     )
-    histories, final_scores, initial_scores, records = {}, {}, {}, []
-    for label, flags in VARIANTS.items():
-        histories[label], final_scores[label], initial_scores[label] = [], [], []
-        for seed in SEEDS:
-            started = time.perf_counter()
+
+    def factory():
+        return DiscreteBalance(HORIZON)
+
+    records, scores = [], {"dqn": [], "ddqn": []}
+    for method, method_scores in scores.items():
+        for seed in tqdm(SEEDS, desc=method, unit="run"):
             torch.manual_seed(seed)
-            action_rng, replay_rng = (
-                np.random.default_rng(seed + 1000),
-                np.random.default_rng(seed + 2000),
-            )
-            rngs = {"actions": action_rng, "replay": replay_rng}
-            online, target, optimizer, replay = new_objects(flags)
-            env_factory = lambda: DiscreteBalance(HORIZON)
-            evaluation_seeds = np.arange(EVALUATION_EPISODES) + 900000 + seed * 100
+            rngs = {
+                "actions": np.random.default_rng(seed + 1000),
+                "replay": np.random.default_rng(seed + 2000),
+            }
+            models, optimizers, replay = new_objects()
+            eval_seeds = np.arange(EVALUATION_EPISODES) + 900000 + 100 * seed
             initial = evaluate_policy(
-                env_factory, greedy_discrete(online), evaluation_seeds, gamma=GAMMA
+                factory, greedy_discrete(models["online"]), eval_seeds, gamma=GAMMA
             )
-            online.train()
             counters = {
-                "episodes": 0,
                 "environment_steps": 0,
+                "episodes": 0,
                 "updates": 0,
                 "target_copies": 1,
             }
-            returns, losses, resumed_updates = [], [], 0
-            run_dir = output / f"{label}_seed{seed}"
+            run_dir = output / f"{method}_seed{seed}"
             run_dir.mkdir()
-            for episode in tqdm(
-                range(NUM_EPISODES + RESUME_EPISODES),
-                desc=f"DQN seed={seed}",
-                unit="episode",
+            all_rewards, all_losses = [], []
+            updates_before = 0
+            for filename, steps in (
+                ("training.pth", TRAIN_STEPS),
+                ("final.pth", RESUME_STEPS),
             ):
-                resumed_updates = train_dqn_episode(
-                    env_factory,
-                    seed,
-                    episode,
-                    flags,
-                    online,
-                    target,
-                    optimizer,
+                models["online"].train()
+                updates_before = counters["updates"]
+                rewards, losses = train_dqn_phase(
+                    factory,
+                    models["online"],
+                    models["target"],
+                    optimizers["q"],
                     replay,
-                    action_rng,
-                    replay_rng,
+                    rngs,
                     counters,
-                    returns,
-                    losses,
-                    resumed_updates,
+                    double=method == "ddqn",
+                    seed=seed,
+                    steps=steps,
                     batch_size=BATCH_SIZE,
-                    epsilon_decay_episodes=EPSILON_DECAY_EPISODES,
                     gamma=GAMMA,
-                    num_episodes=NUM_EPISODES,
-                    target_interval=TARGET_INTERVAL,
-                    update_every=UPDATE_EVERY,
                     warmup=WARMUP,
+                    update_every=UPDATE_EVERY,
+                    target_interval=TARGET_INTERVAL,
+                    epsilon_decay_steps=EPSILON_DECAY_STEPS,
                 )
-                if counters["episodes"] == NUM_EPISODES:
-                    save_checkpoint(
-                        run_dir / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        counters=counters,
-                        boundary="episode",
-                        rngs=rngs,
-                        replay=replay,
-                        extra={"variant": flags, "seed": seed},
-                    )
-                    # Fresh objects prove restoration, then the loop performs real updates.
-                    online, target, optimizer, replay = new_objects(flags)
-                    restored = load_checkpoint(
-                        run_dir / "training.pth",
-                        models={"online": online, "target": target},
-                        optimizers={"q": optimizer},
-                        boundary="episode",
-                        rngs=rngs,
-                        replay=replay,
-                    )
-                    counters = restored["counters"]
-            save_checkpoint(
-                run_dir / "final.pth",
-                models={"online": online, "target": target},
-                optimizers={"q": optimizer},
-                counters=counters,
-                boundary="episode",
-                rngs=rngs,
-                replay=replay,
-                extra={"variant": flags, "seed": seed},
-            )
-            online, target, optimizer, replay = new_objects(flags)
-            load_checkpoint(
-                run_dir / "final.pth",
-                models={"online": online, "target": target},
-                optimizers={"q": optimizer},
-                boundary="episode",
-                rngs=rngs,
-                replay=replay,
-            )
+                all_rewards.extend(rewards)
+                all_losses.extend(losses)
+                path = run_dir / filename
+                save_checkpoint(
+                    path,
+                    models=models,
+                    optimizers=optimizers,
+                    replay=replay,
+                    rngs=rngs,
+                    counters=counters,
+                    boundary="update",
+                    extra={"variant": method, "seed": seed},
+                )
+                models, optimizers, replay = new_objects()
+                state = load_checkpoint(
+                    path,
+                    models=models,
+                    optimizers=optimizers,
+                    replay=replay,
+                    rngs=rngs,
+                    boundary="update",
+                )
+                counters = state["counters"]
+
             final = evaluate_policy(
-                env_factory,
-                greedy_discrete(online),
-                evaluation_seeds + 100000,
+                factory,
+                greedy_discrete(models["online"]),
+                eval_seeds + 100000,
                 gamma=GAMMA,
             )
-            histories[label].append(returns)
-            initial_scores[label].append([float(initial["returns"].mean())])
-            final_scores[label].append([float(final["returns"].mean())])
+            mean = float(final["returns"].mean())
+            method_scores.append([mean])
             np.savez_compressed(
                 run_dir / "records.npz",
                 allow_pickle=False,
-                training_returns=returns,
-                losses=losses,
+                rewards=all_rewards,
+                losses=all_losses,
                 **{f"initial_{k}": v for k, v in initial.items()},
                 **{f"final_{k}": v for k, v in final.items()},
             )
             records.append(
                 {
-                    "variant": label,
+                    "variant": method,
                     "seed": seed,
                     **counters,
-                    "resumed_updates": resumed_updates,
+                    "resumed_updates": counters["updates"] - updates_before,
                     "evaluation_steps": int(
                         initial["lengths"].sum() + final["lengths"].sum()
                     ),
-                    "seconds": time.perf_counter() - started,
                     "initial_mean": float(initial["returns"].mean()),
-                    "loaded_final_mean": float(final["returns"].mean()),
+                    "loaded_final_mean": mean,
                 }
             )
-            print(records[-1], flush=True)
     save_report(
         output,
-        {k: np.asarray(v) for k, v in histories.items()},
-        steps=np.arange(1, NUM_EPISODES + RESUME_EPISODES + 1),
-        xlabel="Completed training episodes",
-        ylabel="Realized training reward",
-        title="Selected DQN comparisons on finite-horizon balance",
-        name="training",
-    )
-    save_report(
-        output,
-        {k: np.asarray(v) for k, v in final_scores.items()},
-        steps=np.array([NUM_EPISODES + RESUME_EPISODES]),
-        xlabel="Fixed episode budget including resumed phase",
-        ylabel="Independent post-load greedy reward",
-        title="DQN: all training seeds retained",
+        {name: np.asarray(values) for name, values in scores.items()},
+        steps=np.array([TRAIN_STEPS + RESUME_STEPS]),
+        xlabel="Real training transitions",
+        ylabel="Independent greedy episode return",
+        title="DQN and Double DQN",
         name="evaluation",
     )
-    write_json(
-        output / "protocol.json",
-        {
-            "status": "complete",
-            "theory_ref": THEORY_REF,
-            "torch": torch.__version__,
-            "records": records,
-            "initial_scores": initial_scores,
-            "resume_boundary": "episode; fresh explicitly seeded reset",
-            "seed_recipe": {
-                "torch_initialization": "seed",
-                "actions": "seed+1000",
-                "replay": "seed+2000",
-                "environment": "seed*10000+episode",
-                "initial_evaluation": "900000+100*seed+episode",
-                "final_evaluation": "1000000+100*seed+episode",
-            },
-            "interpretation": "Independent trained seeds; evaluation episodes aggregate within seed; no general ranking claim.",
-        },
-    )
+    write_json(output / "protocol.json", {"status": "complete", "records": records})
     print(output)
     return output
 

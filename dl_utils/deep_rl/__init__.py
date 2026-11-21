@@ -1,1 +1,1 @@
-"""Deep RL environments, distributions, replay and update primitives."""
+"""Discrete value learning and on-policy actor-critic experiments."""

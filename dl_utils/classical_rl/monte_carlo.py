@@ -12,6 +12,19 @@ from dl_utils.classical_rl.tabular_updates import (
 )
 
 
+def sample_prediction_episode(mdp, policy, action_rng, transition_rng):
+    """Sample a complete episode of a proper fixed policy, including its terminal state."""
+    states, rewards = [mdp.start_state], []
+    while True:
+        state = states[-1]
+        action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
+        successor, reward, terminated = mdp.sample(state, action, transition_rng)
+        states.append(successor)
+        rewards.append(reward)
+        if terminated:
+            return states, rewards
+
+
 def run_mc_prediction(
     mdp,
     policy,
@@ -37,15 +50,10 @@ def run_mc_prediction(
         values = {name: np.zeros(mdp.num_states) for name in methods}
         counts = {name: np.zeros(mdp.num_states, dtype=int) for name in methods}
         for episode in range(num_episodes):
-            state, terminated = mdp.start_state, False
-            states, rewards = [], []
-            # This proper finite walk terminates almost surely. No cap is
-            # converted into an artificial zero-tail Monte Carlo episode.
-            while not terminated:
-                states.append(state)
-                action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                state, reward, terminated = mdp.sample(state, action, reward_rng)
-                rewards.append(reward)
+            trajectory, rewards = sample_prediction_episode(
+                mdp, policy, action_rng, reward_rng
+            )
+            states = trajectory[:-1]
             targets = discounted_returns(rewards, gamma)
             for name, first_visit in methods.items():
                 for time in visit_indices(states, first_visit=first_visit):
@@ -59,7 +67,7 @@ def run_mc_prediction(
                 )
             lengths[run, episode] = len(rewards)
             returns[run, episode] = targets[0]
-            terminal_states[run, episode] = state
+            terminal_states[run, episode] = trajectory[-1]
         for name in methods:
             tables.setdefault(f"{name}_values", []).append(values[name].copy())
             tables.setdefault(f"{name}_counts", []).append(counts[name].copy())

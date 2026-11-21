@@ -1,10 +1,6 @@
 """Retained fixed-data LSTD/TD prediction and LSPI versus tabular FQI control.
 
-Historical formula reference: reading-guide commit
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2g-value-learning.md section 2.4
-and 7.2h-batch-value-learning.md sections 2–4. The a9023af curriculum gives
-LSTD/LSPI/FQI map references in 7.1 section 6.1; this existing comparison is
-retained as an extension, without a separate tutorial or implementation task.
+See 7.1-rl-technical-map.md#other-value-and-policy-methods.
 The three-state/two-action task shares the linear-prediction base's
 feature idea and adds a real control choice. Collect once; fit only fixed data.
 Exact model values are evaluation references, never training labels. CPU NumPy;
@@ -45,8 +41,6 @@ FQI_TOLERANCE = 1e-8
 EVALUATION_EPISODES = 20
 EVALUATION_STEPS = 100
 SEED = 42
-CURRICULUM_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
-HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def make_task():
@@ -101,11 +95,7 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_steps": EVALUATION_STEPS,
             "seed": SEED,
-            "curriculum_commit": CURRICULUM_COMMIT,
-            "curriculum_scope": "Retained extension; current map reference is 7.1 section 6.1, without an implementation task",
-            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
-            "historical_theory_reference_role": "Historical formula reference for LSTD, LSPI and FQI",
-            "historical_theory_sections": "7.2g-value-learning.md section 2.4; 7.2h-batch-value-learning.md sections 2–4",
+            "reading": "7.1-rl-technical-map.md#other-value-and-policy-methods",
             "roles": "Known model defines the teaching environment and stationary collection initial distribution, plus independent oracle references; all fitting uses only fixed sampled transitions. The SAME uniform-policy data support state-value prediction and LSPI/FQI with separately declared features.",
             "seed_recipe": "make_rngs(seed,run,8200) collection; PCG64 SeedSequence(seed,spawn_key=(run,8200,2)) fixed-data TD permutations; independent evaluation ids18200/18201",
         },
@@ -254,11 +244,7 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "curriculum_commit": CURRICULUM_COMMIT,
-            "curriculum_scope": "Retained extension; current map reference is 7.1 section 6.1, without an implementation task",
-            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
-            "historical_theory_reference_role": "Historical formula reference for LSTD, LSPI and FQI",
-            "historical_theory_sections": "7.2g-value-learning.md section 2.4; 7.2h-batch-value-learning.md sections 2–4",
+            "reading": "7.1-rl-technical-map.md#other-value-and-policy-methods",
             "counters": counters,
             "all_runs_retained": True,
             "fixed_data": "Immutable after collection; no model-generated or evaluation transition enters fitting",

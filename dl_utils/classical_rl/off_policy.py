@@ -1,11 +1,7 @@
 """Off-policy multistep Q targets and same-data tabular prediction.
 
-Historical formula reference: reading-guide commit
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md sections 5–6
-(retained extension). The a9023af curriculum keeps on-policy multistep methods
-and traces as the shared foundation; these off-policy operators remain available
-without becoming implementation tasks. Ordinary sampled-bootstrap IS and
-expected-residual trace operators are different estimators.
+The off-policy extension to 7.2e compares sampled-bootstrap importance
+sampling and expected-residual traces on the same behavior fragments.
 """
 
 from time import perf_counter

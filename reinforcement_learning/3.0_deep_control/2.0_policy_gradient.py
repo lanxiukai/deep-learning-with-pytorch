@@ -1,11 +1,7 @@
-"""Full-return REINFORCE, prior baseline and one-step advantage actor-critic.
+"""7.3b. Compare full-return REINFORCE, a learned baseline, one-step AC and synchronous A2C.
 
-Input: one true finite-horizon balance task; output: real learning/evaluation,
-checkpoint reload/resumed updates, losses and counters. CPU PyTorch only.
-REINFORCE uses gamma^t and episode-summed loss; baseline is frozen before fit.
-The historical key "a2c" names this single-environment online one-step method;
-it is not a synchronous multi-environment multistep implementation.
-Current reading: 7.3b, ai-notebooks@a9023afa71ebca097dffabf786d770534a16848c.
+A2C collects up to ROLLOUT_STEPS from each active environment before one joint
+update. All four methods train on the same episode seeds and evaluation task.
 """
 
 import time
@@ -19,16 +15,18 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
-from dl_utils.deep_rl.policy_gradient import train_policy_gradient_episode
+from dl_utils.deep_rl.policy_gradient import train_policy_gradient_batch
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/policy_gradient"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/policy_gradient_comparison"
 SEEDS = (7, 19)
-METHODS = ("reinforce", "reinforce_baseline", "a2c")
+METHODS = ("reinforce", "reinforce_baseline", "ac_one_step", "a2c_sync")
+NUM_ENVS = 4
+ROLLOUT_STEPS = 5
 NUM_EPISODES = 150
-RESUME_EPISODES = 2
+RESUME_EPISODES = 4
 HORIZON = 80
 HIDDEN_DIM = 64
 GAMMA = 0.98
@@ -36,7 +34,7 @@ ACTOR_LR = 5e-4
 VALUE_LR = 1e-3
 VALUE_FIT_STEPS = 5
 EVALUATION_EPISODES = 10
-THEORY_REF = "a9023afa71ebca097dffabf786d770534a16848c"
+THEORY_REF = "197aa92a3a6387b0545ca938142d81e8105c3255"
 
 
 def new_objects(method):
@@ -56,7 +54,7 @@ def main():
         OUTPUT_DIR,
         {
             "theory_ref": THEORY_REF,
-            "theory": "7.3b REINFORCE, learned baseline and one-step advantage actor-critic",
+            "theory": "7.3b REINFORCE, baseline, one-step AC and synchronous multistep A2C",
             "seeds": SEEDS,
             "methods": METHODS,
             "episodes": NUM_EPISODES,
@@ -70,7 +68,8 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "objective": "Initial-state discounted finite-task return; gamma^t time weights; MC loss sums within each episode",
             "baseline_timing": "Freeze prior value predictions before current return fitting; actor updated before critic fits current episode",
-            "historical_method_key": "a2c means single-environment online one-step advantage actor-critic; synchronous multienvironment multistep A2C is not implemented",
+            "a2c_environments": NUM_ENVS,
+            "a2c_fragment_steps": ROLLOUT_STEPS,
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
@@ -80,10 +79,8 @@ def main():
             Path("dl_utils/deep_rl/__init__.py"),
             Path("dl_utils/deep_rl/environments.py"),
             Path("dl_utils/deep_rl/targets.py"),
-            Path("dl_utils/deep_rl/recurrent.py"),
             Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/deep_rl/replay.py"),
-            Path("dl_utils/deep_rl/distributional.py"),
+            Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/training/experiment_reporting.py"),
             Path("dl_utils/filesystem/directories.py"),
         ],
@@ -115,27 +112,40 @@ def main():
             run_dir.mkdir()
             returns, actor_losses, value_losses = [], [], []
             updates_at_restore = 0
-            for episode in tqdm(
-                range(NUM_EPISODES + RESUME_EPISODES),
-                desc=f"{method} seed={seed}",
-                unit="episode",
+            group_size = NUM_ENVS if method == "a2c_sync" else 1
+            for phase_start, phase_size in (
+                (0, NUM_EPISODES),
+                (NUM_EPISODES, RESUME_EPISODES),
             ):
-                train_policy_gradient_episode(
-                    factory,
-                    seed,
-                    episode,
-                    method,
-                    actor,
-                    value,
-                    optimizers,
-                    counters,
-                    returns,
-                    actor_losses,
-                    value_losses,
-                    gamma=GAMMA,
-                    value_fit_steps=VALUE_FIT_STEPS,
-                )
-                if counters["episodes"] == NUM_EPISODES:
+                for first in tqdm(
+                    range(phase_start, phase_start + phase_size, group_size),
+                    desc=f"{method} seed={seed}",
+                    unit="batch",
+                ):
+                    last = min(first + group_size, phase_start + phase_size)
+                    episode_seeds = range(seed * 10000 + first, seed * 10000 + last)
+                    scores_batch, lengths, actor_batch, value_batch = (
+                        train_policy_gradient_batch(
+                            factory,
+                            episode_seeds,
+                            method,
+                            actor,
+                            value,
+                            optimizers,
+                            gamma=GAMMA,
+                            rollout_steps=ROLLOUT_STEPS,
+                            value_fit_steps=VALUE_FIT_STEPS,
+                        )
+                    )
+                    returns.extend(scores_batch)
+                    actor_losses.extend(actor_batch)
+                    value_losses.extend(value_batch)
+                    counters["episodes"] += len(lengths)
+                    counters["environment_steps"] += int(lengths.sum())
+                    counters["updates"] += len(actor_batch)
+                    counters["actor_updates"] += len(actor_batch)
+                    counters["value_updates"] += len(value_batch)
+                if phase_start == 0:
                     save_checkpoint(
                         run_dir / "training.pth",
                         models=models,
@@ -206,7 +216,7 @@ def main():
         steps=np.arange(1, NUM_EPISODES + RESUME_EPISODES + 1),
         xlabel="Complete training episodes",
         ylabel="Realized episode reward",
-        title="Policy gradient: full return versus one-step bootstrap",
+        title="Policy gradient with full, one-step and multistep returns",
         name="training",
     )
     save_report(
@@ -227,7 +237,11 @@ def main():
             "records": records,
             "seed_recipe": "torch=seed; episode reset=seed*10000+episode; independent initial/final evaluation=800000/900000+100*seed+episode",
             "baseline": "Prior value snapshot, never fitted to current episode before actor weights",
-            "a2c": "Historical key: single-environment online one-step advantage actor-critic; old critic signal, critic then actor, gamma^t; no synchronous multienvironment multistep implementation",
+            "methods": {
+                "ac_one_step": "One environment, one TD update per step (historically saved as a2c)",
+                "a2c_sync": "One joint actor and critic update per batch of multistep fragments",
+            },
+            "training_budget": "Matched complete episodes; environment steps and optimizer updates recorded per run",
         },
     )
     print(output)

@@ -22,9 +22,7 @@ environment or dependency workflow.
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
 | [classical_rl/](classical_rl/) | NumPy tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [tabular_updates.py](classical_rl/tabular_updates.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
-| [deep_rl/](deep_rl/) | Neural control, recurrent/goal/cooperative tasks and replay, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [recurrent.py](deep_rl/recurrent.py), [goal_replay.py](deep_rl/goal_replay.py), and [cooperative.py](deep_rl/cooperative.py) |
-| [policy_learning/](policy_learning/) | Demonstrations and fixed logs, imitation/offline objectives, normalized policies and diffusion/flow policy components | [datasets.py](policy_learning/datasets.py), [imitation.py](policy_learning/imitation.py), [offline_losses.py](policy_learning/offline_losses.py), [generative_networks.py](policy_learning/generative_networks.py), and [sampling.py](policy_learning/sampling.py) |
-| [model_based_rl/](model_based_rl/) | Probabilistic models/MPC, synthetic replay, Dreamer and known-rule self-play components | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [dreamer_model.py](model_based_rl/dreamer_model.py), [game_search.py](model_based_rl/game_search.py), and [self_play.py](model_based_rl/self_play.py) |
+| [deep_rl/](deep_rl/) | DQN/DDQN, policy gradients, A2C and PPO | [discrete_training.py](deep_rl/discrete_training.py), [policy_gradient.py](deep_rl/policy_gradient.py), [targets.py](deep_rl/targets.py) |
 | [runtime/](runtime/), [training/](training/) | Devices, precision, checkpoints, metrics, and optimization | [precision.py](training/precision.py), [checkpoints.py](training/checkpoints.py), [metrics.py](training/metrics.py), and [history.py](training/history.py) |
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
@@ -35,16 +33,9 @@ environment or dependency workflow.
   termination. Experiment support handles seed setup, progress, output paths,
   persistence, and plotting.
 
-- The four RL theme packages remain flat. The
-  [lesson navigation](../README.md#reinforcement-learning) separately organizes
-  six teaching topics and the `ai-notebooks@a9023af` theory scope: classical
-  small experiments, DQN/DDQN, policy gradients/AC and GAE/PPO, with independent
-  SAC, same-log BC/IQL and small-board search/self-play options. Model learning,
-  MPC/CEM and Dreamer refer to A1; Diffusion Policy refers to A2. There is no
-  umbrella `rl/` package or production import of a numbered lesson. Existing
-  extensions remain supported without turning map-only methods into pending
-  implementation tasks. Removed tutorials are identified as pinned historical
-  references in the relevant source comments.
+- The [lesson guide](../README.md#reinforcement-learning) maps the numbered
+  experiments to the 7.1a implementation plan. Numbered scripts own task settings
+  and output paths. Shared modules can run without the reading-guide repository.
 
 - [classical_rl/](classical_rl/) contains the NumPy problem models and algorithms
   behind the classical lessons. [tabular.py](classical_rl/tabular.py) defines
@@ -64,60 +55,17 @@ environment or dependency workflow.
   linear TD. [batch_value_learning.py](classical_rl/batch_value_learning.py)
   groups LSTD, LSPI, and fitted Q iteration. [dyna.py](classical_rl/dyna.py) and
   [search.py](classical_rl/search.py) return per-run data for planning and
-  single-agent search. [model_based_rl/game_search.py](model_based_rl/game_search.py)
-  contains known-rule zero-sum search. The numbered lessons supply task settings,
-  show progress and save the returned data and figures using the reporting and
-  plotting helpers. [experiment_support.py](classical_rl/experiment_support.py)
-  builds independent NumPy streams and writes Dyna run archives.
+  single-agent search. Uniform rollout and UCT share the simulator, budget and
+  edge backup. The MC and linear prediction lessons both use
+  [complete episodes](classical_rl/monte_carlo.py) and
+  [discounted returns](classical_rl/tabular_updates.py).
 
-- [deep_rl/](deep_rl/) supplies the scalar, quantile and recurrent value
-  primitives alongside bounded policies and targets. Its
-  [environments.py](deep_rl/environments.py) also owns the shared delayed-cue
-  task used by DRQN and Dreamer. Goal relabeling stays explicit in
-  [goal_replay.py](deep_rl/goal_replay.py), with reward/ending definitions in
-  [goal_env.py](deep_rl/goal_env.py). Cooperative utilities and target selection
-  are grouped in [cooperative.py](deep_rl/cooperative.py); the
-  [joint replay](deep_rl/joint_replay.py) and
-  [cooperative task](deep_rl/cooperative_env.py) preserve synchronized data and
-  local-only execution. Transition, recurrent, goal and joint replay retain
-  their different semantics. [evaluation.py](deep_rl/evaluation.py) shares
-  frozen original-goal and paired-cue evaluation, with task settings and seeds
-  supplied by the entries. [goal_records.py](deep_rl/goal_records.py) saves and
-  plots the computed goal evaluation results.
-  [discrete_training.py](deep_rl/discrete_training.py),
-  [policy_gradient.py](deep_rl/policy_gradient.py),
-  [continuous_training.py](deep_rl/continuous_training.py), and
-  [cooperative_training.py](deep_rl/cooperative_training.py) implement the
-  collection and optimizer updates between the lessons' checkpoint boundaries.
-
-- [policy_learning/](policy_learning/) groups reusable data and policy
-  components for imitation, offline and generative lessons. Whole-trajectory
-  splitting and training-only normalization live in
-  [datasets.py](policy_learning/datasets.py). [dataset_io.py](policy_learning/dataset_io.py)
-  reads and writes frozen datasets. [demonstrations.py](policy_learning/demonstrations.py)
-  defines obstacle demonstrations and causal action windows.
-  [normalized_policies.py](policy_learning/normalized_policies.py) retains the
-  bounded, state-dependent Gaussian policies used by offline methods, while
-  [generative_networks.py](policy_learning/generative_networks.py) retains the
-  distinct Gaussian BC, temporal U-Net and flow/student parameterizations.
-  [checkpointing.py](policy_learning/checkpointing.py) restores the trained policies.
-  Optimizer ordering lives in [imitation_training.py](policy_learning/imitation_training.py),
-  [offline_training.py](policy_learning/offline_training.py), and
-  [generative_training.py](policy_learning/generative_training.py).
-
-- [model_based_rl/](model_based_rl/) keeps PETS/MBPO and Dreamer-specific
-  distributions, losses, replay and optimization contracts explicit. Game rules
-  are isolated in [game_rules.py](model_based_rl/game_rules.py); policy/value
-  prediction and completed-game replay are in
-  [self_play.py](model_based_rl/self_play.py). Keeping these components in one
-  package does not equate learned-dynamics control with known-rule self-play.
-  [mbpo.py](model_based_rl/mbpo.py) updates synthetic replay.
-  [mbpo_records.py](model_based_rl/mbpo_records.py) packages transition logs,
-  checkpoint extras and reports. Numerical collection, learning and planning
-  live in [alphazero.py](model_based_rl/alphazero.py),
-  [pets_training.py](model_based_rl/pets_training.py),
-  [mbpo_training.py](model_based_rl/mbpo_training.py), and
-  [dreamer_training.py](model_based_rl/dreamer_training.py).
+- [deep_rl/](deep_rl/) implements the shared Q network, actor, critic and
+  fixed-policy evaluation. [policy_gradient.py](deep_rl/policy_gradient.py)
+  collects complete episodes or synchronous fragments and trains PPO with
+  frozen GAE labels. [replay.py](deep_rl/replay.py) samples discrete transitions
+  for DQN and Double DQN. All three deep lessons use the
+  [balance task](deep_rl/environments.py).
 
 - [training/experiment_reporting.py](training/experiment_reporting.py) prepares
   fixed result directories and saves configuration, source snapshots, raw arrays,

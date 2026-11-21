@@ -1,6 +1,6 @@
 """Expose divergence in Baird's unnormalized seven-state counterexample.
 
-Current reading at a9023af: 7.2f-value-learning.md section 4. The expected
+Reading: 7.2f-value-function-approximation.md section 4. The expected
 update is the shared classical mechanism check, not a convergence proof.
 Compare the deterministic expected update with independent sampled behavior
 chains and action importance weights. Save weight/value diagnostics, exact
@@ -25,7 +25,7 @@ NUM_STEPS = 5000
 RECORD_EVERY = 10
 SEED = 42
 INITIAL_WEIGHTS = (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 10.0, 1.0)
-THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+THEORY_COMMIT = "197aa92a3a6387b0545ca938142d81e8105c3255"
 
 
 def main():
@@ -50,7 +50,7 @@ def main():
             "rewards": 0,
             "features_normalized": False,
             "theory_commit": THEORY_COMMIT,
-            "theory_sections": "7.2f-value-learning.md section 4: Baird counterexample",
+            "theory_sections": "7.2f-value-function-approximation.md section 4: Baird counterexample",
             "theory_reference_role": "Current shared classical instability check; deterministic mean update and sampled comparison",
             "seed_recipe": "make_rngs(seed,run,81): actions chooses behavior; rewards samples upper next states and initial uniform state",
         },
@@ -125,7 +125,7 @@ def main():
             metadata={
                 "uncertainty": "One deterministic reference; independent complete sampled runs",
                 "interpretation": "Growth is an instability diagnostic, not successful optimization",
-                "feature_scaling": "Unnormalized 7.2f-value-learning.md section 4 features",
+                "feature_scaling": "Six upper states share the last feature with one lower state. Feature rows are unnormalized.",
             },
         )
     np.savez_compressed(

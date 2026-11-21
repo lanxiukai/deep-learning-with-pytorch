@@ -1,7 +1,6 @@
 """Gradient boundaries and local target/objective primitives, without loops."""
 
 import copy
-from contextlib import contextmanager
 
 import torch
 
@@ -14,16 +13,6 @@ def dqn_bootstrap(online_next, target_next, *, double):
     return target_next.max(dim=-1, keepdim=True).values
 
 
-@torch.no_grad()
-def td3_smoothed_action(target_action, normalized_noise, scale, low, high, noise_clip):
-    noise = normalized_noise.clamp(-noise_clip, noise_clip) * scale
-    return torch.maximum(torch.minimum(target_action + noise, high), low)
-
-
-def sac_bootstrap(q1, q2, log_prob, alpha):
-    return torch.minimum(q1, q2) - alpha * log_prob
-
-
 def make_target(model):
     return copy.deepcopy(model).requires_grad_(False).eval()
 
@@ -31,29 +20,6 @@ def make_target(model):
 @torch.no_grad()
 def hard_update(target, source):
     target.load_state_dict(source.state_dict())
-
-
-@torch.no_grad()
-def soft_update(target, source, tau):
-    for target_parameter, parameter in zip(
-        target.parameters(), source.parameters(), strict=True
-    ):
-        target_parameter.lerp_(parameter, tau)
-    for target_buffer, buffer in zip(target.buffers(), source.buffers(), strict=True):
-        target_buffer.copy_(buffer)
-
-
-@contextmanager
-def frozen_parameters(model):
-    parameters = list(model.parameters())
-    flags = [parameter.requires_grad for parameter in parameters]
-    try:
-        for parameter in parameters:
-            parameter.requires_grad_(False)
-        yield
-    finally:
-        for parameter, flag in zip(parameters, flags):
-            parameter.requires_grad_(flag)
 
 
 @torch.no_grad()
@@ -71,13 +37,19 @@ def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay)
     return advantage, advantage + values
 
 
+def _policy_ratio(log_prob, old_log_prob, advantage):
+    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
+        raise ValueError("Log probabilities and advantages must have identical shapes.")
+    return (log_prob - old_log_prob.detach()).exp()
+
+
 def ppo_unclipped_objective(log_prob, old_log_prob, advantage):
     """Ordinary ratio surrogate with the same frozen data as PPO-Clip."""
-    return (log_prob - old_log_prob.detach()).exp() * advantage.detach()
+    return _policy_ratio(log_prob, old_log_prob, advantage) * advantage.detach()
 
 
 def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
-    ratio = (log_prob - old_log_prob.detach()).exp()
+    ratio = _policy_ratio(log_prob, old_log_prob, advantage)
     return torch.minimum(
         ratio * advantage.detach(),
         ratio.clamp(1 - clip_ratio, 1 + clip_ratio) * advantage.detach(),

@@ -6,7 +6,7 @@ in independent environments. CPU; no pretrained models or external dataset.
 Each method starts from matched networks and collects its own fresh on-policy
 rollouts. The only update difference is clipping the probability-ratio surrogate.
 Evaluation now passes the training gamma explicitly for discounted-return logs.
-Current reading: 7.3c, ai-notebooks@9313f2c11cea1a9d69bf025ceb193a1bf84e2b8d.
+Current reading: 7.3c, ai-notebooks@197aa92a3a6387b0545ca938142d81e8105c3255.
 """
 
 import time
@@ -42,7 +42,7 @@ ACTOR_LR = 3e-4
 VALUE_LR = 1e-3
 ENTROPY_COEFFICIENT = 0.005
 EVALUATION_EPISODES = 10
-THEORY_REF = "9313f2c11cea1a9d69bf025ceb193a1bf84e2b8d"
+THEORY_REF = "197aa92a3a6387b0545ca938142d81e8105c3255"
 VARIANTS = {"ppo_clip": "PPO", "unclipped_ratio": "Unclipped ratio"}
 OPTIMIZATION_METRICS = {
     "actor_loss_with_entropy": "Negative mean surrogate minus entropy coefficient times mean categorical entropy",
@@ -113,10 +113,8 @@ def main():
             Path("dl_utils/deep_rl/__init__.py"),
             Path("dl_utils/deep_rl/environments.py"),
             Path("dl_utils/deep_rl/targets.py"),
-            Path("dl_utils/deep_rl/recurrent.py"),
             Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/deep_rl/replay.py"),
-            Path("dl_utils/deep_rl/distributional.py"),
+            Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/training/experiment_reporting.py"),
             Path("dl_utils/filesystem/directories.py"),
         ],

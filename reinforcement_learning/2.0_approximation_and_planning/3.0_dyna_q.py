@@ -1,6 +1,6 @@
 """Dyna-Q: real Q-learning followed by 0, 5, or 20 learned-model backups.
 
-Current reading at a9023af: 7.2d-mc-td.md section 6. This shared classical
+Reading: 7.2d-mc-td.md section 6. This shared classical
 experiment follows one-step tabular control; its directory is a topic grouping.
 All methods share the same deterministic 6x9 maze and real interaction budget.
 The model stores genuine termination; a goal transition never bootstraps. Saved
@@ -27,7 +27,7 @@ GAMMA = 0.95
 EPSILON = 0.1
 SEED = 42
 RECORD_EVERY = 50
-THEORY_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
+THEORY_COMMIT = "197aa92a3a6387b0545ca938142d81e8105c3255"
 
 
 def main():

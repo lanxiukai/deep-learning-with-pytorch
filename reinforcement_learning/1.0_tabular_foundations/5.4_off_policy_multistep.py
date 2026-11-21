@@ -1,9 +1,6 @@
 """Retained same-data Q prediction: Expected Sarsa, n-step IS, Retrace, TB.
 
-Historical formula reference: reading-guide commit
-16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc, 7.2e-multistep.md sections 5–6
-(multistep IS and off-policy traces). The a9023af curriculum keeps these as
-existing extensions, without a separate tutorial or implementation task.
+See 7.2e-multistep.md#n-step-return.
 Each behavior fragment is shared by all predictors. Freeze Q and target pi
 before constructing every label, then update tables; no control-policy change
 is claimed. Nonterminal sampled bootstrap includes A_L and its recorded ratio.
@@ -38,8 +35,6 @@ EVALUATION_MAX_STEPS = 200
 SEED = 42
 ALGORITHM_ID = 5400
 METHODS = ("expected_sarsa", "n_step_is", "retrace", "tree_backup")
-CURRICULUM_COMMIT = "a9023afa71ebca097dffabf786d770534a16848c"
-HISTORICAL_THEORY_COMMIT = "16ff2bc193f898af62d9cc438a9a2a17cc1bb4bc"
 
 
 def main():
@@ -75,11 +70,7 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
-            "curriculum_commit": CURRICULUM_COMMIT,
-            "curriculum_scope": "Retained extension; no separate tutorial or implementation task",
-            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
-            "historical_theory_reference_role": "Historical formula reference for multistep IS and off-policy traces",
-            "historical_theory_sections": "7.2e-multistep.md sections 5–6",
+            "reading": "7.2e-multistep.md#n-step-return",
             "snapshot": "One Q snapshot per method per fragment; all labels computed before table updates; target pi fixed for whole experiment",
             "ordinary_is": "Ratios t+1..window_end INCLUDE sampled bootstrap action; true termination excludes nonexistent A_T; weights multiply the live-table error without clipping",
             "trace_targets": "Expected one-step residuals; continuation c[i+1], never current rho; TB does not read behavior probabilities",
@@ -188,11 +179,7 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "curriculum_commit": CURRICULUM_COMMIT,
-            "curriculum_scope": "Retained extension; no separate tutorial or implementation task",
-            "historical_theory_commit": HISTORICAL_THEORY_COMMIT,
-            "historical_theory_reference_role": "Historical formula reference for multistep IS and off-policy traces",
-            "historical_theory_sections": "7.2e-multistep.md sections 5–6",
+            "reading": "7.2e-multistep.md#n-step-return",
             "counters": counters,
             "all_runs_retained": True,
             "unique_behavior_transitions": sum(
