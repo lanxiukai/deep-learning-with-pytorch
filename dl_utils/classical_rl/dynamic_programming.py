@@ -83,9 +83,17 @@ def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArra
 
 
 def policy_improvement(
-    action_values: NDArray, previous_actions: NDArray | None = None
+    action_rewards: NDArray,
+    action_continuation: NDArray,
+    values: NDArray,
+    previous_actions: NDArray | None = None,
 ) -> tuple[NDArray, NDArray]:
-    """Return greedy actions and values, preferring previous actions on ties."""
+    """Compute action lookahead values and return the greedy actions and values.
+
+    Prefer previous actions on ties.
+    """
+    # (S, A) + (S, A, S) @ (S,) -> (S, A) [state, action]
+    action_values = bellman_backup(action_rewards, action_continuation, values)
     states = np.arange(action_values.shape[0])
     actions = action_values.argmax(axis=1)
     best_values = action_values[states, actions]
@@ -125,8 +133,10 @@ def truncated_policy_iteration(
 
     values = np.zeros(mdp.num_states)  # v_0
     history = [values]
-    action_values = bellman_backup(action_rewards, action_continuation, values)
-    actions, first_sweep = policy_improvement(action_values)  # pi_1 and T_* v_0
+    # Select pi_1 and compute T_* v_0.
+    actions, first_sweep = policy_improvement(
+        action_rewards, action_continuation, values
+    )
 
     for completed_rounds in count():
         # At v_k, the greedy lookahead is both T_* v_k and the first sweep for pi_{k+1}.
@@ -152,8 +162,9 @@ def truncated_policy_iteration(
         values = history[-1]
 
         # Improve from v_{k+1} to pi_{k+2} for the next evaluation.
-        action_values = bellman_backup(action_rewards, action_continuation, values)
-        actions, first_sweep = policy_improvement(action_values, actions)
+        actions, first_sweep = policy_improvement(
+            action_rewards, action_continuation, values, previous_actions=actions
+        )
 
     policy = np.eye(mdp.num_actions)[actions]
     stride = 1 if record_every_sweep else j_truncate
