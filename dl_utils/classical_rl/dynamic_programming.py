@@ -101,9 +101,14 @@ def policy_improvement(
 
     Prefer previous actions on ties.
     """
+    # action_rewards: (S, A) [state, action]
+    # action_continuation: (S, A, S) [state, action, next state]
+    # values: (S,) [next state]
+    # previous_actions: (S,) [action index per state] or None
+
+    # action_values[s, a] = action_rewards[s, a] + action_continuation[s, a] @ values
     # (S, A) + (S, A, S) @ (S,) -> (S, A) [state, action]
     action_values = bellman_backup(action_rewards, action_continuation, values)
-    # previous_actions: (S,) [action index per state] or None
     states = np.arange(action_values.shape[0])  # (S,) [state indices]
     actions = action_values.argmax(axis=1)  # (S,) [greedy action indices]
     # best_values[s] = action_values[s, actions[s]]
@@ -138,29 +143,33 @@ def truncated_policy_iteration(
     """
     if max_outer_iterations is None and residual_tolerance is None:
         residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
-    states = np.arange(mdp.num_states)
-    action_rewards = mdp.expected_rewards  # (S, A)
+    # S = mdp.num_states, A = mdp.num_actions
+    # mdp.P: (S, A, S) [state, action, next state]
+    # mdp.terminal: (S,) [next state]
+    states = np.arange(mdp.num_states)  # (S,) [state indices]
+    action_rewards = mdp.expected_rewards  # (S, A) [state, action]
     action_continuation = gamma * mdp.P * (~mdp.terminal)  # (S, A, S)
 
-    values = np.zeros(mdp.num_states)  # v_0
-    history = [values]
-    # Select pi_1 and compute T_* v_0.
+    values = np.zeros(mdp.num_states)  # (S,) [v_0]
+    history = [values]  # v_0, then one (S,) vector per sweep
+    # actions: (S,) [pi_1 action indices], first_sweep: (S,) [T_* v_0]
     actions, first_sweep = policy_improvement(
         action_rewards, action_continuation, values
     )
 
     for completed_rounds in count():
-        # At v_k, the greedy lookahead is both T_* v_k and the first sweep for pi_{k+1}.
-        residual = float(np.max(np.abs(first_sweep - values)))
+        # k = completed_rounds, first_sweep = T_* v_k = T_{pi_{k+1}} v_k
+        residual = float(np.max(np.abs(first_sweep - values)))  # ||T_* v_k - v_k||_inf
         if (
             max_outer_iterations is not None
             and completed_rounds >= max_outer_iterations
         ) or (residual_tolerance is not None and residual <= residual_tolerance):
             break
 
-        # Evaluate pi_{k+1} for j_truncate sweeps, starting with the saved first sweep.
+        # (s, actions[s]) pairs, with the next-state axis in policy_continuation
         policy_rewards = action_rewards[states, actions]  # (S,)
         policy_continuation = action_continuation[states, actions]  # (S, S)
+        # 1 saved sweep + (j_truncate - 1) more sweeps under pi_{k+1}
         history.append(first_sweep)
         history.extend(
             policy_evaluation_sweeps(
@@ -170,13 +179,14 @@ def truncated_policy_iteration(
                 j_truncate=j_truncate - 1,
             )
         )
-        values = history[-1]
+        values = history[-1]  # (S,) [v_{k+1}]
 
         # Improve from v_{k+1} to pi_{k+2} for the next evaluation.
         actions, first_sweep = policy_improvement(
             action_rewards, action_continuation, values, previous_actions=actions
         )
 
-    policy = np.eye(mdp.num_actions)[actions]
+    policy = np.eye(mdp.num_actions)[actions]  # (S, A) [one-hot actions]
+    # stride 1 for every sweep, j_truncate for outer-round snapshots
     stride = 1 if record_every_sweep else j_truncate
     return np.asarray(history[::stride]), policy, residual
