@@ -1,6 +1,13 @@
-"""Independent local action/reward streams with an explicit seed recipe."""
+"""Independent experiment RNG streams and Dyna run archives."""
+
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    from dl_utils.classical_rl.planning import DeterministicModel
 
 
 def make_rngs(
@@ -25,3 +32,18 @@ def make_rngs(
             "seed_sequence": sequence.state,
         }
     return generators[0], generators[1], streams
+
+
+def save_dyna_run(
+    path: Path, arrays: dict[str, NDArray], model: DeterministicModel
+) -> None:
+    np.savez_compressed(
+        path,
+        allow_pickle=False,
+        **arrays,
+        next_states=model.next_states,
+        model_rewards=model.rewards,
+        model_terminated=model.terminated,
+        last_tried=model.last_tried,
+        real_observed=model.real_observed,
+    )

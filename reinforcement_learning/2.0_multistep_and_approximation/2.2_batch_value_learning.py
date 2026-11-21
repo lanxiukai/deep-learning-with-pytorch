@@ -16,11 +16,11 @@ from pathlib import Path
 
 import numpy as np
 
-from dl_utils.classical_rl.tabular import TabularMDP
-from dl_utils.classical_rl.value_approximation import (
+from dl_utils.classical_rl.batch_value_learning import (
     batch_value_references,
     run_batch_value_learning,
 )
+from dl_utils.classical_rl.tabular import TabularMDP
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -110,12 +110,11 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/value_approximation.py"),
+            Path("dl_utils/classical_rl/batch_value_learning.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/least_squares.py"),
-            Path("dl_utils/classical_rl/randomness.py"),
+            Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
         project_root=PROJECT_ROOT,

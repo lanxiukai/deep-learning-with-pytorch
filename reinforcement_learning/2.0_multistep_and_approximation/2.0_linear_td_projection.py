@@ -82,7 +82,7 @@ def main():
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/randomness.py"),
+            Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/training/experiment_reporting.py"),
         ],
         project_root=PROJECT_ROOT,

@@ -21,7 +21,7 @@ environment or dependency workflow.
 | [diffusion/](diffusion/), [ebm/](ebm/), [gan/](gan/), [vae/](vae/) | Model-family building blocks | The importing lesson and focused source module |
 | [inference/](inference/) | Model-independent batched inference and fixed class-latent grids | [batching.py](inference/batching.py) and [latent_sampling.py](inference/latent_sampling.py) |
 | [evaluation/](evaluation/) | Supervised evaluation, image features, distribution metrics, and reconstruction metrics | [supervised.py](evaluation/supervised.py), [image_features.py](evaluation/image_features.py), [distribution_metrics.py](evaluation/distribution_metrics.py), and [reconstruction_metrics.py](evaluation/reconstruction_metrics.py) |
-| [classical_rl/](classical_rl/) | NumPy tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [returns.py](classical_rl/returns.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
+| [classical_rl/](classical_rl/) | NumPy tabular tasks, policy/return primitives, batch equations and classical planning/search | [tabular.py](classical_rl/tabular.py), [tabular_updates.py](classical_rl/tabular_updates.py), [off_policy.py](classical_rl/off_policy.py), and [planning.py](classical_rl/planning.py) |
 | [deep_rl/](deep_rl/) | Neural control, recurrent/goal/cooperative tasks and replay, local targets and boundary recovery | [environments.py](deep_rl/environments.py), [networks.py](deep_rl/networks.py), [recurrent.py](deep_rl/recurrent.py), [goal_replay.py](deep_rl/goal_replay.py), and [cooperative.py](deep_rl/cooperative.py) |
 | [policy_learning/](policy_learning/) | Demonstrations and fixed logs, imitation/offline objectives, normalized policies and diffusion/flow policy components | [datasets.py](policy_learning/datasets.py), [imitation.py](policy_learning/imitation.py), [offline_losses.py](policy_learning/offline_losses.py), [generative_networks.py](policy_learning/generative_networks.py), and [sampling.py](policy_learning/sampling.py) |
 | [model_based_rl/](model_based_rl/) | Probabilistic models/MPC, synthetic replay, Dreamer and known-rule self-play components | [ensemble.py](model_based_rl/ensemble.py), [planning.py](model_based_rl/planning.py), [dreamer_model.py](model_based_rl/dreamer_model.py), [game_search.py](model_based_rl/game_search.py), and [self_play.py](model_based_rl/self_play.py) |
@@ -29,6 +29,11 @@ environment or dependency workflow.
 | [filesystem/](filesystem/), [plot/](plot/) | Project paths, output directories, and figures | [figures.py](plot/figures.py), [curves.py](plot/curves.py), and [images.py](plot/images.py) |
 
 ## Design boundaries
+
+- Core RL code includes both the problem models and the algorithms that solve
+  them. A problem model defines states, actions, transitions, rewards, and
+  termination. Experiment support handles seed setup, progress, output paths,
+  persistence, and plotting.
 
 - The four RL theme packages remain flat. The
   [lesson navigation](../README.md#reinforcement-learning) separately organizes
@@ -41,25 +46,29 @@ environment or dependency workflow.
   implementation tasks. Removed tutorials are identified as pinned historical
   references in the relevant source comments.
 
-- [classical_rl/](classical_rl/) implements the NumPy computations behind the
-  classical lessons. [tabular.py](classical_rl/tabular.py) defines the MDP
-  environments. [dynamic_programming.py](classical_rl/dynamic_programming.py)
+- [classical_rl/](classical_rl/) contains the NumPy problem models and algorithms
+  behind the classical lessons. [tabular.py](classical_rl/tabular.py) defines
+  the shared finite MDPs. [dynamic_programming.py](classical_rl/dynamic_programming.py)
   implements policy evaluation, including the linear solve, and truncated
   policy iteration. [bandits.py](classical_rl/bandits.py),
   [monte_carlo.py](classical_rl/monte_carlo.py) and
   [temporal_difference.py](classical_rl/temporal_difference.py) cover the tabular
-  foundations. [multistep.py](classical_rl/multistep.py),
-  [eligibility_traces.py](classical_rl/eligibility_traces.py) and
-  [value_approximation.py](classical_rl/value_approximation.py) cover multistep,
-  trace and linear or batch value learning. [dyna.py](classical_rl/dyna.py) and
+  foundations. [maximization_bias.py](classical_rl/maximization_bias.py) compares
+  Q-learning and Double Q-learning. [multistep.py](classical_rl/multistep.py)
+  contains on-policy n-step methods, and [off_policy.py](classical_rl/off_policy.py)
+  contains the off-policy targets and fixed-target prediction experiment.
+  [eligibility_traces.py](classical_rl/eligibility_traces.py) implements trace
+  methods. [tabular_updates.py](classical_rl/tabular_updates.py) shares action
+  selection, return targets, and trace updates across these learners.
+  [value_approximation.py](classical_rl/value_approximation.py) covers online
+  linear TD. [batch_value_learning.py](classical_rl/batch_value_learning.py)
+  groups LSTD, LSPI, and fitted Q iteration. [dyna.py](classical_rl/dyna.py) and
   [search.py](classical_rl/search.py) return per-run data for planning and
-  single-agent search. [dyna_records.py](classical_rl/dyna_records.py) writes
-  learned models and run arrays. [model_based_rl/game_search.py](model_based_rl/game_search.py)
+  single-agent search. [model_based_rl/game_search.py](model_based_rl/game_search.py)
   contains known-rule zero-sum search. The numbered lessons supply task settings,
   show progress and save the returned data and figures using the reporting and
-  plotting helpers.
-  [randomness.py](classical_rl/randomness.py) retains independent NumPy streams
-  and stable algorithm IDs without changing global RNGs or requiring Torch.
+  plotting helpers. [experiment_support.py](classical_rl/experiment_support.py)
+  builds independent NumPy streams and writes Dyna run archives.
 
 - [deep_rl/](deep_rl/) supplies the scalar, quantile and recurrent value
   primitives alongside bounded policies and targets. Its

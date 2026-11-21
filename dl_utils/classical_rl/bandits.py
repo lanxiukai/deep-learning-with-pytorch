@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from dl_utils.classical_rl.policies import random_argmax
+from dl_utils.classical_rl.tabular_updates import random_argmax
 
 
 def softmax(preferences):

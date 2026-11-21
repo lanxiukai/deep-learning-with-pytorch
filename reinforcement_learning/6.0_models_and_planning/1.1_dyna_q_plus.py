@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from dl_utils.classical_rl.dyna import run_dyna_q_plus
-from dl_utils.classical_rl.dyna_records import save_dyna_run
+from dl_utils.classical_rl.experiment_support import save_dyna_run
 from dl_utils.classical_rl.tabular import maze
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -57,10 +57,9 @@ def main():
     sources = [
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
         Path("dl_utils/classical_rl/dyna.py"),
-        Path("dl_utils/classical_rl/dyna_records.py"),
+        Path("dl_utils/classical_rl/experiment_support.py"),
         Path("dl_utils/classical_rl/planning.py"),
-        Path("dl_utils/classical_rl/policies.py"),
-        Path("dl_utils/classical_rl/randomness.py"),
+        Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/training/experiment_reporting.py"),
         Path("dl_utils/classical_rl/tabular.py"),
         Path("dl_utils/classical_rl/dynamic_programming.py"),

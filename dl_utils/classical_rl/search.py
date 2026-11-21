@@ -5,9 +5,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
-from dl_utils.classical_rl.policies import random_argmax
-from dl_utils.classical_rl.randomness import make_rngs
+from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular import TabularMDP
+from dl_utils.classical_rl.tabular_updates import random_argmax
 
 
 def finite_horizon_oracle(
