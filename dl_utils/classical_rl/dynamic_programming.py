@@ -59,9 +59,10 @@ def solve_policy_value(rewards: NDArray, continuation: NDArray) -> NDArray:
 
 
 def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArray:
-    """Solve for v_pi, including proper episodic policies with gamma=1.
+    """Solve for v_pi from an (S, A) policy table, including one-hot policies.
 
-    A singular Bellman system raises NumPy's LinAlgError.
+    Proper episodic policies support gamma=1. A singular Bellman system raises
+    NumPy's LinAlgError.
     """
     rewards, masked_transition = policy_model(mdp, np.asarray(policy, dtype=float))
     return solve_policy_value(rewards, gamma * masked_transition)
@@ -81,13 +82,6 @@ def _model_for_actions(
     states = np.arange(len(actions))  # (S,) [state indices]
     # (s, actions[s]) pairs -> rewards (S,), continuation (S, S)
     return rewards[states, actions], continuation[states, actions]
-
-
-def exact_value_for_actions(
-    model: tuple[NDArray, NDArray], actions: NDArray
-) -> NDArray:
-    """Solve the Bellman equation for the action chosen in each state."""
-    return solve_policy_value(*_model_for_actions(model, actions))
 
 
 def policy_improvement(
@@ -201,11 +195,13 @@ def compare_truncations(
     """
     solutions = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
     summaries, curves = {}, {}
+    one_hot_actions = np.eye(mdp.num_actions)
     for gamma in gamma_values:
         case = f"gamma_{gamma}"
         model = action_model(mdp, gamma)
         _, reference_actions, _ = truncated_policy_iteration_history(model, 1)
-        reference = exact_value_for_actions(model, reference_actions)
+        reference_policy = one_hot_actions[reference_actions]
+        reference = exact_policy_value(mdp, reference_policy, gamma)
         solutions[f"{case}_reference"] = reference
         summaries[case], curves[gamma] = {}, {}
 
@@ -218,7 +214,8 @@ def compare_truncations(
             )
             rounds = len(values) - 1
             backups, action_backups = tpi_backup_counts(mdp, j, rounds)
-            policy_value = exact_value_for_actions(model, actions)
+            policy = one_hot_actions[actions]  # (S, A)
+            policy_value = exact_policy_value(mdp, policy, gamma)
             curves[gamma][j] = (np.arange(rounds + 1), residuals)
 
             method = f"j_{j}"
@@ -236,7 +233,7 @@ def compare_truncations(
             }
             prefix = f"{case}_{method}"
             solutions[f"{prefix}_values"] = values
-            solutions[f"{prefix}_policy"] = np.eye(mdp.num_actions)[actions]  # (S, A)
+            solutions[f"{prefix}_policy"] = policy
             solutions[f"{prefix}_policy_value"] = policy_value
             solutions[f"{prefix}_backups"] = backups
             solutions[f"{prefix}_bellman_residuals"] = residuals
