@@ -1,5 +1,6 @@
 """Synchronous policy evaluation and truncated policy iteration for finite MDPs."""
 
+from collections.abc import Iterator
 from itertools import count
 
 import numpy as np
@@ -16,6 +17,24 @@ def bellman_backup(rewards: NDArray, continuation: NDArray, values: NDArray) -> 
 
 
 def policy_evaluation(
+    rewards: NDArray,
+    continuation: NDArray,
+    values: NDArray,
+    *,
+    j_truncate: int | None,
+) -> Iterator[NDArray]:
+    """Yield synchronous fixed-policy updates of the (S,) value vector.
+
+    Rewards have shape (S,) and continuation has shape (S, S).
+    Pass None as j_truncate to generate updates until the caller stops.
+    """
+    sweeps = count() if j_truncate is None else range(j_truncate)
+    for _ in sweeps:
+        values = bellman_backup(rewards, continuation, values)
+        yield values
+
+
+def evaluate_policy_to_convergence(
     mdp: TabularMDP,
     policy: NDArray,
     gamma: float,
@@ -37,8 +56,7 @@ def policy_evaluation(
     continuation = gamma * transition * (~mdp.terminal)  # (S, S)
     values = np.zeros(mdp.num_states)
     history, residuals = [values], []
-    while True:
-        updated = bellman_backup(rewards, continuation, values)
+    for updated in policy_evaluation(rewards, continuation, values, j_truncate=None):
         residual = float(np.max(np.abs(updated - values)))
         if residual <= residual_tolerance:
             break
@@ -63,17 +81,18 @@ def exact_policy_value(mdp: TabularMDP, policy: NDArray, gamma: float) -> NDArra
 
 
 def policy_improvement(
-    action_values: NDArray, previous_actions: NDArray
+    action_values: NDArray, previous_actions: NDArray | None = None
 ) -> tuple[NDArray, NDArray]:
-    """Return greedy actions and their values, keeping previous actions on ties."""
+    """Return greedy actions and values, preferring previous actions on ties."""
     states = np.arange(action_values.shape[0])
-    greedy_actions = action_values.argmax(axis=1)
-    best_values = action_values[states, greedy_actions]
-    actions = np.where(
-        action_values[states, previous_actions] == best_values,
-        previous_actions,
-        greedy_actions,
-    )
+    actions = action_values.argmax(axis=1)
+    best_values = action_values[states, actions]
+    if previous_actions is not None:
+        actions = np.where(
+            action_values[states, previous_actions] == best_values,
+            previous_actions,
+            actions,
+        )
     return actions, best_values
 
 
@@ -86,37 +105,53 @@ def truncated_policy_iteration(
     residual_tolerance: float | None = None,
     record_every_sweep: bool = False,
 ) -> tuple[NDArray, NDArray, float]:
-    """Return value snapshots, a greedy policy, and the final optimality residual.
+    """Start with v_0 = 0 and choose the first policy pi_1 greedily.
 
-    Check the optimality residual at outer boundaries. When neither stopping
-    criterion is supplied, use a residual tolerance of 1e-12.
-    Record values after each outer round or, with record_every_sweep, every sweep.
+    Evaluate each policy for j_truncate synchronous sweeps, then improve it.
+    A greedy lookahead supplies the first sweep of the following evaluation.
+    Stop at the round limit or the optimality residual tolerance, which defaults
+    to 1e-12 when both stopping parameters are omitted.
+
+    Return the value history, the policy greedy with respect to the final value,
+    and the final optimality residual. With record_every_sweep, include all sweeps.
     """
     if max_outer_iterations is None and residual_tolerance is None:
         residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     states = np.arange(mdp.num_states)
-    expected_rewards = mdp.expected_rewards  # (S, A)
-    continuation = gamma * mdp.P * (~mdp.terminal)  # (S, A, S)
-    values = np.zeros(mdp.num_states)
-    actions = np.zeros(mdp.num_states, dtype=int)
+    action_rewards = mdp.expected_rewards  # (S, A)
+    action_continuation = gamma * mdp.P * (~mdp.terminal)  # (S, A, S)
+
+    values = np.zeros(mdp.num_states)  # v_0
     history = [values]
-    for outer in count():
-        q = bellman_backup(expected_rewards, continuation, values)
-        actions, best_values = policy_improvement(q, actions)
-        residual = float(np.max(np.abs(best_values - values)))
-        if (max_outer_iterations is not None and outer >= max_outer_iterations) or (
-            residual_tolerance is not None and residual <= residual_tolerance
-        ):
+    action_values = bellman_backup(action_rewards, action_continuation, values)
+    actions, first_sweep = policy_improvement(action_values)  # pi_1 and T_* v_0
+
+    for completed_rounds in count():
+        # At v_k, the greedy lookahead is both T_* v_k and the first sweep for pi_{k+1}.
+        residual = float(np.max(np.abs(first_sweep - values)))
+        if (
+            max_outer_iterations is not None
+            and completed_rounds >= max_outer_iterations
+        ) or (residual_tolerance is not None and residual <= residual_tolerance):
             break
 
-        # The greedy lookahead already supplies the first fixed-policy sweep.
-        values = best_values
-        history.append(values)
-        policy_rewards = expected_rewards[states, actions]
-        policy_continuation = continuation[states, actions]
-        for _ in range(1, j_truncate):
-            values = bellman_backup(policy_rewards, policy_continuation, values)
-            history.append(values)
+        # Evaluate pi_{k+1} for j_truncate sweeps, starting with the saved first sweep.
+        policy_rewards = action_rewards[states, actions]  # (S,)
+        policy_continuation = action_continuation[states, actions]  # (S, S)
+        history.append(first_sweep)
+        history.extend(
+            policy_evaluation(
+                policy_rewards,
+                policy_continuation,
+                first_sweep,
+                j_truncate=j_truncate - 1,
+            )
+        )
+        values = history[-1]
+
+        # Improve from v_{k+1} to pi_{k+2} for the next evaluation.
+        action_values = bellman_backup(action_rewards, action_continuation, values)
+        actions, first_sweep = policy_improvement(action_values, actions)
 
     policy = np.eye(mdp.num_actions)[actions]
     stride = 1 if record_every_sweep else j_truncate
