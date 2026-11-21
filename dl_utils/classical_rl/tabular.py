@@ -12,6 +12,12 @@ from numpy.typing import NDArray
 
 @dataclass(frozen=True)
 class TabularMDP:
+    """A model with P and rewards indexed as (state, action, next state).
+
+    Both tables have shape (S, A, S). rewards[s, a, n] is the conditional reward
+    for reaching n from s under action a. terminal is a boolean (S,) vector.
+    """
+
     P: NDArray
     rewards: NDArray
     terminal: NDArray
@@ -39,6 +45,7 @@ class TabularMDP:
 
     @property
     def expected_rewards(self) -> NDArray:
+        """Average the conditional rewards over next states to get (S, A)."""
         return (self.P * self.rewards).sum(axis=2)
 
     def sample(
@@ -85,7 +92,8 @@ def gridworld(
     """Bounded grid with opposite-corner terminals and optional side slip.
 
     Split the slip probability equally between the two perpendicular moves.
-    Each move from a nonterminal state costs one, including a boundary collision.
+    Each move from a nonterminal state costs one, including a boundary collision
+    or entry into a terminal state.
     """
     mdp = _grid(rows, cols, cliff=False)
     if slip_probability == 0:

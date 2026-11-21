@@ -12,10 +12,12 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import (
+    action_model,
     bellman_backup,
     evaluate_policy_to_convergence,
     exact_policy_value,
     policy_model,
+    solve_policy_value,
     truncated_policy_iteration,
 )
 from dl_utils.classical_rl.tabular import gridworld
@@ -33,12 +35,14 @@ MAX_OUTER_ITERATIONS = 35
 J_TRUNCATE_VALUES = (1, 3, 10)
 
 
-def evaluate_uniform_policy(mdp, gamma):
-    policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
-    exact = exact_policy_value(mdp, policy, gamma)
-    rewards, transition = policy_model(mdp, policy)
+def evaluate_uniform_policy(
+    policy, rewards, masked_transition, *, gamma, nonterminal_count
+):
+    """Compare iterative and linear solutions of the same fixed-policy equation."""
+    continuation = gamma * masked_transition
+    exact = solve_policy_value(rewards, continuation)
     history, residuals, final_residual = evaluate_policy_to_convergence(
-        rewards, gamma * transition, np.zeros(mdp.num_states)
+        rewards, continuation, np.zeros_like(rewards)
     )
     data = {
         "policy": policy,
@@ -48,7 +52,7 @@ def evaluate_uniform_policy(mdp, gamma):
     }
     summary = {
         "sweeps": len(residuals),
-        "logical_state_backups": len(residuals) * int(np.count_nonzero(~mdp.terminal)),
+        "logical_state_backups": len(residuals) * nonterminal_count,
         "linear_solves": 1,
         "final_bellman_residual": final_residual,
         "max_value_error": float(np.max(np.abs(history[-1] - exact))),
@@ -58,18 +62,18 @@ def evaluate_uniform_policy(mdp, gamma):
 
 
 def compare_truncations(mdp, gamma, progress):
-    action_rewards = mdp.expected_rewards
-    continuation = gamma * mdp.P * (~mdp.terminal)
+    """Compare truncation lengths using value iteration to find a reference policy."""
+    action_rewards, action_continuation = action_model(mdp, gamma)
     nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     # Evaluate the greedy policy from a separate value-iteration solve.
     _, reference_policy, _ = truncated_policy_iteration(mdp, 1, gamma)
-    reference = exact_policy_value(mdp, reference_policy, gamma)
-    raw, summary, curves = {"reference": reference}, {}, {}
+    reference_values = exact_policy_value(mdp, reference_policy, gamma)
+    arrays, summary, curves = {"reference": reference_values}, {}, {}
     for j_truncate in J_TRUNCATE_VALUES:
         method = f"j_{j_truncate}"
         label = f"j = {j_truncate}"
         progress.set_postfix_str(f"gamma={gamma}, {label}")
-        sweep_history, policy, residual = truncated_policy_iteration(
+        sweep_history, policy, optimality_residual = truncated_policy_iteration(
             mdp,
             j_truncate,
             gamma,
@@ -77,50 +81,56 @@ def compare_truncations(mdp, gamma, progress):
             residual_tolerance=DELTA,
             record_every_sweep=True,
         )
-        history = sweep_history[::j_truncate]
-        sweeps = np.arange(len(sweep_history))
-        backup_counts = sweeps[::j_truncate] * nonterminal_count
-        outer_iterations = len(history) - 1
-        # Count the full-action lookahead that extracts the final greedy policy.
+        # One outer round completes j_truncate sweeps. Index 0 is the initial table.
+        outer_history = sweep_history[::j_truncate]
+        completed_rounds = np.arange(len(outer_history))
+        completed_sweeps = completed_rounds * j_truncate
+        backup_counts = completed_sweeps * nonterminal_count
+        outer_iterations = len(outer_history) - 1
+        greedy_lookaheads = len(outer_history)  # At v_0 and after each round.
+        fixed_policy_sweeps = outer_iterations * (j_truncate - 1)
         action_backups = nonterminal_count * (
-            len(history) * mdp.num_actions + outer_iterations * (j_truncate - 1)
+            greedy_lookaheads * mdp.num_actions + fixed_policy_sweeps
         )
         policy_value = exact_policy_value(mdp, policy, gamma)
-        # Evaluate every recorded value table. Q has shape (S, A, sweeps).
+        # Use each column of (S, T) as a separate value vector, with T recorded tables.
         q_history = bellman_backup(
-            action_rewards[..., None], continuation, sweep_history.T
-        )
-        residual_history = np.max(
-            np.abs(q_history.max(axis=1).T - sweep_history), axis=1
-        )
-        curves[j_truncate] = (
-            np.arange(len(history)),
-            residual_history[::j_truncate],
-        )
+            action_rewards[..., None], action_continuation, sweep_history.T
+        )  # (S, A, T)
+        greedy_history = q_history.max(axis=1).T  # (T, S)
+        residual_history = np.max(np.abs(greedy_history - sweep_history), axis=1)
+        curves[j_truncate] = (completed_rounds, residual_history[::j_truncate])
         summary[method] = {
             "j_truncate": j_truncate,
             "outer_iterations": outer_iterations,
             "logical_state_backups": int(backup_counts[-1]),
             "logical_state_action_backups": action_backups,
-            "bellman_residual": residual,
+            "bellman_residual": optimality_residual,
             "residual_tolerance": DELTA,
-            "max_value_error": float(np.max(np.abs(sweep_history[-1] - reference))),
-            "extracted_policy_error": float(np.max(np.abs(policy_value - reference))),
+            "max_value_error": float(
+                np.max(np.abs(outer_history[-1] - reference_values))
+            ),
+            "extracted_policy_error": float(
+                np.max(np.abs(policy_value - reference_values))
+            ),
         }
-        raw[f"{method}_values"] = history
-        raw[f"{method}_policy"] = policy
-        raw[f"{method}_policy_value"] = policy_value
-        raw[f"{method}_backups"] = backup_counts
-        raw[f"{method}_bellman_residuals"] = residual_history
+        arrays[f"{method}_values"] = outer_history
+        arrays[f"{method}_policy"] = policy
+        arrays[f"{method}_policy_value"] = policy_value
+        arrays[f"{method}_backups"] = backup_counts
+        arrays[f"{method}_bellman_residuals"] = residual_history
         progress.update(1)
 
-    return raw, summary, curves
+    return arrays, summary, curves
 
 
 def main():
     from dl_utils.plot.curves import save_convergence_comparison
 
     mdp = gridworld(ROWS, COLS, slip_probability=SLIP_PROBABILITY)
+    uniform_policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
+    uniform_rewards, uniform_masked_transition = policy_model(mdp, uniform_policy)
+    nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     output = OUTPUT_DIR
     reset_dir(output)
     model = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
@@ -135,7 +145,13 @@ def main():
             case = f"gamma_{gamma}"
             gamma_label = rf"$\gamma={gamma}$"
             progress.set_postfix_str(f"gamma={gamma}, uniform policy evaluation")
-            data, summary = evaluate_uniform_policy(mdp, gamma)
+            data, summary = evaluate_uniform_policy(
+                uniform_policy,
+                uniform_rewards,
+                uniform_masked_transition,
+                gamma=gamma,
+                nonterminal_count=nonterminal_count,
+            )
             policy_data.update(
                 {f"{case}_{name}": value for name, value in data.items()}
             )
