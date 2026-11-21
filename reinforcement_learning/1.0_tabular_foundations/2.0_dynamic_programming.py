@@ -1,4 +1,4 @@
-"""Evaluate a uniform policy and compare control methods on one known grid.
+"""Plot convergence to the Bellman optimality equation on one known grid.
 
 Set J_TRUNCATE_VALUES to the positive sweep counts to compare. One sweep gives
 synchronous value iteration. Evaluating each greedy policy to its fixed point
@@ -9,6 +9,7 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import (
+    bellman_backup,
     evaluate_policy,
     exact_policy_value,
     truncated_policy_iteration,
@@ -29,14 +30,11 @@ J_TRUNCATE_VALUES = (1, 3, 10, 256)
 
 
 def evaluate_uniform_policy(mdp, output):
-    from dl_utils.plot.curves import save_curve
-
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     exact = exact_policy_value(mdp, policy, GAMMA)
     history, residuals, final_residual = evaluate_policy(
         mdp, policy, GAMMA, max_sweeps=MAX_EVALUATION_SWEEPS, tolerance=TOLERANCE
     )
-    errors = np.max(np.abs(history - exact), axis=1)
     np.savez_compressed(
         output / "policy_evaluation.npz",
         P=mdp.P,
@@ -47,17 +45,6 @@ def evaluate_uniform_policy(mdp, output):
         history=history,
         residuals=residuals,
     )
-    save_curve(
-        np.arange(len(history)),
-        {
-            "Synchronous iterative evaluation": errors,
-            "Linear-solve reference": np.zeros_like(errors),
-        },
-        output / "policy_evaluation.png",
-        xlabel="Full policy-evaluation sweeps",
-        ylabel="Maximum absolute value error",
-        title="Uniform policy evaluation on one fixed grid",
-    )
     write_json(
         output / "policy_evaluation.json",
         {
@@ -66,16 +53,18 @@ def evaluate_uniform_policy(mdp, output):
             * int(np.count_nonzero(~mdp.terminal)),
             "linear_solves": 1,
             "final_bellman_residual": final_residual,
-            "max_value_error": float(errors[-1]),
+            "max_value_error": float(np.max(np.abs(history[-1] - exact))),
             "residual_error_bound": final_residual / (1 - GAMMA),
         },
     )
 
 
 def main():
-    from dl_utils.plot.curves import save_convergence_comparison, save_metric_comparison
+    from dl_utils.plot.curves import save_convergence_comparison
 
     mdp = gridworld(ROWS, COLS)
+    action_rewards = mdp.expected_rewards
+    continuation = GAMMA * mdp.P * (~mdp.terminal)
     nonterminal_count = int(np.count_nonzero(~mdp.terminal))
     distances = np.array(
         [
@@ -115,16 +104,22 @@ def main():
                 record_every_sweep=True,
             )
             history = sweep_history[::j_truncate]
-            sweep_backups = np.arange(len(sweep_history)) * nonterminal_count
-            backup_counts = sweep_backups[::j_truncate]
+            sweeps = np.arange(len(sweep_history))
+            backup_counts = sweeps[::j_truncate] * nonterminal_count
             outer_iterations = len(history) - 1
             # Full-action lookaheads include the final residual check and policy extraction.
             action_backups = nonterminal_count * (
                 len(history) * mdp.num_actions + outer_iterations * (j_truncate - 1)
             )
             policy_value = exact_policy_value(mdp, policy, GAMMA)
-            error = np.max(np.abs(sweep_history - reference), axis=1)
-            curves[label] = sweep_backups, error
+            # Evaluate every recorded value table. Q has shape (S, A, sweeps).
+            q_history = bellman_backup(
+                action_rewards[..., None], continuation, sweep_history.T
+            )
+            residual_history = np.max(
+                np.abs(q_history.max(axis=1).T - sweep_history), axis=1
+            )
+            curves[label] = sweeps, residual_history
             summary[method] = {
                 "j_truncate": j_truncate,
                 "outer_iterations": outer_iterations,
@@ -132,7 +127,7 @@ def main():
                 "logical_state_action_backups": action_backups,
                 "residual_scans": len(history),
                 "bellman_residual": residual,
-                "max_value_error": float(error[-1]),
+                "max_value_error": float(np.max(np.abs(sweep_history[-1] - reference))),
                 "extracted_policy_error": float(
                     np.max(np.abs(policy_value - reference))
                 ),
@@ -141,6 +136,7 @@ def main():
             raw[f"{method}_policy"] = policy
             raw[f"{method}_policy_value"] = policy_value
             raw[f"{method}_backups"] = backup_counts
+            raw[f"{method}_bellman_residuals"] = residual_history
             progress.update(1)
 
         progress.set_postfix_str("Saving comparison")
@@ -149,22 +145,9 @@ def main():
         save_convergence_comparison(
             curves,
             output / "convergence_comparison.png",
-            xlabel="Logical nonterminal state backups",
-            ylabel="Maximum absolute optimal-value error",
-            title="Convergence by truncation setting",
-            minimum_early_span=nonterminal_count,
-        )
-        save_metric_comparison(
-            {
-                f"j = {result['j_truncate']}": {
-                    "Outer iterations": result["outer_iterations"],
-                    "Nonterminal state-action backups": result[
-                        "logical_state_action_backups"
-                    ],
-                }
-                for result in summary.values()
-            },
-            output / "truncation_comparison.png",
+            xlabel="Completed Bellman sweeps",
+            ylabel="Maximum Bellman optimality residual",
+            title="Solving the Bellman optimality equation",
         )
         progress.set_postfix_str("", refresh=False)
         progress.update(1)
