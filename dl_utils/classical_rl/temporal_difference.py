@@ -5,6 +5,7 @@ import numpy as np
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
+    q_learning_error,
     random_argmax,
 )
 
@@ -153,9 +154,8 @@ def run_tabular_control(
                                 ),
                             )
                         )
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
-                    )
+                    transition = mdp.sample(state, action, reward_rng)
+                    next_state, reward, terminated = transition
                     if method == "sarsa":
                         next_action = (
                             0
@@ -183,10 +183,10 @@ def run_tabular_control(
                         )
                         q_a[state, action] += alpha * (target - q_a[state, action])
                     elif method == "q_learning":
-                        target = reward + gamma * (
-                            0.0 if terminated else q_a[next_state].max()
+                        pair = (state, action)
+                        q_a[pair] += alpha * q_learning_error(
+                            q_a, pair, transition, gamma
                         )
-                        q_a[state, action] += alpha * (target - q_a[state, action])
                     else:
                         # Select with the table being updated, evaluate with the
                         # other unchanged table. The coin is independent of reward.

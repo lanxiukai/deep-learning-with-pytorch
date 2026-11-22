@@ -5,6 +5,7 @@ import numpy as np
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
+    q_learning_error,
     random_argmax,
 )
 
@@ -60,18 +61,19 @@ def run_maximization_bias(
                     )
                     if state == 0:
                         choices[method][run, episode] = action == 0
-                        next_state, reward, terminated = (
-                            (1, 0.0, False) if action == 0 else (2, 0.0, True)
-                        )
+                        transition = (1, 0.0, False) if action == 0 else (2, 0.0, True)
                     else:
-                        next_state, reward, terminated = (
+                        transition = (
                             2,
                             float(reward_rng.normal(noisy_mean, noisy_std)),
                             True,
                         )
+                    next_state, reward, terminated = transition
                     if method == "q_learning":
-                        target = reward + (0.0 if terminated else q_a[next_state].max())
-                        q_a[state, action] += alpha * (target - q_a[state, action])
+                        pair = (state, action)
+                        q_a[pair] += alpha * q_learning_error(
+                            q_a, pair, transition, gamma=1.0
+                        )
                     else:
                         update, other = (
                             (q_a, q_b) if action_rng.random() < 0.5 else (q_b, q_a)

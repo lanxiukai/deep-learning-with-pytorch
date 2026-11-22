@@ -5,7 +5,10 @@ import numpy as np
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.planning import DeterministicModel, PriorityQueue
-from dl_utils.classical_rl.tabular_updates import epsilon_greedy_probabilities
+from dl_utils.classical_rl.tabular_updates import (
+    epsilon_greedy_probabilities,
+    q_learning_error,
+)
 
 
 def run_dyna_q(
@@ -49,23 +52,18 @@ def run_dyna_q(
                 p=epsilon_greedy_probabilities(q[state], epsilon),
             )
         )
-        next_state, reward, done = mdp.sample(state, action, environment_rng)
-        # Real experience: standard terminal-masked Q-learning.
-        target = reward + gamma * (not done) * q[next_state].max()
-        q[state, action] += alpha * (target - q[state, action])
-        model.observe(state, action, next_state, reward, done, real_step=index + 1)
+        pair = (state, action)
+        transition = mdp.sample(state, action, environment_rng)
+        q[pair] += alpha * q_learning_error(q, pair, transition, gamma)
+        model.observe(*pair, *transition, real_step=index + 1)
         for _ in range(planning_steps):
-            simulated_state, simulated_action = model.sample_pair(planning_rng)
-            successor, simulated_reward, simulated_done = model.transition(
-                simulated_state, simulated_action
-            )
-            target = (
-                simulated_reward + gamma * (not simulated_done) * q[successor].max()
-            )
-            q[simulated_state, simulated_action] += alpha * (
-                target - q[simulated_state, simulated_action]
+            simulated_pair = model.sample_pair(planning_rng)
+            simulated = model.transition(*simulated_pair)
+            q[simulated_pair] += alpha * q_learning_error(
+                q, simulated_pair, simulated, gamma
             )
             model_updates += 1
+        next_state, reward, done = transition
         states[index], actions[index] = state, action
         rewards[index], terminated[index] = reward, done
         goals += int(done)
@@ -143,44 +141,29 @@ def run_dyna_q_plus(
                 p=epsilon_greedy_probabilities(q[state], epsilon),
             )
         )
-        successor, reward, done = mdp.sample(state, action, environment_rng)
-        # Real reward remains unmodified for both methods.
-        target = reward + gamma * (not done) * q[successor].max()
-        q[state, action] += alpha * (target - q[state, action])
-        model.observe(
-            state,
-            action,
-            successor,
-            reward,
-            done,
-            real_step=index + 1,
-            include_untried=plus,
-        )
+        pair = (state, action)
+        transition = mdp.sample(state, action, environment_rng)
+        q[pair] += alpha * q_learning_error(q, pair, transition, gamma)
+        model.observe(*pair, *transition, real_step=index + 1, include_untried=plus)
         for _ in range(planning_steps):
-            simulated_state, simulated_action = model.sample_pair(planning_rng)
+            simulated_pair = model.sample_pair(planning_rng)
             next_state, simulated_reward, simulated_done = model.transition(
-                simulated_state, simulated_action
+                *simulated_pair
             )
             bonus = (
                 model.exploration_bonus(
-                    simulated_state,
-                    simulated_action,
-                    real_step=index + 1,
-                    kappa=kappa,
+                    *simulated_pair, real_step=index + 1, kappa=kappa
                 )
                 if plus
                 else 0.0
             )
-            target = (
-                simulated_reward
-                + bonus
-                + gamma * (not simulated_done) * q[next_state].max()
-            )
-            q[simulated_state, simulated_action] += alpha * (
-                target - q[simulated_state, simulated_action]
+            simulated = (next_state, simulated_reward + bonus, simulated_done)
+            q[simulated_pair] += alpha * q_learning_error(
+                q, simulated_pair, simulated, gamma
             )
             model_backups += 1
             bonus_sum += bonus
+        successor, reward, done = transition
         states[index], actions[index] = state, action
         rewards[index], terminated[index] = reward, done
         goals += int(done)
@@ -263,49 +246,34 @@ def run_prioritized_sweeping(
                 p=epsilon_greedy_probabilities(q[state], epsilon),
             )
         )
-        next_state, reward, done = mdp.sample(state, action, environment_rng)
-        model.observe(state, action, next_state, reward, done, real_step=index + 1)
-        target = reward + gamma * (not done) * q[next_state].max()
+        pair = (state, action)
+        transition = mdp.sample(state, action, environment_rng)
+        model.observe(*pair, *transition, real_step=index + 1)
+        error = q_learning_error(q, pair, transition, gamma)
         if prioritized:
             # The sample seeds the queue; its backup is charged to planning.
-            queue.push((state, action), abs(target - q[state, action]))
+            queue.push(pair, abs(error))
         else:
-            q[state, action] += alpha * (target - q[state, action])
+            q[pair] += alpha * error
             real_updates += 1
         for _ in range(planning_steps):
             pair = queue.pop() if prioritized else model.sample_pair(planning_rng)
             if pair is None:
                 break
-            simulated_state, simulated_action = pair
-            successor, simulated_reward, simulated_done = model.transition(*pair)
+            residual = q_learning_error(q, pair, model.transition(*pair), gamma)
             model_queries += 1
-            target = (
-                simulated_reward + gamma * (not simulated_done) * q[successor].max()
-            )
-            residual = target - q[simulated_state, simulated_action]
             if prioritized and abs(residual) <= priority_threshold:
                 continue  # Priority became numerically stale after other backups.
-            q[simulated_state, simulated_action] += alpha * residual
+            q[pair] += alpha * residual
             model_backups += 1
             if prioritized:
                 # A changed Q(s,.) can affect only model predecessors of s.
-                for predecessor in sorted(model.predecessors.get(simulated_state, ())):
-                    predecessor_state, predecessor_action = predecessor
-                    successor, predecessor_reward, predecessor_done = model.transition(
-                        *predecessor
-                    )
+                for predecessor in sorted(model.predecessors.get(pair[0], ())):
+                    predicted = model.transition(*predecessor)
                     model_queries += 1
-                    predecessor_target = (
-                        predecessor_reward
-                        + gamma * (not predecessor_done) * q[successor].max()
-                    )
-                    queue.push(
-                        predecessor,
-                        abs(
-                            predecessor_target
-                            - q[predecessor_state, predecessor_action]
-                        ),
-                    )
+                    priority = abs(q_learning_error(q, predecessor, predicted, gamma))
+                    queue.push(predecessor, priority)
+        next_state, reward, done = transition
         states[index], actions[index] = state, action
         rewards[index], terminated[index] = reward, done
         goals += int(done)

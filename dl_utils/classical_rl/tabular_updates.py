@@ -21,6 +21,18 @@ def epsilon_greedy_probabilities(values: NDArray, epsilon: float) -> NDArray:
     )
 
 
+def q_learning_error(
+    q: NDArray,
+    pair: tuple[int, int],
+    transition: tuple[int, float, bool],
+    gamma: float,
+) -> float:
+    """One-step Q-learning TD error for a sampled or model-generated transition."""
+    successor, reward, terminated = transition
+    target = reward if terminated else reward + gamma * q[successor].max()
+    return target - q[pair]
+
+
 def discounted_returns(
     rewards: ArrayLike, gamma: float, *, tail_value: float = 0.0
 ) -> NDArray:
