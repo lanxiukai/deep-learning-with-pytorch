@@ -1,4 +1,4 @@
-"""7.3a. Compare DQN and Double DQN at matched interaction and learner budgets."""
+"""Compare DQN and Double DQN at matched interaction and learner budgets."""
 
 from pathlib import Path
 
@@ -47,7 +47,6 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
-            "theory": "7.3a-dqn-double-dqn.md",
             "seeds": SEEDS,
             "train_steps": TRAIN_STEPS,
             "resume_steps": RESUME_STEPS,

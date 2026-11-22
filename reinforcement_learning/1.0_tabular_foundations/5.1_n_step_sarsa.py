@@ -62,6 +62,8 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/multistep.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
+            Path("dl_utils/classical_rl/eligibility_traces.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),

@@ -25,7 +25,7 @@ NUM_NONTERMINAL = 5
 ALPHA = 0.1
 GAMMA = 1.0
 SEED = 42
-ALGORITHM_ID = 4000
+ALGORITHM_ID = 3000  # Same policy and streams as 3.0 MC until a cutoff changes a reset.
 
 
 def main():
@@ -54,6 +54,7 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/temporal_difference.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),

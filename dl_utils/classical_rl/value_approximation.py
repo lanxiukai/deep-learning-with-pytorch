@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from dl_utils.classical_rl.dynamic_programming import exact_policy_value
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value, policy_model
 from dl_utils.classical_rl.experiment_support import make_rngs
 
 
@@ -146,20 +146,49 @@ def run_baird_counterexample(
     )
 
 
+def _linear_projections(transition, features, reward, true_value, distribution, gamma):
+    """Weighted value regression and the zero expected semi-gradient TD update."""
+    gram = features.T @ (distribution[:, None] * features)
+    A = features.T @ (
+        distribution[:, None] * (features - gamma * (transition @ features))
+    )
+    b = features.T @ (distribution * reward)
+    td_weights = np.linalg.solve(A, b)
+    ls_weights = np.linalg.solve(gram, features.T @ (distribution * true_value))
+    return gram, A, b, td_weights, ls_weights
+
+
+def episodic_projection_references(mdp, policy, features, true_value, gamma):
+    """Project under a proper policy's per-visit distribution and full-rank features."""
+    nonterminal = ~mdp.terminal
+    rewards, transition = policy_model(mdp, policy)
+    kernel = transition[np.ix_(nonterminal, nonterminal)]
+    start = (np.arange(mdp.num_states) == mdp.start_state)[nonterminal]
+    # visits = start + P.T @ visits. Sampling ends on entry to a terminal.
+    visits = np.linalg.solve(np.eye(len(kernel)) - kernel.T, start)
+    distribution = np.zeros(mdp.num_states)
+    distribution[nonterminal] = visits / visits.sum()
+    _, _, _, td_weights, mc_weights = _linear_projections(
+        kernel,
+        features[nonterminal],
+        rewards[nonterminal],
+        true_value[nonterminal],
+        distribution[nonterminal],
+        gamma,
+    )
+    return distribution, mc_weights, td_weights
+
+
 def linear_td_references(mdp, transition, features, reward, gamma):
-    """Solve the exact and projected values for the linear TD task."""
+    """Solve the exact and projected values for the continuing linear TD task."""
     policy = np.ones((3, 1))
     true_value = exact_policy_value(mdp, policy, gamma)
     stationary_system = transition.T - np.eye(3)
     stationary_system[-1] = 1
     distribution = np.linalg.solve(stationary_system, [0, 0, 1])
-    gram = features.T @ (distribution[:, None] * features)
-    A = features.T @ (
-        distribution[:, None] * ((np.eye(3) - gamma * transition) @ features)
+    gram, A, b, td_weights, ls_weights = _linear_projections(
+        transition, features, reward, true_value, distribution, gamma
     )
-    b = features.T @ (distribution * reward)
-    td_weights = np.linalg.solve(A, b)
-    ls_weights = np.linalg.solve(gram, features.T @ (distribution * true_value))
     td_value, ls_value = features @ td_weights, features @ ls_weights
     return (
         true_value,

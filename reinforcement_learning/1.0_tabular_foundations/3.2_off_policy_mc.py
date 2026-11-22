@@ -1,10 +1,7 @@
-"""Fixed-policy MC prediction, plus optional reverse weighted MC control.
+"""Compare ordinary and weighted IS for a fixed target policy.
 
-See 7.2d-mc-td.md#off-policy-monte-carlo.
-Input: complete random-walk episodes from a fixed covering uniform behavior.
-Output: prediction errors, importance coverage, frozen control evaluation and
-recorded behavior probabilities, trajectories, final tables and exact seeds.
-Prerequisites: locked CPU environment; no dataset. No importance clipping.
+Both estimators use the same logged complete behavior episodes. State-value
+weights start at the current action, action-value weights at the next action.
 """
 
 from pathlib import Path
@@ -19,7 +16,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/off_policy_mc"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/off_policy_mc_prediction"
 NUM_RUNS = 20
 NUM_EPISODES = 300
 NUM_NONTERMINAL = 5
@@ -27,8 +24,6 @@ TARGET_RIGHT_PROBABILITY = 0.7
 GAMMA = 0.95
 SEED = 42
 ALGORITHM_ID = 3020
-EVALUATION_EPISODES = 50
-EVALUATION_MAX_STEPS = 200
 
 
 def main():
@@ -49,16 +44,12 @@ def main():
             "prediction_behavior": behavior,
             "prediction_target": target_policy,
             "prediction_visit_rule": "First visit in forward time; V ratio includes current action",
-            "control_target": "Deterministic greedy, lowest-index exact tie; Q weight begins at following action",
+            "action_value_visit_rule": "First visit to each pair with ratios from the following action",
             "training_episode_limit": None,
             "importance_ratio_clipping": False,
-            "evaluation_episodes": EVALUATION_EPISODES,
-            "evaluation_max_steps": EVALUATION_MAX_STEPS,
-            "reading": "7.2d-mc-td.md#off-policy-monte-carlo",
             "seed_recipe": {
                 "entropy": SEED,
                 "training_id": ALGORITHM_ID,
-                "evaluation_id": ALGORITHM_ID + 10000,
                 "spawn_key": ["run_index", "algorithm_id", "stream_id"],
                 "stream_ids": {"actions": 0, "rewards": 1},
             },
@@ -66,6 +57,7 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/monte_carlo.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
@@ -81,8 +73,6 @@ def main():
             coverage,
             lengths,
             maximum_weights,
-            evaluation,
-            eval_truncated,
             tables,
             logs,
             offsets,
@@ -97,8 +87,6 @@ def main():
             gamma=GAMMA,
             num_runs=NUM_RUNS,
             num_episodes=NUM_EPISODES,
-            evaluation_episodes=EVALUATION_EPISODES,
-            evaluation_max_steps=EVALUATION_MAX_STEPS,
             on_run_complete=progress.update,
         )
     np.savez_compressed(
@@ -118,8 +106,6 @@ def main():
         lengths=lengths,
         maximum_importance_weights=maximum_weights,
         positive_weight_coverage=coverage,
-        evaluation_returns=evaluation,
-        evaluation_truncated=eval_truncated,
     )
     write_json(output / "seeds.json", seeds)
     report = save_report(
@@ -130,26 +116,16 @@ def main():
         ylabel="Target-policy value RMSE",
         title="Ordinary and weighted off-policy MC prediction",
         metadata={
-            "zero_weight_estimates": "Initialized zero until positive weight; coverage saved separately",
+            "zero_weight_estimates": "RMSE uses the initial zero until coverage. Final estimates mark undefined entries with NaN.",
             "comparison": "Same complete logged episodes; no clipping",
         },
-    )
-    save_report(
-        output,
-        {"weighted_mc_control": evaluation.mean(axis=1)[:, None]},
-        steps=np.array([NUM_EPISODES]),
-        xlabel="Fixed training budget (episodes)",
-        ylabel="Frozen greedy discounted return",
-        title="Weighted off-policy MC control: fresh-RNG evaluation",
-        name="evaluation",
     )
     write_json(
         output / "protocol.json",
         {
             "status": "complete",
-            "reading": "7.2d-mc-td.md#off-policy-monte-carlo",
             "training_truncations": 0,
-            "evaluation_truncations": int(eval_truncated.sum()),
+            "undefined_estimates": "Zero denominators at nonterminals give NaN. Terminal values are zero.",
             "all_runs_retained": True,
             "environment_steps_per_run": lengths.sum(axis=1),
         },

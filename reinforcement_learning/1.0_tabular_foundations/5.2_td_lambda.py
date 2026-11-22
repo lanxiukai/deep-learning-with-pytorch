@@ -12,22 +12,23 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
-from dl_utils.classical_rl.eligibility_traces import frozen_consistency, run_td_lambda
+from dl_utils.classical_rl.eligibility_traces import frozen_consistency
+from dl_utils.classical_rl.multistep import run_multistep_prediction
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/td_lambda"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/paired_td_lambda"
 NUM_RUNS = 20
 NUM_EPISODES = 300
-MAX_EPISODE_STEPS = 500
-NUM_NONTERMINAL = 5
+MAX_EPISODE_STEPS = 120
+NUM_NONTERMINAL = 9
 ALPHA = 0.1
 GAMMA = 1.0
 TRACE_DECAY = 0.8
 SEED = 42
-METHOD_IDS = {"td_0": 5200, "accumulating": 5201, "replacing": 5202}
+STREAM_ID = 5000  # Same walk and fragment budget as 5.0_n_step_td.py.
 
 
 def main():
@@ -50,7 +51,7 @@ def main():
             "trace_reset": "Every new episode or restarted capped fragment",
             "seed_recipe": {
                 "entropy": SEED,
-                "method_ids": METHOD_IDS,
+                "algorithm_id": STREAM_ID,
                 "spawn_key": ["run_index", "algorithm_id", "stream_id"],
                 "stream_ids": {"actions": 0, "rewards": 1},
             },
@@ -58,6 +59,8 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/eligibility_traces.py"),
+            Path("dl_utils/classical_rl/multistep.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
@@ -73,18 +76,21 @@ def main():
         [1, 2, 1, 3], [0.2, -0.1, 1.0], [0.0, 0.3, -0.2, 0.0], 0.9, 0.7, terminated=True
     )
     write_json(output / "frozen_forward_backward.json", check)
-    with tqdm(
-        total=NUM_RUNS * len(METHOD_IDS), desc="TD(lambda)", unit="run"
-    ) as progress:
-        (errors, tables, logs, seeds) = run_td_lambda(
+    with tqdm(total=NUM_RUNS, desc="TD(lambda)", unit="run") as progress:
+        (errors, tables, logs, seeds) = run_multistep_prediction(
             mdp,
             policy,
             truth,
             base_seed=SEED,
-            method_ids=METHOD_IDS,
+            stream_id=STREAM_ID,
+            n_steps=(),
+            trace_methods={
+                "td_0": ("accumulating", 0.0),
+                "accumulating": ("accumulating", TRACE_DECAY),
+                "replacing": ("replacing", TRACE_DECAY),
+            },
             alpha=ALPHA,
             gamma=GAMMA,
-            trace_decay=TRACE_DECAY,
             num_runs=NUM_RUNS,
             num_episodes=NUM_EPISODES,
             max_episode_steps=MAX_EPISODE_STEPS,
@@ -116,9 +122,8 @@ def main():
         {
             "status": "complete",
             "all_runs_retained": True,
-            "truncations": {
-                name: int(logs[f"{name}_truncated"].sum()) for name in errors
-            },
+            "truncations": int(logs["truncated"].sum()),
+            "frozen_per_visit_maximum_error": check["maximum_per_visit_error"],
             "frozen_identity_maximum_error": check["maximum_absolute_difference"],
         },
     )

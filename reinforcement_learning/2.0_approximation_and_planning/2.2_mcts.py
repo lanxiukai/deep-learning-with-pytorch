@@ -1,4 +1,4 @@
-"""7.2g. Compare uniform rollout and UCT at equal model-call budgets on CPU."""
+"""Compare uniform rollout and UCT at equal model-call budgets on CPU."""
 
 from pathlib import Path
 

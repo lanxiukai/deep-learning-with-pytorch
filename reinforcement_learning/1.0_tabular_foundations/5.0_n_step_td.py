@@ -1,9 +1,7 @@
-"""Compare online n-step TD, including short terminal and cutoff tails.
+"""Compare n-step TD and accumulating TD(lambda) on the same random walks.
 
-Input: fixed uniform random-walk policy and n values below; no model in updates.
-Output: independent-run RMSE, actual transitions/update counts and final tables.
-Prerequisites: locked CPU environment. At cutoff, bootstrap the real last state;
-after any boundary flush all pending starts without further environment calls.
+Each fixed-policy fragment is sampled once for all methods. At a cutoff the
+short final windows bootstrap from the pre-reset state.
 """
 
 from pathlib import Path
@@ -12,13 +10,13 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
-from dl_utils.classical_rl.multistep import run_n_step_td
+from dl_utils.classical_rl.multistep import run_multistep_prediction
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/n_step_td"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/multistep_prediction"
 NUM_RUNS = 20
 NUM_EPISODES = 300
 MAX_EPISODE_STEPS = 120
@@ -27,7 +25,8 @@ N_STEPS = (1, 4, 8)
 ALPHA = 0.1
 GAMMA = 1.0
 SEED = 42
-ALGORITHM_ID_BASE = 5000
+STREAM_ID = 5000
+TRACE_DECAY = 0.8
 
 
 def main():
@@ -43,13 +42,15 @@ def main():
             "num_episodes": NUM_EPISODES,
             "max_episode_steps": MAX_EPISODE_STEPS,
             "n_steps": N_STEPS,
+            "lambda": TRACE_DECAY,
+            "shared_fragments": True,
             "alpha": ALPHA,
             "gamma": GAMMA,
             "policy": policy,
             "boundary": "Terminal zero; cutoff value frozen before final full-window update and tail flushing",
             "seed_recipe": {
                 "entropy": SEED,
-                "algorithm_id": f"{ALGORITHM_ID_BASE} + n",
+                "algorithm_id": STREAM_ID,
                 "spawn_key": ["run_index", "algorithm_id", "stream_id"],
                 "stream_ids": {"actions": 0, "rewards": 1},
             },
@@ -57,6 +58,8 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/multistep.py"),
+            Path("dl_utils/classical_rl/eligibility_traces.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
@@ -66,13 +69,16 @@ def main():
         ],
         project_root=PROJECT_ROOT,
     )
-    with tqdm(total=NUM_RUNS * len(N_STEPS), desc="N-step TD", unit="run") as progress:
-        (errors, logs, tables, seeds) = run_n_step_td(
+    with tqdm(
+        total=NUM_RUNS, desc="Paired n-step TD and traces", unit="run"
+    ) as progress:
+        errors, tables, logs, seeds = run_multistep_prediction(
             mdp,
             policy,
             truth,
             base_seed=SEED,
-            algorithm_id_base=ALGORITHM_ID_BASE,
+            stream_id=STREAM_ID,
+            trace_methods={"td_lambda": ("accumulating", TRACE_DECAY)},
             alpha=ALPHA,
             gamma=GAMMA,
             num_runs=NUM_RUNS,
@@ -96,18 +102,18 @@ def main():
         steps=np.arange(1, NUM_EPISODES + 1),
         xlabel="Training episodes or capped fragments",
         ylabel="Nonterminal value RMSE",
-        title="Online n-step TD: terminal and bootstrapped cutoff tails",
+        title="N-step TD and TD(lambda) on shared fragments",
     )
     write_json(
         output / "protocol.json",
         {
             "status": "complete",
             "all_runs_retained": True,
-            "truncations": {
-                name: int(logs[f"{name}_truncated"].sum()) for name in errors
-            },
+            "truncations": int(logs["truncated"].sum()),
             "updates_equal_transitions": all(
-                np.array_equal(logs[f"{name}_lengths"], logs[f"{name}_updates"])
+                np.array_equal(
+                    tables[f"{name}_counts"].sum(axis=1), logs["lengths"].sum(axis=1)
+                )
                 for name in errors
             ),
         },

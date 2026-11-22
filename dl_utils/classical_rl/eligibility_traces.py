@@ -6,9 +6,11 @@ import numpy as np
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
+from dl_utils.classical_rl.prediction import td_error
 from dl_utils.classical_rl.tabular_updates import (
     advance_action_trace,
     advance_trace,
+    discounted_returns,
     epsilon_greedy_probabilities,
     lambda_returns,
 )
@@ -30,93 +32,51 @@ def frozen_consistency(
     forward = np.zeros_like(frozen_values)
     np.add.at(forward, states[:-1], targets - frozen_values[states[:-1]])
     backward, traces = np.zeros_like(frozen_values), np.zeros_like(frozen_values)
-    for time, reward in enumerate(rewards):
-        next_value = (
-            0.0
-            if terminated and time == len(rewards) - 1
-            else frozen_values[states[time + 1]]
+    deltas = np.empty(len(rewards))
+    for t, reward in enumerate(rewards):
+        deltas[t] = td_error(
+            frozen_values,
+            states[t],
+            reward,
+            states[t + 1],
+            terminated and t == len(rewards) - 1,
+            gamma,
         )
-        delta = reward + gamma * next_value - frozen_values[states[time]]
-        advance_trace(
-            traces, int(states[time]), gamma, trace_decay, kind="accumulating"
-        )
-        backward += delta * traces
+        advance_trace(traces, int(states[t]), gamma, trace_decay, kind="accumulating")
+        backward += deltas[t] * traces
+    value_differences = targets - frozen_values[states[:-1]]
+    residual_sums = discounted_returns(deltas, gamma * trace_decay)
     return {
         "targets": targets,
+        "lambda_return_minus_value": value_differences,
+        "weighted_td_residual_sums": residual_sums,
+        "maximum_per_visit_error": float(
+            np.max(np.abs(value_differences - residual_sums), initial=0.0)
+        ),
         "forward_increment": forward,
         "backward_increment": backward,
         "maximum_absolute_difference": float(np.max(np.abs(forward - backward))),
     }
 
 
-def run_td_lambda(
-    mdp,
-    policy,
-    truth,
-    *,
-    base_seed,
-    method_ids,
-    alpha,
-    gamma,
-    trace_decay,
-    num_runs,
-    num_episodes,
-    max_episode_steps,
-    on_run_complete=None,
+def update_td_lambda_episode(
+    values, counts, states, rewards, terminated, *, alpha, gamma, decay, kind
 ):
-    """Compare TD(0) and accumulating or replacing state traces."""
-    errors, tables, logs, seeds = {}, {}, {}, []
-    for method, method_id in method_ids.items():
-        trace_kind = "replacing" if method == "replacing" else "accumulating"
-        decay = 0.0 if method == "td_0" else trace_decay
-        errors[method] = np.empty((num_runs, num_episodes))
-        lengths = np.empty_like(errors[method], dtype=int)
-        truncated = np.empty_like(lengths, dtype=bool)
-        last_states = np.empty_like(lengths)
-        for run in range(num_runs):
-            action_rng, reward_rng, streams = make_rngs(base_seed, run, method_id)
-            seeds.append({"method": method, "run_index": run, "streams": streams})
-            values = np.zeros(mdp.num_states)
-            counts = np.zeros(mdp.num_states, dtype=int)
-            for episode in range(num_episodes):
-                state, terminated = mdp.start_state, False
-                traces = np.zeros(mdp.num_states)
-                episode_length = 0
-                for time in range(max_episode_steps):
-                    episode_length += 1
-                    action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
-                    )
-                    # Read the entire target from the pre-update table.
-                    delta = (
-                        reward
-                        + gamma * (0.0 if terminated else values[next_state])
-                        - values[state]
-                    )
-                    advance_trace(traces, state, gamma, decay, kind=trace_kind)
-                    values += alpha * delta * traces
-                    counts[state] += 1
-                    state = next_state
-                    if terminated:
-                        break
-                errors[method][run, episode] = np.sqrt(
-                    np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-                )
-                lengths[run, episode] = episode_length
-                truncated[run, episode] = not terminated
-                last_states[run, episode] = state
-            tables.setdefault(f"{method}_values", []).append(values.copy())
-            tables.setdefault(f"{method}_counts", []).append(counts.copy())
-            if on_run_complete is not None:
-                on_run_complete(1)
-        for key, value in (
-            ("lengths", lengths),
-            ("truncated", truncated),
-            ("last_states", last_states),
-        ):
-            logs[f"{method}_{key}"] = value
-    return errors, tables, logs, seeds
+    """Start a fresh trace and replay the fixed-policy fragment in time order."""
+    traces = np.zeros_like(values)
+    for t, reward in enumerate(rewards):
+        state = states[t]
+        delta = td_error(
+            values,
+            state,
+            reward,
+            states[t + 1],
+            terminated and t + 1 == len(rewards),
+            gamma,
+        )
+        advance_trace(traces, state, gamma, decay, kind=kind)
+        values += alpha * delta * traces
+        counts[state] += 1
 
 
 def run_sarsa_lambda(

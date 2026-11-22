@@ -1,7 +1,5 @@
 """Dyna-Q: real Q-learning followed by 0, 5, or 20 learned-model backups.
 
-Reading: 7.2d-mc-td.md section 6. This shared classical
-experiment follows one-step tabular control; its directory is a topic grouping.
 All methods share the same deterministic 6x9 maze and real interaction budget.
 The model stores genuine termination; a goal transition never bootstraps. Saved
 Q/model tables and raw interaction records belong to independent full runs.
@@ -27,7 +25,6 @@ GAMMA = 0.95
 EPSILON = 0.1
 SEED = 42
 RECORD_EVERY = 50
-THEORY_COMMIT = "197aa92a3a6387b0545ca938142d81e8105c3255"
 
 
 def main():
@@ -41,9 +38,6 @@ def main():
         "epsilon": EPSILON,
         "seed": SEED,
         "record_every": RECORD_EVERY,
-        "theory_commit": THEORY_COMMIT,
-        "theory_sections": "7.2d-mc-td.md section 6: Dyna-Q",
-        "theory_reference_role": "Current shared classical experiment after one-step tabular control",
         "seed_recipe": "PCG64 SeedSequence(seed, spawn_key=(run,600+n,stream)); action=0,environment=1,planning=2",
     }
     sources = [

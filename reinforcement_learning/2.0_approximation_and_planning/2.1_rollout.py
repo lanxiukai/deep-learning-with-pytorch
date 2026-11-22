@@ -1,4 +1,4 @@
-"""7.2g. Estimate both root actions with round-robin rollouts on the delayed path."""
+"""Estimate both root actions with round-robin rollouts on the delayed path."""
 
 from pathlib import Path
 

@@ -1,4 +1,4 @@
-"""7.3b. Compare full-return REINFORCE, a learned baseline, one-step AC and synchronous A2C.
+"""Compare full-return REINFORCE, a learned baseline, one-step AC and synchronous A2C.
 
 A2C collects up to ROLLOUT_STEPS from each active environment before one joint
 update. All four methods train on the same episode seeds and evaluation task.
@@ -34,7 +34,6 @@ ACTOR_LR = 5e-4
 VALUE_LR = 1e-3
 VALUE_FIT_STEPS = 5
 EVALUATION_EPISODES = 10
-THEORY_REF = "197aa92a3a6387b0545ca938142d81e8105c3255"
 
 
 def new_objects(method):
@@ -53,8 +52,6 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
-            "theory_ref": THEORY_REF,
-            "theory": "7.3b REINFORCE, baseline, one-step AC and synchronous multistep A2C",
             "seeds": SEEDS,
             "methods": METHODS,
             "episodes": NUM_EPISODES,
@@ -232,7 +229,6 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "seed_recipe": "torch=seed; episode reset=seed*10000+episode; independent initial/final evaluation=800000/900000+100*seed+episode",

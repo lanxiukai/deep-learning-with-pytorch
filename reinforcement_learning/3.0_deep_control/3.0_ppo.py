@@ -5,8 +5,7 @@ at learner-update boundaries, resume after an explicit new reset, then evaluate
 in independent environments. CPU; no pretrained models or external dataset.
 Each method starts from matched networks and collects its own fresh on-policy
 rollouts. The only update difference is clipping the probability-ratio surrogate.
-Evaluation now passes the training gamma explicitly for discounted-return logs.
-Current reading: 7.3c, ai-notebooks@197aa92a3a6387b0545ca938142d81e8105c3255.
+After each rollout update, score the same sampled actions with both surrogates.
 """
 
 import time
@@ -42,7 +41,6 @@ ACTOR_LR = 3e-4
 VALUE_LR = 1e-3
 ENTROPY_COEFFICIENT = 0.005
 EVALUATION_EPISODES = 10
-THEORY_REF = "197aa92a3a6387b0545ca938142d81e8105c3255"
 VARIANTS = {"ppo_clip": "PPO", "unclipped_ratio": "Unclipped ratio"}
 OPTIMIZATION_METRICS = {
     "actor_loss_with_entropy": "Negative mean surrogate minus entropy coefficient times mean categorical entropy",
@@ -69,8 +67,6 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
-            "theory_ref": THEORY_REF,
-            "theory": "7.3c GAE/PPO mainline",
             "coverage": "Matched PPO-Clip versus ordinary unclipped probability-ratio surrogate",
             "variants": VARIANTS,
             "comparison": "Only the ratio surrogate is clipped or left unclipped; matched initialization and fixed hyperparameters, independent fresh on-policy collection after every rollout update",
@@ -100,6 +96,7 @@ def main():
             * ((ROLLOUT_STEPS + MINIBATCH_SIZE - 1) // MINIBATCH_SIZE),
             "optimizer_step_unit": "One actor optimizer step and one value optimizer step per minibatch",
             "surrogate_weighting": "Uniform collected transitions with discounted GAE, not an exact gamma^t initial-state estimator",
+            "paired_surrogates": "Post-update clipped and unclipped terms on the same rollout actions, old log probabilities and frozen actor advantages",
             "critic_labels": "Raw frozen GAE + old value before actor-only advantage normalization",
             "advantage_normalization": "Mean and population standard deviation over one complete rollout, fixed for all minibatch epochs",
             "optimization_metrics": OPTIMIZATION_METRICS,
@@ -301,7 +298,6 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "theory_ref": THEORY_REF,
             "torch": torch.__version__,
             "records": records,
             "variants": VARIANTS,

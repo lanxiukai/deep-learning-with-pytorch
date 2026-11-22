@@ -2,97 +2,110 @@
 
 import numpy as np
 
+from dl_utils.classical_rl.eligibility_traces import update_td_lambda_episode
 from dl_utils.classical_rl.experiment_support import make_rngs
+from dl_utils.classical_rl.prediction import sample_prediction_fragment
 from dl_utils.classical_rl.tabular_updates import (
+    discounted_returns,
     discounted_target,
     epsilon_greedy_probabilities,
 )
 
 
-def run_n_step_td(
+def update_n_step_episode(
+    values, counts, states, rewards, terminated, *, n, alpha, gamma
+):
+    """Replay each n-step update when its last reward becomes available."""
+    tail_start = max(0, len(rewards) - n)
+    for t in range(tail_start):
+        state = states[t]
+        target = discounted_target(
+            rewards[t : t + n], gamma, bootstrap_value=values[states[t + n]]
+        )
+        values[state] += alpha * (target - values[state])
+        counts[state] += 1
+    # All remaining starts end at the same terminal or pre-reset cutoff state.
+    # Freeze its value before updating any of these starts, even for self-loops.
+    boundary = 0.0 if terminated else values[states[-1]]
+    tail_targets = discounted_returns(rewards[tail_start:], gamma, tail_value=boundary)
+    for state, target in zip(states[tail_start:-1], tail_targets, strict=True):
+        values[state] += alpha * (target - values[state])
+        counts[state] += 1
+
+
+def run_multistep_prediction(
     mdp,
     policy,
     truth,
     *,
     base_seed,
-    algorithm_id_base,
+    stream_id,
     alpha,
     gamma,
     num_runs,
     num_episodes,
     max_episode_steps,
     n_steps,
+    trace_methods,
     on_run_complete=None,
 ):
-    """Estimate a fixed policy with different n-step backups."""
-    errors, logs, tables, seeds = {}, {}, {}, []
-    for n in n_steps:
-        label = f"n_{n}"
-        errors[label] = np.empty((num_runs, num_episodes))
-        lengths = np.empty_like(errors[label], dtype=int)
-        updates = np.empty_like(lengths)
-        truncated = np.empty_like(lengths, dtype=bool)
-        last_states = np.empty_like(lengths)
-        for run in range(num_runs):
-            action_rng, reward_rng, streams = make_rngs(
-                base_seed, run, algorithm_id_base + n
+    """Sample each fixed-policy fragment once and apply every learner to that fragment."""
+    horizons = {f"n_{n}": n for n in n_steps}
+    methods = [*horizons, *trace_methods]
+    shape = (num_runs, num_episodes)
+    errors = {name: np.empty(shape) for name in methods}
+    logs = {
+        "lengths": np.empty(shape, dtype=int),
+        "truncated": np.empty(shape, dtype=bool),
+        "last_states": np.empty(shape, dtype=int),
+    }
+    tables, seeds = {}, []
+    for name in methods:
+        tables[f"{name}_values"] = np.zeros((num_runs, mdp.num_states))
+        tables[f"{name}_counts"] = np.zeros((num_runs, mdp.num_states), dtype=int)
+    for run in range(num_runs):
+        action_rng, transition_rng, streams = make_rngs(base_seed, run, stream_id)
+        seeds.append({"run_index": run, "streams": streams})
+        for episode in range(num_episodes):
+            states, rewards, terminated = sample_prediction_fragment(
+                mdp, policy, action_rng, transition_rng, max_episode_steps
             )
-            seeds.append({"n": n, "run_index": run, "streams": streams})
-            values = np.zeros(mdp.num_states)
-            counts = np.zeros(mdp.num_states, dtype=int)
-            for episode in range(num_episodes):
-                state, terminated, update_count = mdp.start_state, False, 0
-                states, rewards = [state], []
-                length = 0
-                for time in range(max_episode_steps):
-                    action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                    next_state, reward, terminated = mdp.sample(
-                        state, action, reward_rng
+            logs["lengths"][run, episode] = len(rewards)
+            logs["truncated"][run, episode] = not terminated
+            logs["last_states"][run, episode] = states[-1]
+            for name in methods:
+                values = tables[f"{name}_values"][run]
+                counts = tables[f"{name}_counts"][run]
+                if name in horizons:
+                    update_n_step_episode(
+                        values,
+                        counts,
+                        states,
+                        rewards,
+                        terminated,
+                        n=horizons[name],
+                        alpha=alpha,
+                        gamma=gamma,
                     )
-                    states.append(next_state)
-                    rewards.append(reward)
-                    length = len(rewards)
-                    boundary = 0.0 if terminated else float(values[next_state])
-                    if length >= n:
-                        tau = length - n
-                        target = discounted_target(
-                            rewards[tau:length], gamma, bootstrap_value=boundary
-                        )
-                        values[states[tau]] += alpha * (target - values[states[tau]])
-                        counts[states[tau]] += 1
-                        update_count += 1
-                    if terminated or length == max_episode_steps:
-                        # This also runs when length < n: no start is dropped.
-                        for tau in range(max(0, length - n + 1), length):
-                            target = discounted_target(
-                                rewards[tau:length], gamma, bootstrap_value=boundary
-                            )
-                            values[states[tau]] += alpha * (
-                                target - values[states[tau]]
-                            )
-                            counts[states[tau]] += 1
-                            update_count += 1
-                        break
-                    state = next_state
-                errors[label][run, episode] = np.sqrt(
+                else:
+                    kind, decay = trace_methods[name]
+                    update_td_lambda_episode(
+                        values,
+                        counts,
+                        states,
+                        rewards,
+                        terminated,
+                        kind=kind,
+                        decay=decay,
+                        alpha=alpha,
+                        gamma=gamma,
+                    )
+                errors[name][run, episode] = np.sqrt(
                     np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
                 )
-                lengths[run, episode] = length
-                updates[run, episode] = update_count
-                truncated[run, episode] = not terminated
-                last_states[run, episode] = states[-1]
-            tables.setdefault(f"{label}_values", []).append(values.copy())
-            tables.setdefault(f"{label}_counts", []).append(counts.copy())
-            if on_run_complete is not None:
-                on_run_complete(1)
-        for key, value in (
-            ("lengths", lengths),
-            ("updates", updates),
-            ("truncated", truncated),
-            ("last_states", last_states),
-        ):
-            logs[f"{label}_{key}"] = value
-    return errors, logs, tables, seeds
+        if on_run_complete is not None:
+            on_run_complete(1)
+    return errors, tables, logs, seeds
 
 
 def run_n_step_sarsa(

@@ -1,9 +1,8 @@
 """Compact time-conditioned U-Net shared by diffusion and flow lessons.
 
-The architecture descends from the DGAI chapter helper originally bundled with
-this repository.  It keeps residual time conditioning and spatial attention,
-and places attention at declared low-resolution levels. The default 128x128
-model uses attention at the 16x16 bottleneck.
+Adapted from the DGAI U-Net helper, with residual time conditioning and
+spatial attention at selected resolutions. The default 128x128 model uses
+attention at the 16x16 bottleneck.
 """
 
 from __future__ import annotations
@@ -213,10 +212,6 @@ class TimeConditionedUNet(nn.Module):
     attention_levels selects encoder/decoder levels; the middle always has attention.
     output_norm_groups optionally overrides only the final GroupNorm.
     extra_time supplies the auxiliary noise-level condition used by CDM.
-
-    Reading guide: "Shared core" sections apply to every TimeConditionedUNet configuration.
-    "Optional" sections can be skipped when learning unconditional DDPM/DDIM
-    with default settings.
     """
 
     def __init__(
@@ -396,7 +391,6 @@ class TimeConditionedUNet(nn.Module):
 
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
-        # Checkpoint bookkeeping: skip on the first architecture reading pass.
         config: dict[str, object] = {
             "image_size": self.sample_size,
             "in_channels": self.in_channels,

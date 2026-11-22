@@ -1,8 +1,7 @@
 """Train a CycleGAN for unpaired black-hair <-> blond-hair translation.
 
-Adapted from the companion code for "Generative Deep Learning", 2nd ed.
-(book_repos/DGAI/ch06CycleGAN.ipynb). Models and shared training helpers live
-in dl_utils/gan/cyclegan.py.
+Adapted from the CycleGAN implementation in "Generative Deep Learning",
+2nd ed. Models and training helpers live in dl_utils/gan/cyclegan.py.
 
 Data:
     data/celeba/{black,blond}, prepared by

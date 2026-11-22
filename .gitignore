@@ -12,6 +12,7 @@ desktop.ini
 *~
 
 # Local AI-agent configuration
+/AGENTS.md
 /.agents/
 /.codex/
 

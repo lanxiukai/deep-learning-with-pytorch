@@ -1,10 +1,7 @@
-"""Retained fixed-data LSTD/TD prediction and LSPI versus tabular FQI control.
+"""Compare LSTD and TD prediction, and LSPI and fitted Q iteration for control.
 
-See 7.1-rl-technical-map.md#other-value-and-policy-methods.
-The three-state/two-action task shares the linear-prediction base's
-feature idea and adds a real control choice. Collect once; fit only fixed data.
-Exact model values are evaluation references, never training labels. CPU NumPy;
-save immutable data, moments, policies, independent evaluation and full costs.
+All methods fit a fixed dataset from the same three-state, two-action task.
+The known model supplies the reference values used in evaluation.
 """
 
 import time
@@ -95,7 +92,6 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_steps": EVALUATION_STEPS,
             "seed": SEED,
-            "reading": "7.1-rl-technical-map.md#other-value-and-policy-methods",
             "roles": "Known model defines the teaching environment and stationary collection initial distribution, plus independent oracle references; all fitting uses only fixed sampled transitions. The SAME uniform-policy data support state-value prediction and LSPI/FQI with separately declared features.",
             "seed_recipe": "make_rngs(seed,run,8200) collection; PCG64 SeedSequence(seed,spawn_key=(run,8200,2)) fixed-data TD permutations; independent evaluation ids18200/18201",
         },
@@ -244,7 +240,6 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "reading": "7.1-rl-technical-map.md#other-value-and-policy-methods",
             "counters": counters,
             "all_runs_retained": True,
             "fixed_data": "Immutable after collection; no model-generated or evaluation transition enters fitting",

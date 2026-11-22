@@ -1,8 +1,4 @@
-"""Off-policy multistep Q targets and same-data tabular prediction.
-
-The off-policy extension to 7.2e compares sampled-bootstrap importance
-sampling and expected-residual traces on the same behavior fragments.
-"""
+"""Off-policy multistep Q prediction on shared behavior fragments."""
 
 from time import perf_counter
 

@@ -1,6 +1,5 @@
 """Uniform Dyna-Q and prioritized sweeping on one deterministic maze.
 
-See 7.2d-mc-td.md#dyna-q.
 Uniform Dyna-Q makes a direct real update, then n model backups. Standard
 prioritized sweeping queues the real transition residual and performs up to n
 model backups, propagating changes through predecessors. Both keep the same
@@ -41,7 +40,6 @@ def main():
         "priority_threshold": PRIORITY_THRESHOLD,
         "seed": SEED,
         "record_every": RECORD_EVERY,
-        "reading": "7.2d-mc-td.md#dyna-q",
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,620+method,stream)); action=0,environment=1,planning=2",
     }
     sources = [

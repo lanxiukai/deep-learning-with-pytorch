@@ -35,7 +35,6 @@ device = try_gpu()
 batch_size = 256
 train_iter, test_iter = load_data_fashion_mnist(batch_size=batch_size)
 
-# Almost identical to train_ch6 defined in the LeNet section of the CNN chapter
 def train(net, train_iter, test_iter, num_epochs, loss, trainer, device,
           scheduler=None):
     net.to(device)

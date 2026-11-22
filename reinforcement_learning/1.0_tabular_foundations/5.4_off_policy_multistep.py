@@ -1,11 +1,7 @@
-"""Retained same-data Q prediction: Expected Sarsa, n-step IS, Retrace, TB.
+"""Compare Expected Sarsa, n-step importance sampling, Retrace and Tree Backup.
 
-See 7.2e-multistep.md#n-step-return.
-Each behavior fragment is shared by all predictors. Freeze Q and target pi
-before constructing every label, then update tables; no control-policy change
-is claimed. Nonterminal sampled bootstrap includes A_L and its recorded ratio.
-Output: raw fragments/labels/Q histories, exact errors, independent pi rollout,
-seeds, costs and plots. CPU NumPy; no input dataset or Markdown artifacts.
+All predictors use the same behavior fragments and fixed target policy.
+A nonterminal endpoint includes its sampled bootstrap action and probability.
 """
 
 from pathlib import Path
@@ -70,7 +66,6 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
-            "reading": "7.2e-multistep.md#n-step-return",
             "snapshot": "One Q snapshot per method per fragment; all labels computed before table updates; target pi fixed for whole experiment",
             "ordinary_is": "Ratios t+1..window_end INCLUDE sampled bootstrap action; true termination excludes nonexistent A_T; weights multiply the live-table error without clipping",
             "trace_targets": "Expected one-step residuals; continuation c[i+1], never current rho; TB does not read behavior probabilities",
@@ -179,7 +174,6 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "reading": "7.2e-multistep.md#n-step-return",
             "counters": counters,
             "all_runs_retained": True,
             "unique_behavior_transitions": sum(

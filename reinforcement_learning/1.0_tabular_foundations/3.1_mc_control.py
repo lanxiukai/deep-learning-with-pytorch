@@ -1,4 +1,4 @@
-"""Learn epsilon-soft MC control, then evaluate a frozen greedy policy.
+"""Learn epsilon-soft first-visit MC control, then evaluate a frozen greedy policy.
 
 Input: proper random walk; one behavior-policy snapshot per complete episode.
 Output: training returns, fresh-RNG frozen evaluation, final Q/counts and seeds.
@@ -54,6 +54,7 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/monte_carlo.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
@@ -134,6 +135,10 @@ def main():
         {
             "status": "complete",
             "training_truncations": 0,
+            "first_visit_updates_per_run": np.asarray(final_counts).sum(axis=(1, 2)),
+            "state_action_coverage_per_run": (
+                np.asarray(final_counts)[:, ~mdp.terminal] > 0
+            ).mean(axis=(1, 2)),
             "evaluation_truncations": int(evaluation_truncated.sum()),
             "environment_steps_per_run": lengths.sum(axis=1),
             "all_runs_retained": True,

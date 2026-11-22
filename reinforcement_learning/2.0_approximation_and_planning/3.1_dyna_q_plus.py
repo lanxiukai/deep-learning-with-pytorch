@@ -1,6 +1,5 @@
 """Changing mazes: Dyna-Q versus Dyna-Q+ with a real-time exploration bonus.
 
-See 7.2d-mc-td.md#dyna-q.
 Each maze changes after CHANGE_STEP real actions. Dyna-Q+ initializes untried
 actions at observed states as zero-reward self loops, and adds kappa*sqrt(tau)
 only during model planning. Model queries never reset the real-action clock.
@@ -42,8 +41,8 @@ def main():
         "kappa": KAPPA,
         "seed": SEED,
         "record_every": RECORD_EVERY,
+        "stale_backup_measure": "After the switch, compare previously observed model targets with current maze targets at the same Q and planning bonus. Only the cached target trains Q.",
         "layouts": ["blocking", "shortcut"],
-        "reading": "7.2d-mc-td.md#dyna-q",
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,610+2*layout+method,stream)); action=0,environment=1,planning=2",
     }
     sources = [

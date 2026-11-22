@@ -3,11 +3,6 @@
 Index t=0 is the first noising step; t=-1 is the clean endpoint.
 DDPM visits adjacent steps. DDIM may skip steps while keeping the same x0
 and epsilon estimate for each reverse transition.
-
-Reading guide: "Shared core" marks the schedule, noising and prediction helpers
-reused by the lessons, plus the DDPM/DDIM sampling paths. "Optional" marks CFG,
-stochastic DDIM (eta > 0) and DiT learned variance. For unconditional DDPM/DDIM,
-start with GaussianDiffusion, labels=None, guidance=1 and eta=0.
 """
 
 import itertools
@@ -75,8 +70,8 @@ def _extract(values, time_steps, sample):
 class GaussianDiffusion(nn.Module):
     """Share the forward process and provide DDPM/DDIM reverse transitions.
 
-    For the first reading pass, use labels=None and guidance=1; DDIM eta=0
-    takes the deterministic path. The CFG helpers and DiT extension follow below.
+    Use labels=None and guidance=1 for unconditional sampling. With eta=0,
+    DDIM is deterministic for a given initial noise tensor.
     """
 
     betas: torch.Tensor

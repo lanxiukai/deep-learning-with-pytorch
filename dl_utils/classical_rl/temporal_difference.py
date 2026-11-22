@@ -3,6 +3,7 @@
 import numpy as np
 
 from dl_utils.classical_rl.experiment_support import make_rngs
+from dl_utils.classical_rl.prediction import prediction_steps, td_error
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
     q_learning_error,
@@ -37,28 +38,25 @@ def run_td_prediction(
         values = np.zeros(mdp.num_states)
         visits = np.zeros(mdp.num_states, dtype=int)
         for episode in range(num_episodes):
-            state, score, terminated = mdp.start_state, 0.0, False
+            last_state, score, terminated = mdp.start_state, 0.0, False
             episode_length = 0
-            for time in range(max_episode_steps):
+            fragment = prediction_steps(
+                mdp, policy, action_rng, reward_rng, max_episode_steps
+            )
+            for time, (state, reward, next_state, terminated) in enumerate(fragment):
                 episode_length += 1
-                action = int(action_rng.choice(mdp.num_actions, p=policy[state]))
-                next_state, reward, terminated = mdp.sample(state, action, reward_rng)
-                # Compute both terms from the old table, including self-loops.
-                target = reward + gamma * (0.0 if terminated else values[next_state])
-                delta = target - values[state]
+                delta = td_error(values, state, reward, next_state, terminated, gamma)
                 values[state] += alpha * delta
                 visits[state] += 1
                 score += gamma**time * reward
-                state = next_state
-                if terminated:
-                    break
+                last_state = next_state
             errors[run, episode] = np.sqrt(
                 np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
             )
             lengths[run, episode] = episode_length
             observed_returns[run, episode] = score
             truncated[run, episode] = not terminated
-            last_states[run, episode] = state
+            last_states[run, episode] = last_state
         final_values.append(values.copy())
         final_visits.append(visits.copy())
         if on_run_complete is not None:

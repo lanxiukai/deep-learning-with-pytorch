@@ -1,6 +1,5 @@
-"""Action eligibility traces: Sarsa(0)/Sarsa(lambda), Q-learning/Watkins Q(lambda).
+"""Compare one-step Sarsa with accumulating Sarsa(lambda) on Cliff Walking.
 
-See 7.2e-multistep.md#eligibility-traces.
 Input: one Cliff Walking task and explicit CPU budgets. Output:
 raw trajectories, final tables, independent frozen-policy evaluation and plots.
 No data dependency. Conventional online traces do not claim frozen-forward
@@ -18,7 +17,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/sarsa_lambda"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/on_policy_sarsa_lambda"
 NUM_RUNS = 20
 NUM_EPISODES = 200
 MAX_EPISODE_STEPS = 300
@@ -34,8 +33,6 @@ SEED = 42
 METHODS = {
     "sarsa_0": ("sampled", 0.0, 5300),
     "sarsa_lambda": ("sampled", TRACE_DECAY, 5301),
-    "q_learning": ("maximum", 0.0, 5302),
-    "watkins_q_lambda": ("maximum", TRACE_DECAY, 5303),
 }
 
 
@@ -57,13 +54,13 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
             "evaluation_max_steps": EVALUATION_MAX_STEPS,
             "seed": SEED,
-            "reading": "7.2e-multistep.md#eligibility-traces",
-            "trace_convention": "Decay then accumulate current pair; Watkins cuts only AFTER current error update when its sampled successor is not an exact old-Q maximizer; reset clears traces",
+            "trace_convention": "Decay then accumulate the current pair; reset traces at each episode boundary",
             "seed_recipe": "make_rngs(seed,run,method_id); independent evaluation method_id+10000",
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/eligibility_traces.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
@@ -135,7 +132,7 @@ def main():
         steps=np.arange(1, NUM_EPISODES + 1),
         xlabel="Learning episodes or capped fragments",
         ylabel="Observed undiscounted reward",
-        title="Sarsa and Watkins action eligibility traces",
+        title="Sampled one-step and eligibility-trace control",
         name="training",
     )
     report = save_report(
@@ -161,7 +158,6 @@ def main():
         output / "protocol.json",
         {
             "status": "complete",
-            "reading": "7.2e-multistep.md#eligibility-traces",
             "counters": counters,
             "all_runs_retained": True,
             "training_caps": {

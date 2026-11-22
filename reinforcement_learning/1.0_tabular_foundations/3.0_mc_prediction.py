@@ -1,8 +1,8 @@
-"""Compare first-visit and every-visit MC prediction on a proper random walk.
+"""Compare MC and TD(0) on the same complete fixed-policy walks.
 
-Input: fixed uniform policy and complete terminating episodes; constants below.
-Output: independent-run RMSE curves, episode budgets, values/counts and seeds.
-Prerequisites: locked CPU NumPy/Matplotlib environment; no data or GPU.
+In final_tables.npz, every_visit_values are the empirical return means.
+batch_td_values solve the empirical mean TD error equations on visited states.
+online_td_values use one chronological update per sampled transition.
 """
 
 from pathlib import Path
@@ -17,11 +17,12 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
 PROJECT_ROOT = infer_project_root()
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/mc_prediction"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/paired_mc_td_prediction"
 NUM_RUNS = 20
 NUM_EPISODES = 300
 NUM_NONTERMINAL = 5
 GAMMA = 1.0
+TD_STEP_SIZE = 0.1
 SEED = 42
 ALGORITHM_ID = 3000
 
@@ -39,6 +40,7 @@ def main():
             "num_runs": NUM_RUNS,
             "num_episodes": NUM_EPISODES,
             "gamma": GAMMA,
+            "td_step_size": TD_STEP_SIZE,
             "policy": policy,
             "paired_episode_data": True,
             "episode_limit": None,
@@ -52,6 +54,7 @@ def main():
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
             Path("dl_utils/classical_rl/monte_carlo.py"),
+            Path("dl_utils/classical_rl/prediction.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
@@ -70,6 +73,7 @@ def main():
             base_seed=SEED,
             algorithm_id=ALGORITHM_ID,
             gamma=GAMMA,
+            td_step_size=TD_STEP_SIZE,
             num_runs=NUM_RUNS,
             num_episodes=NUM_EPISODES,
             on_run_complete=progress.update,
@@ -97,7 +101,7 @@ def main():
         steps=np.arange(1, NUM_EPISODES + 1),
         xlabel="Complete training episodes",
         ylabel="Nonterminal value RMSE",
-        title="First-visit and every-visit MC: shared episodes",
+        title="First-visit MC, every-visit MC and online TD(0) on shared episodes",
         metadata={
             "unit": "Independent full learning run",
             "within_episode_visits_are_not_independent": True,
@@ -109,6 +113,13 @@ def main():
             "status": "complete",
             "truncations": 0,
             "environment_steps_per_run": lengths.sum(axis=1),
+            "max_abs_batch_mc_td_gap_per_run": np.nanmax(
+                np.abs(
+                    np.asarray(tables["every_visit_values"]) - tables["batch_td_values"]
+                ),
+                axis=1,
+            ),
+            "batch_comparison": "Every-visit MC averages full returns. Batch TD fits the same transitions, with zero terminal value and NaN at unvisited nonterminals.",
             "selection": "Fixed budget; all runs retained",
         },
     )

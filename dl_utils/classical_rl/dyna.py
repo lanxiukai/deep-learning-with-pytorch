@@ -133,6 +133,9 @@ def run_dyna_q_plus(
     )
     state, goals, model_backups, bonus_sum = original.start_state, 0, 0, 0.0
     first_changed_goal = None
+    # The changed deterministic maze is an evaluator for stale backups.
+    new_successors = changed.P.argmax(axis=-1)
+    stale_backups, stale_update_difference = 0, 0.0
     for index in range(real_steps):
         mdp = original if index < change_step else changed
         action = int(
@@ -158,9 +161,22 @@ def run_dyna_q_plus(
                 else 0.0
             )
             simulated = (next_state, simulated_reward + bonus, simulated_done)
-            q[simulated_pair] += alpha * q_learning_error(
-                q, simulated_pair, simulated, gamma
-            )
+            delta = q_learning_error(q, simulated_pair, simulated, gamma)
+            if (
+                index >= change_step
+                and 0 < model.last_tried[simulated_pair] <= change_step
+            ):
+                actual_next = int(new_successors[simulated_pair])
+                current = (
+                    actual_next,
+                    changed.rewards[simulated_pair][actual_next] + bonus,
+                    bool(changed.terminal[actual_next]),
+                )
+                if current != simulated:
+                    stale_backups += 1
+                    corrected = q_learning_error(q, simulated_pair, current, gamma)
+                    stale_update_difference += alpha * abs(delta - corrected)
+            q[simulated_pair] += alpha * delta
             model_backups += 1
             bonus_sum += bonus
         successor, reward, done = transition
@@ -181,6 +197,8 @@ def run_dyna_q_plus(
         "real_samples": real_steps,
         "real_value_updates": real_steps,
         "model_backups": model_backups,
+        "stale_observed_model_backups": stale_backups,
+        "sum_abs_stale_q_update_difference": stale_update_difference,
         "planning_bonus_sum": bonus_sum,
         "goals_before_change": rewards[:change_step].sum(),
         "goals_after_change": rewards[change_step:].sum(),

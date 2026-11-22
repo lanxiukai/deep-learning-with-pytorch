@@ -261,6 +261,16 @@ def train_ppo_rollout(
                     ]
                 )
     reward_curve.append(float(batch["rewards"].mean()))
+    # Score the same sampled actions after the last epoch with both objectives.
+    # This diagnostic keeps the rollout's old probabilities and GAE weights frozen.
+    with torch.no_grad():
+        final_log_prob = actor.distribution(batch["obs"]).log_prob(batch["actions"])[
+            :, None
+        ]
+        unclipped = ppo_unclipped_objective(final_log_prob, old_log_prob, advantage)
+        clipped = ppo_clipped_objective(
+            final_log_prob, old_log_prob, advantage, clip_ratio
+        )
     batches.append(
         {
             **{k: v.numpy() for k, v in batch.items()},
@@ -268,6 +278,9 @@ def train_ppo_rollout(
             "actor_advantage": advantage.numpy(),
             "returns": returns.numpy(),
             "old_log_prob_snapshot": old_log_prob.numpy(),
+            "post_update_log_prob": final_log_prob.numpy(),
+            "post_update_unclipped_surrogate": unclipped.numpy(),
+            "post_update_clipped_surrogate": clipped.numpy(),
         }
     )
     counters["rollouts"] += 1

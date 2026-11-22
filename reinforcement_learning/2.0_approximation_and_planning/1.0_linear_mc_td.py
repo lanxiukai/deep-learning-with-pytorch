@@ -1,4 +1,4 @@
-"""7.2f. Fit two linear value functions on the same complete random walks."""
+"""Fit MC and semi-gradient TD on the same walks and check their projections."""
 
 from pathlib import Path
 
@@ -10,6 +10,7 @@ from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.monte_carlo import sample_prediction_episode
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.classical_rl.tabular_updates import discounted_returns
+from dl_utils.classical_rl.value_approximation import episodic_projection_references
 from dl_utils.training.experiment_reporting import create_run, save_report
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -26,13 +27,15 @@ SEED = 42
 def update_episode(states, rewards, features, mc_weights, td_weights, gamma, step_size):
     """Every visit gives each learner one update in the same chronological order."""
     returns = discounted_returns(rewards, gamma)
-    for state, successor, reward, full_return in zip(
-        states[:-1], states[1:], rewards, returns, strict=True
+    for t, (state, successor, reward, full_return) in enumerate(
+        zip(states[:-1], states[1:], rewards, returns, strict=True)
     ):
         x = features[state]
         mc_weights += step_size * (full_return - x @ mc_weights) * x
         # Evaluate the successor with the pre-update weights; only x enters the gradient.
-        td_target = reward + gamma * (features[successor] @ td_weights)
+        td_target = reward
+        if t + 1 < len(rewards):
+            td_target += gamma * (features[successor] @ td_weights)
         td_weights += step_size * (td_target - x @ td_weights) * x
 
 
@@ -41,6 +44,9 @@ def main():
     mdp = random_walk(len(features) - 2)
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
     truth = exact_policy_value(mdp, policy, GAMMA)
+    distribution, mc_reference_weights, td_reference_weights = (
+        episodic_projection_references(mdp, policy, features, truth, GAMMA)
+    )
     output = create_run(
         OUTPUT_DIR,
         {
@@ -50,6 +56,7 @@ def main():
             "seed": SEED,
             "runs": NUM_RUNS,
             "episodes": NUM_EPISODES,
+            "projection_weighting": "Expected visit frequencies in complete episodes from the same start",
         },
         sources=[
             Path(__file__),
@@ -57,6 +64,8 @@ def main():
                 Path(f"dl_utils/classical_rl/{name}.py")
                 for name in (
                     "monte_carlo",
+                    "prediction",
+                    "value_approximation",
                     "tabular",
                     "tabular_updates",
                     "dynamic_programming",
@@ -85,11 +94,12 @@ def main():
             histories["TD(0)"][run, episode + 1] = td_weights
             lengths[run, episode] = len(rewards)
 
+    predictions = {name: weights @ features.T for name, weights in histories.items()}
     errors = {
         name: np.sqrt(
-            np.mean(((weights @ features.T - truth)[..., ~mdp.terminal]) ** 2, axis=-1)
+            np.mean((values[..., ~mdp.terminal] - truth[~mdp.terminal]) ** 2, axis=-1)
         )
-        for name, weights in histories.items()
+        for name, values in predictions.items()
     }
     np.savez_compressed(
         output / "estimates.npz",
@@ -97,6 +107,9 @@ def main():
         td_weights=histories["TD(0)"],
         features=features,
         true_values=truth,
+        state_distribution=distribution,
+        mc_projection_weights=mc_reference_weights,
+        td_fixed_point_weights=td_reference_weights,
         episode_lengths=lengths,
     )
     save_report(
@@ -106,6 +119,23 @@ def main():
         xlabel="Shared complete episodes",
         ylabel="Value RMSE across nonterminal states",
         title="Sampled MC regression and semi-gradient TD(0)",
+    )
+    references = {
+        "MC": features @ mc_reference_weights,
+        "TD(0)": features @ td_reference_weights,
+    }
+    distances = {
+        name: np.sqrt(((values - references[name]) ** 2) @ distribution)
+        for name, values in predictions.items()
+    }
+    save_report(
+        output,
+        distances,
+        steps=np.arange(NUM_EPISODES + 1),
+        xlabel="Shared complete episodes",
+        ylabel="Visit-weighted value RMSE",
+        title="Distance to the MC projection and the TD fixed point",
+        name="projection_distance",
     )
     print(output)
     return output
