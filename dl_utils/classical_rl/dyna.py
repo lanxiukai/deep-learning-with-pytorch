@@ -2,9 +2,9 @@
 
 import numpy as np
 
+from dl_utils.classical_rl.dyna_model import DeterministicModel, PriorityQueue
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.planning import DeterministicModel, PriorityQueue
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
     q_learning_error,

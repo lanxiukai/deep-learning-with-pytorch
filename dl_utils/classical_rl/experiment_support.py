@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 if TYPE_CHECKING:
-    from dl_utils.classical_rl.planning import DeterministicModel
+    from dl_utils.classical_rl.dyna_model import DeterministicModel
 
 
 def make_rngs(

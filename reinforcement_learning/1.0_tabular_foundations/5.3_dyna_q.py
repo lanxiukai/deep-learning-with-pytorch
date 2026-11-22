@@ -44,7 +44,7 @@ def main():
         Path(__file__).resolve().relative_to(PROJECT_ROOT),
         Path("dl_utils/classical_rl/dyna.py"),
         Path("dl_utils/classical_rl/experiment_support.py"),
-        Path("dl_utils/classical_rl/planning.py"),
+        Path("dl_utils/classical_rl/dyna_model.py"),
         Path("dl_utils/classical_rl/tabular_updates.py"),
         Path("dl_utils/training/experiment_reporting.py"),
         Path("dl_utils/filesystem/directories.py"),

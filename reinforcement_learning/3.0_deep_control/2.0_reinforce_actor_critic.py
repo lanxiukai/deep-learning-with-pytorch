@@ -75,7 +75,6 @@ def main():
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
             Path("dl_utils/deep_rl/environments.py"),
-            Path("dl_utils/deep_rl/targets.py"),
             Path("dl_utils/deep_rl/checkpointing.py"),
             Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/training/experiment_reporting.py"),

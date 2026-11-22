@@ -20,7 +20,7 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
-from dl_utils.deep_rl.policy_gradient import train_ppo_rollout
+from dl_utils.deep_rl.ppo import train_ppo_rollout
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -104,14 +104,13 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/deep_rl/policy_gradient.py"),
+            Path("dl_utils/deep_rl/ppo.py"),
             Path("dl_utils/deep_rl/evaluation.py"),
             Path("dl_utils/deep_rl/networks.py"),
             Path("dl_utils/deep_rl/__init__.py"),
             Path("dl_utils/deep_rl/environments.py"),
             Path("dl_utils/deep_rl/targets.py"),
             Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/training/experiment_reporting.py"),
             Path("dl_utils/filesystem/directories.py"),
         ],

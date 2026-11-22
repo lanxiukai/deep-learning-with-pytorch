@@ -15,15 +15,16 @@ uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regr
 
 ## Reinforcement learning
 
-- [Tabular learning](reinforcement_learning/1.0_tabular_foundations/) covers bandits, dynamic programming, MC/TD prediction and control, and eligibility traces.
-- [Approximation and planning](reinforcement_learning/2.0_approximation_and_planning/) covers linear value prediction, rollout, UCT and Dyna.
-- [Deep control](reinforcement_learning/3.0_deep_control/) compares DQN/DDQN, REINFORCE and actor–critic, and PPO with GAE.
+- [Tabular foundations](reinforcement_learning/1.0_tabular_foundations/) — bandits, dynamic programming, Monte Carlo, rollout and UCT, one-step TD, and Dyna-Q.
+- [Multi-step learning and approximation](reinforcement_learning/2.0_multistep_and_approximation/) — n-step returns, eligibility traces, and linear value prediction.
+- [Deep control](reinforcement_learning/3.0_deep_control/) — DQN and Double DQN, REINFORCE through AC/A2C, and PPO with GAE.
+- [Classical extensions](reinforcement_learning/4.0_classical_extensions/) — prioritized sweeping, off-policy multi-step learning, and batch value estimation.
 
 Fresh runs replace the script's `OUTPUT_DIR` under `output/rl/`. Choose a new path
 to keep earlier results. Archived `a2c` runs used one-step AC. Synchronous A2C uses `a2c_sync`.
 
 ```bash
-uv run --locked --no-sync python reinforcement_learning/2.0_approximation_and_planning/2.2_mcts.py
+uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/4.1_mcts.py
 ```
 
 ## Modern visual generation

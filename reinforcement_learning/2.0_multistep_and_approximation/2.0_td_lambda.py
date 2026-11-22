@@ -28,7 +28,7 @@ ALPHA = 0.1
 GAMMA = 1.0
 TRACE_DECAY = 0.8
 SEED = 42
-STREAM_ID = 5000  # Same walk and fragment budget as 5.0_n_step_td.py.
+STREAM_ID = 5000  # Same walk and fragment budget as 1.0_multistep_prediction.py.
 
 
 def main():

@@ -10,7 +10,7 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
-from dl_utils.classical_rl.off_policy import run_off_policy_multistep
+from dl_utils.classical_rl.off_policy_multistep import run_off_policy_multistep
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -73,7 +73,7 @@ def main():
         },
         sources=[
             Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/off_policy.py"),
+            Path("dl_utils/classical_rl/off_policy_multistep.py"),
             Path("dl_utils/classical_rl/__init__.py"),
             Path("dl_utils/classical_rl/tabular.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),

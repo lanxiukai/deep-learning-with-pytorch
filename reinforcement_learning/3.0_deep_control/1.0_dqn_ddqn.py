@@ -7,7 +7,7 @@ import torch
 from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.discrete_training import train_dqn_phase
+from dl_utils.deep_rl.dqn import train_dqn_phase
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import DiscreteQ
@@ -67,7 +67,7 @@ def main():
             *(
                 Path(f"dl_utils/deep_rl/{name}.py")
                 for name in (
-                    "discrete_training",
+                    "dqn",
                     "evaluation",
                     "networks",
                     "environments",
