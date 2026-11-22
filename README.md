@@ -1,189 +1,62 @@
 # Deep Learning with PyTorch
 
-An educational repository for introductory deep learning, generative AI, and
-reinforcement learning, with PyTorch lessons alongside small classical
-experiments. Lessons are organized in a suggested reading order; shared utilities
-and operational workflows live outside the lesson directories so their behavior
-remains explicit and reusable.
+PyTorch lessons in [deep learning](deep_learning/),
+[GANs](visual_generation/1.0_generative_adversarial_network/),
+[VAEs](visual_generation/2.0_variational_autoencoder/),
+[diffusion and flow models](visual_generation/3.0_diffusion_model/) and
+[reinforcement learning](reinforcement_learning/).
 
 ## Quick start
 
-The project uses a locked, project-local uv environment:
+From the repository root on Linux x86_64, install the locked environment and
+run a CPU example with synthetic data.
 
 ```bash
 uv sync --locked
-uv run --locked --no-sync python tool_scripts/pytorch_test.py
+uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regression_concise.py
 ```
 
-The second command is a read-only check of the installed PyTorch/CUDA runtime.
-Python is pinned by [`.python-version`](.python-version), direct dependencies
-by [`pyproject.toml`](pyproject.toml), and exact resolution by
-[`uv.lock`](uv.lock).
-
-## Repository guide
-
-| Goal | Authoritative entry point |
-|---|---|
-| Follow the core deep-learning lessons | [`deep_learning/`](deep_learning/) |
-| Follow the generative-model lessons | [GAN](visual_generation/1.0_generative_adversarial_network/), [VAE](visual_generation/2.0_variational_autoencoder/), [diffusion/flow foundations](visual_generation/3.0_diffusion_model/), or [modern visual generation](visual_generation/4.0_modern_visual_generation/) |
-| Follow the reinforcement-learning lessons | [`reinforcement_learning/`](reinforcement_learning/) |
-| Find or modify shared utilities | [`dl_utils/README.md`](dl_utils/README.md) |
-| Prepare datasets or run repository tools | [`tool_scripts/README.md`](tool_scripts/README.md) |
-| Check supported GPUs and prepare a cloud host | [`tool_scripts/cloud_gpu/README.md`](tool_scripts/cloud_gpu/README.md) |
-| Inspect dependencies and tooling | [`pyproject.toml`](pyproject.toml) |
-
-Lesson numbers organize topics and entries; each guide states the reading and
-execution dependencies. Their numbers do not correspond directly to book chapters.
-Consult each script's module docstring and configuration for its required data
-and prerequisite checkpoints. Diffusion quality evaluation requires the optional
-dependencies installed by `uv sync --locked --extra diffusion`.
+[Shared Python modules](dl_utils/README.md) · [Datasets and GPU checks](tool_scripts/README.md) · [Cloud GPU setup](tool_scripts/cloud_gpu/README.md)
 
 ## Reinforcement learning
 
-Follow `7.1a-rl-implementation-plan.md` in the `ai-notebooks` reinforcement
-learning reading guide (revision `197aa92`). The experiments run on CPU using
-the locked project environment. Read 7.2a for task and return conventions and
-7.5 for evaluation. The four 7.4 case studies are reading-only on the first pass.
+These CPU experiments follow `7.1a-rl-implementation-plan.md` in
+`ai-notebooks@68f5640`. The 7.4x case studies are optional reading.
+Implementation and training for 7.4x and A1/A2 are deferred.
 
-| Reading | Runnable lesson | What to compare |
-|---|---|---|
-| 7.2b · Bandits | [1.0 bandit comparison](reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py) | Four exploration rules on the same stationary Bernoulli bandit |
-| 7.2c · Bellman equations | [2.0 dynamic programming](reinforcement_learning/1.0_tabular_foundations/2.0_dynamic_programming.py) | Truncated policy evaluation, value iteration and the outer Bellman residual |
-| 7.2d · MC and TD | [Tabular entries 3.0–4.2](reinforcement_learning/1.0_tabular_foundations/), [3.0 Dyna-Q](reinforcement_learning/2.0_approximation_and_planning/3.0_dyna_q.py) | Complete returns, one-step targets, control and optional model updates |
-| 7.2e · Multistep prediction | [5.0 n-step TD](reinforcement_learning/1.0_tabular_foundations/5.0_n_step_td.py), [5.2 TD(λ)](reinforcement_learning/1.0_tabular_foundations/5.2_td_lambda.py) | How far an observed reward propagates |
-| 7.2f · Value function approximation | [1.0 linear MC and TD](reinforcement_learning/2.0_approximation_and_planning/1.0_linear_mc_td.py) | Two learners see every visit on the same complete random walks, with identical features, initial weights and step size. Compare value RMSE against the exact fixed-policy values. |
-| 7.2g · Monte Carlo tree search | [2.1 uniform rollout](reinforcement_learning/2.0_approximation_and_planning/2.1_rollout.py), [2.2 rollout versus UCT](reinforcement_learning/2.0_approximation_and_planning/2.2_mcts.py) | Inspect root edge counts and returns, then compare root actions at equal simulator budgets |
-| 7.3a · Neural value learning | [1.0 DQN and Double DQN](reinforcement_learning/3.0_deep_control/1.0_dqn.py) | Change the bootstrap action selection with matched real steps, replay updates and target copies |
-| 7.3b · Policy gradients | [2.0 REINFORCE, baseline, AC and A2C](reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py) | Change the return, baseline and number of environments contributing to each update |
-| 7.3c · GAE and PPO | [3.0 PPO](reinforcement_learning/3.0_deep_control/3.0_ppo.py) | Compare clipped and unclipped objectives on frozen advantages, with fresh on-policy data for each variant |
+| Guide | Lessons |
+|---|---|
+| 7.2b–e | [Stationary bandits, truncated policy iteration, MC/TD and eligibility traces](reinforcement_learning/1.0_tabular_foundations/) and optional [Dyna-Q](reinforcement_learning/2.0_approximation_and_planning/3.0_dyna_q.py) |
+| 7.2f–g | [Linear MC and TD](reinforcement_learning/2.0_approximation_and_planning/1.0_linear_mc_td.py), [uniform rollout](reinforcement_learning/2.0_approximation_and_planning/2.1_rollout.py) and [UCT at matched model-call budgets](reinforcement_learning/2.0_approximation_and_planning/2.2_mcts.py) |
+| 7.3a–c | [DQN/DDQN](reinforcement_learning/3.0_deep_control/1.0_dqn.py), [REINFORCE, AC and A2C](reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py), [GAE/PPO](reinforcement_learning/3.0_deep_control/3.0_ppo.py) |
 
-In 7.2g each simulated transition costs one model call. Both methods start
-at the same root, use uniform continuation and a zero terminal or horizon
-value, and back up completed simulations. The final partial simulation still
-counts toward the budget. Each UCT edge accumulates its own discounted suffix.
-Rollout executes the root action with the highest sampled mean and UCT executes
-the most visited action. Ties follow action order. The comparison logs the exact
-value of the selected root action and the subsequent real episode return separately. In the 7.2g
-worked path, a leaf return of 0.8 and a discount of 0.5 give the child edge
-`1 + 0.5 × 0.8 = 1.4` and the root edge `0.2 + 0.5 × 1.4 = 0.9`.
-The root visit counts then favor action `a` by 6 to 3.
-
-In 7.3b, `ac_one_step` updates after each transition in one environment.
-`a2c_sync` pools up to five steps from each of four environments under one
-actor snapshot, then updates the actor and critic once. At a true terminal the
-tail is zero. At a fragment boundary or external cutoff it is the frozen
-critic value of the actual successor. Methods share episode seeds and budgets,
-and report their actual interaction and optimizer counts. Archived results
-under `output/rl/deep_rl/policy_gradient/` used `a2c` for the one-step AC.
-Current runs write to `policy_gradient_comparison/`.
-
-Run from the repository root. Each entry exposes its experiment settings at the top.
+Fresh runs replace their `OUTPUT_DIR` under `output/rl/`. Choose a new path
+to keep previous results. Archived `a2c` runs correspond to `ac_one_step`.
+Synchronous multistep A2C uses `a2c_sync`.
 
 ```bash
-uv run --locked --no-sync python reinforcement_learning/2.0_approximation_and_planning/1.0_linear_mc_td.py
-uv run --locked --no-sync python reinforcement_learning/2.0_approximation_and_planning/2.1_rollout.py
 uv run --locked --no-sync python reinforcement_learning/2.0_approximation_and_planning/2.2_mcts.py
-uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/1.0_dqn.py
-uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/2.0_policy_gradient.py
-uv run --locked --no-sync python reinforcement_learning/3.0_deep_control/3.0_ppo.py
 ```
-
-### Classical extensions
-
-The [tabular lessons](reinforcement_learning/1.0_tabular_foundations/) include
-n-step methods and eligibility traces. The [approximation and planning lessons](reinforcement_learning/2.0_approximation_and_planning/)
-also cover Baird's counterexample, batch value learning, Dyna-Q+ and prioritized
-sweeping. The [three-state linear TD experiment](reinforcement_learning/2.0_approximation_and_planning/1.1_linear_td_projection.py)
-solves both projection equations analytically.
-
-Runs write to the entry's `OUTPUT_DIR` under `output/rl/`. A fresh run replaces
-the contents of that experiment directory. Set `OUTPUT_DIR` to a temporary
-directory for a smoke test or to keep a previous run. Historical results and
-their saved configurations remain under their original experiment names.
-
 
 ## Modern visual generation
 
-The [modern lessons](visual_generation/4.0_modern_visual_generation/) contain
-complete training and generation entries for all eight units, including the
-optional branches. Their script numbers are entry identifiers; prerequisites
-determine execution order.
+[Modern generation lessons](visual_generation/4.0_modern_visual_generation/) use the
+[prepared AFHQv2 cache](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation).
+Run `uv sync --locked --extra diffusion` for FID/KID. To measure class accuracy,
+first train the [clean category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py).
 
-| Unit | Training entries | Generation / evaluation | Prerequisites and controls |
-|---|---|---|---|
-| Core: LDM | [1.0 codec](visual_generation/4.0_modern_visual_generation/1.0_kl_autoencoder.py), [1.2 LDM](visual_generation/4.0_modern_visual_generation/1.2_latent_diffusion.py) | [1.1 reconstruction](visual_generation/4.0_modern_visual_generation/1.1_kl_autoencoder_evaluation.py), [1.3 generation](visual_generation/4.0_modern_visual_generation/1.3_latent_diffusion_evaluation.py) | Train the codec first; train `CLASS_CONDITIONAL=True` and `False` independently |
-| Core: EDM | [2.0](visual_generation/4.0_modern_visual_generation/2.0_edm.py) | [2.1](visual_generation/4.0_modern_visual_generation/2.1_edm_evaluation.py), [2.2 solver comparison](visual_generation/4.0_modern_visual_generation/2.2_solver_comparison.py) | Pixel-space denoiser; compare Heun and DPM-Solver++ with matched network evaluations |
-| Core: DiT | [3.0](visual_generation/4.0_modern_visual_generation/3.0_dit.py) | [3.1](visual_generation/4.0_modern_visual_generation/3.1_dit_evaluation.py) | Frozen codec; epsilon and learned-variance heads; independent RoPE/QK normalization controls |
-| Core: SiT/REPA | [4.0 SiT](visual_generation/4.0_modern_visual_generation/4.0_sit.py), [4.2 REPA](visual_generation/4.0_modern_visual_generation/4.2_sit_repa.py) | [4.1](visual_generation/4.0_modern_visual_generation/4.1_sit_evaluation.py), [4.3](visual_generation/4.0_modern_visual_generation/4.3_sit_repa_evaluation.py) | Frozen codec; matched backbone/time settings; REPA also needs frozen DINOv2 weights |
-| Optional: SR3/CDM | [5.0 regression](visual_generation/4.0_modern_visual_generation/5.0_sr_regression.py), [5.2 SR3](visual_generation/4.0_modern_visual_generation/5.2_sr3.py), [5.4 CDM](visual_generation/4.0_modern_visual_generation/5.4_sr3_cdm.py) | [5.1](visual_generation/4.0_modern_visual_generation/5.1_sr_regression_evaluation.py), [5.3](visual_generation/4.0_modern_visual_generation/5.3_sr3_evaluation.py), [5.5](visual_generation/4.0_modern_visual_generation/5.5_sr3_cdm_evaluation.py) | 64-to-128px observations; aligned/shuffled/removed condition training; independent CDM label and augmentation controls |
-| Core: consistency distillation | [6.0](visual_generation/4.0_modern_visual_generation/6.0_consistency_distillation.py) | [6.1](visual_generation/4.0_modern_visual_generation/6.1_consistency_distillation_evaluation.py) | Trained conditional EDM; compare student one/few steps with full and directly reduced teacher sampling |
-| Optional: iMF | [7.0](visual_generation/4.0_modern_visual_generation/7.0_improved_mean_flow.py) | [7.1](visual_generation/4.0_modern_visual_generation/7.1_improved_mean_flow_evaluation.py) | Frozen codec; boundary-reuse baseline, then auxiliary-head, guidance, weighting and conditioning controls |
-| Optional: DMD2 | [8.0](visual_generation/4.0_modern_visual_generation/8.0_dmd2.py) | [8.1](visual_generation/4.0_modern_visual_generation/8.1_dmd2_evaluation.py) | Trained conditional EDM; train each `STUDENT_STEPS` grid separately; auxiliary score and GAN updates are retained |
+| Experiment | Prerequisite |
+|---|---|
+| LDM, DiT, SiT and iMF | Train the [KL codec](visual_generation/4.0_modern_visual_generation/1.0_kl_autoencoder.py) with LPIPS weights. [SiT/REPA](visual_generation/4.0_modern_visual_generation/4.2_sit_repa.py) also needs frozen DINOv2 weights. |
+| [Consistency distillation](visual_generation/4.0_modern_visual_generation/6.0_consistency_distillation.py) and [DMD2](visual_generation/4.0_modern_visual_generation/8.0_dmd2.py) | Train the [EDM teacher](visual_generation/4.0_modern_visual_generation/2.0_edm.py) first. |
+| SR3/CDM evaluation with generated low-resolution inputs | Train a [conditional DDPM](visual_generation/3.0_diffusion_model/2.0_class_conditional_ddpm.py) at 64px in its own output directory and set `LOW_CHECKPOINT` to its `ema.pth`. |
 
-Prepare AFHQv2 with the [dataset tool](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation)
-and train the [4.1 clean category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py)
-before conditional quality evaluation. LPIPS weights are required for codec
-training/reconstruction evaluation. Configure each entry's constants, then run
-it from the repository root, for example:
-
-```bash
-uv run --locked --no-sync python visual_generation/3.0_diffusion_model/4.1_class_evaluator.py
-uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/1.2_latent_diffusion.py
-uv run --locked --no-sync python visual_generation/4.0_modern_visual_generation/1.3_latent_diffusion_evaluation.py
-```
-
-The evaluator entry owns its model, loaders and training settings, and writes
-`output/diffusion/classifiers/clean/latest.pth` plus held-out classification reports.
-Both classifier training entries share `output/diffusion/classifiers/`, using
-`noisy/` and `clean/` subdirectories. VP classifier-guided generation reports go
-to `output/diffusion/vp-sde/evaluation_cg_<split>/`.
-Both generation series select these weights through `CLASS_EVALUATOR`.
-It defaults to validation images; use `SPLIT="test"` only for the final report.
-Its clean-image classifier is independent of the foundation VP guidance
-classifier. The shared [classifier module](dl_utils/diffusion/classifiers.py)
-provides reusable training and evaluation functions without run configuration.
-
-Give each training recipe its own `OUTPUT_DIR`. Modern training writes
-`latest.pth` for inference and `training.pth` for epoch-boundary recovery,
-including online/EMA/auxiliary models, optimizers, RNG, metric history and the
-recipe. Modern exports use the current checkpoint format: snapshot identity,
-algorithm recipe and applicable codec/teacher references are required fields.
-To resume, set `RESUME_FROM` to `training.pth` and `EPOCHS` to the desired
-total; the data, model and optimizer recipe must match. Latent runs preserve
-their exact `codec.pth` beside the generator. Evaluation uses that copy by
-default; when resuming after the original codec path has changed, point the
-training entry's `CODEC_CHECKPOINT` to the preserved copy.
-
-SiT's `TIME_DISTRIBUTION` and `TIME_SHIFT` change the training-time density;
-the network still predicts velocity in actual time. Its SDE endpoint and noise
-strength are explicit evaluation settings. For iMF, start with
-`AUXILIARY_HEAD=False`, `GUIDANCE_ENABLED=False`, `ADAPTIVE_EXPONENT=0` and
-`CONDITIONING="adaln"`. Auxiliary-head runs require a positive auxiliary loss;
-guided runs also need label dropout. Change one component per separate run and
-compare against SiT using the same codec, data and budget.
-
-For an SR cascade, train the foundation
-[conditional DDPM](visual_generation/3.0_diffusion_model/2.0_class_conditional_ddpm.py)
-with `IMAGE_SIZE=64` and its own output directory, then select it through
-`LOW_CHECKPOINT`. Generated or transformed conditions receive distribution and
-observation-consistency metrics; paired PSNR/LPIPS apply only to aligned real
-observations. CD and DMD preserve `teacher.pth` beside their students and verify
-its recorded identity during comparison. To resume after the original teacher
-has changed, select the preserved copy through `TEACHER_CHECKPOINT`.
-
-Evaluation writes samples, scalar metrics, per-class metrics for conditional
-generation, and `protocol.json` with the recipe, actual per-image network
-evaluations and sampling time. Each batch uses `SEED + batch_index` so different
-sampler budgets retain matched starting noise. Decoding and cascade stages are
-counted separately. Completed previous evaluations are retained in `.run-NNN` sibling
-directories. Offline synthetic tests establish execution, gradient and recovery
-contracts; real training and fixed-protocol quality comparisons establish model
-performance. Mechanism-only reading comparisons such as RAE, JiT, Self-Flow,
-CT/sCM/rCM and IMM are separate from these eight implemented units.
+Give each recipe its own `OUTPUT_DIR`. Use `latest.pth` for inference. To
+resume, set `RESUME_FROM` to `training.pth` and `EPOCHS` to the intended
+total. Keep the matching `codec.pth` or `teacher.pth` when copying a run.
+Use validation during development and `SPLIT="test"` for the final report.
 
 ## Development checks
-
-Run checks from the locked project environment:
 
 ```bash
 uv run --locked --no-sync ruff check .
@@ -193,16 +66,6 @@ uv run --locked --no-sync pyright
 
 ## References
 
-- [Dive into Deep Learning](https://d2l.ai) — Aston Zhang et al.
-- [Deep Learning](https://www.deeplearningbook.org) — Ian Goodfellow, Yoshua
-  Bengio, and Aaron Courville.
-- [Deep Generative Modeling](https://link.springer.com/book/10.1007/978-3-031-64087-2) —
-  Jakub M. Tomczak.
-- [Learn Generative AI with PyTorch](https://www.manning.com/books/learn-generative-ai-with-pytorch) —
-  Mark Liu.
-- [Mathematical Foundations of Reinforcement Learning](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning) —
-  Shiyu Zhao.
-- [Reinforcement Learning: An Introduction (2nd ed.)](https://mitpress.mit.edu/9780262039246/reinforcement-learning/) —
-  Richard S. Sutton and Andrew G. Barto.
-- [Hands-On Modern RL](https://github.com/walkinglabs/hands-on-modern-rl) —
-  WalkingLabs.
+- [Dive into Deep Learning](https://d2l.ai) · [Deep Learning](https://www.deeplearningbook.org)
+- [Deep Generative Modeling](https://link.springer.com/book/10.1007/978-3-031-64087-2) · [Learn Generative AI with PyTorch](https://www.manning.com/books/learn-generative-ai-with-pytorch)
+- [Mathematical Foundations of Reinforcement Learning](https://github.com/MathFoundationRL/Book-Mathematical-Foundation-of-Reinforcement-Learning) · [Reinforcement Learning: An Introduction](https://mitpress.mit.edu/9780262039246/reinforcement-learning/) · [Hands-On Modern RL](https://github.com/walkinglabs/hands-on-modern-rl)
