@@ -128,27 +128,25 @@ def truncated_policy_iteration_history(
     if max_outer_iterations is None and residual_tolerance is None:
         residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     action_rewards, action_continuation = model  # (S, A), (S, A, S)
-    policy = initial_policy_table(action_rewards.shape, initial_policy)
+    policy_0 = initial_policy_table(action_rewards.shape, initial_policy)
     rewards, continuation = _model_for_policy(
-        action_rewards, action_continuation, policy
+        action_rewards, action_continuation, policy_0
     )
-    # The first sweep under pi_0 gives T_pi_0(0) = r_pi_0.
-    first_values = policy_evaluation(
-        rewards, continuation, rewards, j_truncate=j_truncate - 1
-    )
-    outer_values = [first_values]
-    residuals = []  # one scalar per outer value
+    evaluation_start = np.zeros_like(rewards)
+    remaining_sweeps = j_truncate
+    outer_values, residuals = [], []
     # Preserve deterministic initial choices on ties. Other rows use the first maximizer.
-    greedy_actions = np.where(policy.max(axis=1) == 1.0, policy.argmax(axis=1), 0)
+    actions = np.where(policy_0.max(axis=1) == 1.0, policy_0.argmax(axis=1), 0)
 
     while True:
-        # k = len(outer_values) - 1, including the final boundary
-        values = outer_values[-1]  # (S,) [v_k]
-        # greedy_actions: (S,) [pi_{k+1}], greedy_values: (S,) [T_* v_k]
-        greedy_actions, greedy_values = policy_improvement(
-            action_rewards, action_continuation, values, previous_actions=greedy_actions
+        values = policy_evaluation(
+            rewards, continuation, evaluation_start, j_truncate=remaining_sweeps
+        )
+        actions, greedy_values = policy_improvement(
+            action_rewards, action_continuation, values, previous_actions=actions
         )
         residual = float(max_value_difference(greedy_values, values))
+        outer_values.append(values)  # v_k after evaluating pi_k
         residuals.append(residual)  # ||T_* v_k - v_k||_inf
         if residual_tolerance is not None and residual <= residual_tolerance:
             break
@@ -158,19 +156,13 @@ def truncated_policy_iteration_history(
         ):
             break
 
-        # greedy_values = T_* v_k = T_{pi_{k+1}} v_k (first sweep)
-        next_values = greedy_values
-        if j_truncate > 1:
-            # Remaining j_truncate - 1 sweeps under pi_{k+1}
-            # One-hot pi(a | s) = 1[a == greedy_actions[s]] -> action indexing
-            rewards, continuation = _model_for_actions(model, greedy_actions)
-            next_values = policy_evaluation(
-                rewards, continuation, greedy_values, j_truncate=j_truncate - 1
-            )
-        outer_values.append(next_values)  # (S,) [v_{k+1}]
+        rewards, continuation = _model_for_actions(model, actions)
+        # Improvement already computed the first backup under pi_{k+1}.
+        evaluation_start = greedy_values
+        remaining_sweeps = j_truncate - 1
 
     # K completed rounds -> (K + 1, S), (S,), (K + 1,)
-    return np.asarray(outer_values), greedy_actions, np.asarray(residuals)
+    return np.asarray(outer_values), actions, np.asarray(residuals)
 
 
 def tpi_backup_counts(

@@ -1,7 +1,7 @@
 """Compare truncated policy iteration (Math-RL Algorithm 4.3) on a slippery grid.
 
-Evaluate the initial policy for j sweeps to obtain v_0, then alternate greedy
-improvement and truncated evaluation. Record one optimality residual per policy index.
+Each round evaluates the current policy for j sweeps, then improves it greedily.
+Policy index zero records the evaluated initial policy and its optimality residual.
 """
 
 import numpy as np
