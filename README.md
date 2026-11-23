@@ -15,7 +15,7 @@ uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regr
 
 ## Reinforcement learning
 
-- [Tabular foundations](reinforcement_learning/1.0_tabular_foundations/) — bandits, dynamic programming, [MC control](reinforcement_learning/1.0_tabular_foundations/3.0_mc_control.py), rollout and UCT, one-step TD, and Dyna-Q.
+- [Tabular foundations](reinforcement_learning/1.0_tabular_foundations/) — bandits, dynamic programming, [MC control](reinforcement_learning/1.0_tabular_foundations/3.0_mc_control.py), uniform rollout, one-step TD, and Dyna-Q.
 - [Multi-step learning and approximation](reinforcement_learning/2.0_multistep_and_approximation/) — n-step returns, eligibility traces, and linear value prediction.
 - [Deep control](reinforcement_learning/3.0_deep_control/) — DQN and Double DQN, REINFORCE through AC/A2C, and PPO with GAE.
 - [Classical extensions](reinforcement_learning/4.0_classical_extensions/) — prioritized sweeping, off-policy multi-step learning, and batch value estimation.
@@ -25,7 +25,7 @@ to keep earlier results. Archived `a2c` runs used one-step AC. Synchronous A2C u
 
 ```bash
 uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/3.0_mc_control.py
-uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/4.1_mcts.py
+uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/4.0_rollout.py
 ```
 
 ## Modern visual generation
