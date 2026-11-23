@@ -1,9 +1,8 @@
-"""Compare MC Exploring Starts with an epsilon-greedy sweep on one random walk.
+"""Compare Math-RL Algorithms 5.2 (MC Exploring Starts) and 5.3 (MC epsilon-greedy).
 
-ES starts uniformly over nonterminal state-action pairs and uses every visit.
-Epsilon-greedy starts at the middle and uses the first visit to each pair.
-All curves evaluate the initial policy from the middle at episode zero, then
-evaluate a frozen greedy policy after each complete training episode.
+ES chooses a uniform starting pair. Epsilon-greedy starts at the middle and
+samples its first action from the current policy. Both sweep completed episodes
+backward and use every visit, including repeats, to update Q and the policy.
 """
 
 from pathlib import Path
@@ -70,32 +69,26 @@ def _save_comparison(output, results):
 
 def main():
     mdp = slippery_random_walk(NUM_NONTERMINAL, SLIP_PROBABILITY)
-    results = compare_mc_control(
-        mdp,
-        EPSILON_VALUES,
-        num_runs=NUM_RUNS,
-        num_episodes=NUM_EPISODES,
-        gamma=GAMMA,
-        seed=SEED,
-        evaluation_episodes=EVALUATION_EPISODES,
-        initial_policy=INITIAL_POLICY,
-        initial_q=INITIAL_Q,
-    )
+    settings = {
+        "epsilon_values": EPSILON_VALUES,
+        "initial_policy": INITIAL_POLICY,
+        "initial_q": INITIAL_Q,
+        "gamma": GAMMA,
+        "num_runs": NUM_RUNS,
+        "num_episodes": NUM_EPISODES,
+        "evaluation_episodes": EVALUATION_EPISODES,
+        "seed": SEED,
+    }
+    results = compare_mc_control(mdp, **settings)
     output = create_run(
         OUTPUT_DIR,
         {
+            **settings,
             "task": "slippery_random_walk",
             "num_nonterminal": NUM_NONTERMINAL,
             "environment_start": mdp.start_state,
             "slip_probability": SLIP_PROBABILITY,
-            "gamma": GAMMA,
-            "epsilon_values": EPSILON_VALUES,
-            "initial_policy": INITIAL_POLICY,
-            "initial_q": INITIAL_Q,
-            "num_runs": NUM_RUNS,
-            "num_episodes": NUM_EPISODES,
-            "evaluation_episodes": EVALUATION_EPISODES,
-            "seed": SEED,
+            "visit_rule": "Every visit, in reverse episode order",
             "episode_zero": "Value of the initial policy at the environment start",
             "evaluation_tie_rule": "Lowest maximizing action after each training episode",
         },

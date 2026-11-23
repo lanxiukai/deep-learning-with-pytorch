@@ -8,11 +8,7 @@ from numpy.typing import ArrayLike
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular import initial_policy_table
-from dl_utils.classical_rl.tabular_updates import (
-    discounted_returns,
-    epsilon_greedy_probabilities,
-    visit_indices,
-)
+from dl_utils.classical_rl.tabular_updates import discounted_returns
 
 
 def sample_episode(
@@ -21,18 +17,15 @@ def sample_episode(
     """Follow a fixed policy, optionally prescribing the first action or an evaluation cap."""
     pairs, rewards = [], []
     terminated = False
-    while max_steps is None or len(rewards) < max_steps:
+    while not terminated and (max_steps is None or len(rewards) < max_steps):
         action = (
-            int(action_rng.choice(mdp.num_actions, p=policy[state]))
-            if first_action is None
-            else first_action
+            first_action
+            if not pairs and first_action is not None
+            else int(action_rng.choice(mdp.num_actions, p=policy[state]))
         )
-        first_action = None
         pairs.append((state, action))
         state, reward, terminated = mdp.sample(state, action, transition_rng)
         rewards.append(reward)
-        if terminated:
-            break
     return pairs, rewards, terminated
 
 
@@ -42,24 +35,31 @@ class ControlRun:
     def __init__(self, policy, initial_q: ArrayLike = 0.0):
         self.policy = policy
         self.q = np.full(policy.shape, initial_q, dtype=float)
+        self.return_sums = np.zeros_like(self.q)
         self.counts = np.zeros(policy.shape, dtype=int)
         self.start_counts = np.zeros_like(self.counts)
         self.returns = []
         self.lengths = []
         self.greedy_action_history = []  # One entry per completed training episode.
 
-    def update(self, pairs, rewards, gamma, *, first_visit):
-        """Update action values from a complete episode before improving the policy."""
-        returns = discounted_returns(rewards, gamma)
-        for t in visit_indices(pairs, first_visit=first_visit):
+    def update_episode(self, pairs, rewards, gamma, *, epsilon):
+        """Average every return in reverse order and improve only the state just visited."""
+        g = 0.0
+        exploration_per_action = epsilon / self.policy.shape[1]
+        for t in reversed(range(len(rewards))):
             pair = pairs[t]
+            g = gamma * g + rewards[t]
+            self.return_sums[pair] += g
             self.counts[pair] += 1
-            if self.counts[pair] == 1:
-                self.q[pair] = returns[t]
-            else:
-                self.q[pair] += (returns[t] - self.q[pair]) / self.counts[pair]
+            self.q[pair] = self.return_sums[pair] / self.counts[pair]
+
+            state, _ = pair
+            greedy_action = self.q[state].argmax()  # First maximizer on a tie.
+            self.policy[state].fill(exploration_per_action)
+            self.policy[state, greedy_action] += 1.0 - epsilon
+
         self.start_counts[pairs[0]] += 1
-        self.returns.append(returns[0])
+        self.returns.append(g)
         self.lengths.append(len(rewards))
         self.greedy_action_history.append(self.q.argmax(axis=1))
 
@@ -74,11 +74,7 @@ def mc_exploring_starts(
     initial_policy: ArrayLike | None = None,
     initial_q: ArrayLike = 0.0,
 ):
-    """Start from a uniform nonterminal pair and average every visit.
-
-    After the forced first move, follow the current policy to termination.
-    Improve only visited states, taking the lowest action index on greedy ties.
-    """
+    """Math-RL Algorithm 5.2. Draw a uniform start pair and improve greedily."""
     policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
     run = ControlRun(policy, initial_q)
     nonterminal = np.flatnonzero(~mdp.terminal)
@@ -86,13 +82,10 @@ def mc_exploring_starts(
         state = int(action_rng.choice(nonterminal))
         action = int(action_rng.integers(mdp.num_actions))
         pairs, rewards, _ = sample_episode(
-            mdp, policy, state, action_rng, transition_rng, first_action=action
+            mdp, run.policy, state, action_rng, transition_rng, first_action=action
         )
-        run.update(pairs, rewards, gamma, first_visit=False)
-        for visited in {s for s, _ in pairs}:
-            policy[visited] = 0.0
-            policy[visited, run.q[visited].argmax()] = 1.0
-    return run, policy
+        run.update_episode(pairs, rewards, gamma, epsilon=0.0)
+    return run, run.policy
 
 
 def mc_epsilon_greedy(
@@ -106,9 +99,10 @@ def mc_epsilon_greedy(
     initial_policy: ArrayLike | None = None,
     initial_q: ArrayLike = 0.0,
 ):
-    """Use first visits from the environment start and improve after each full episode.
+    """Math-RL Algorithm 5.3. Sample from the environment start under the current policy.
 
-    The supplied initial policy governs every action in the first episode.
+    The run holds the learned epsilon-greedy policy. Also return its greedy
+    counterpart extracted from Q for evaluation.
     """
     policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
     run = ControlRun(policy, initial_q)
@@ -116,9 +110,9 @@ def mc_epsilon_greedy(
         pairs, rewards, _ = sample_episode(
             mdp, run.policy, mdp.start_state, action_rng, transition_rng
         )
-        run.update(pairs, rewards, gamma, first_visit=True)
-        run.policy = epsilon_greedy_probabilities(run.q, epsilon)
-    return run, epsilon_greedy_probabilities(run.q, 0.0)
+        run.update_episode(pairs, rewards, gamma, epsilon=epsilon)
+    greedy_policy = np.eye(mdp.num_actions)[run.q.argmax(axis=1)]
+    return run, greedy_policy
 
 
 def _evaluate_greedy(
@@ -201,6 +195,7 @@ def compare_mc_control(
             runs.append(
                 {
                     "q": run.q,
+                    "return_sums": run.return_sums,
                     "counts": run.counts,
                     "start_counts": run.start_counts,
                     "policies": run.policy,
