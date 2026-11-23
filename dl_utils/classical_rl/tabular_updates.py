@@ -68,30 +68,6 @@ def visit_indices(keys: Sequence[Hashable], *, first_visit: bool) -> list[int]:
     return indices
 
 
-def suffix_importance_weights(
-    target_probabilities: ArrayLike,
-    behavior_probabilities: ArrayLike,
-    *,
-    skip_current: bool = False,
-) -> NDArray:
-    """Products of recorded action ratios: V includes t, Q begins at t+1.
-
-    No clipping is applied. A zero target probability gives a zero suffix
-    weight. An empty Q suffix has weight one.
-    """
-    target = np.asarray(target_probabilities, dtype=float)
-    behavior = np.asarray(behavior_probabilities, dtype=float)
-    weights = np.empty(len(target))
-    weight = 1.0
-    for index in range(len(target) - 1, -1, -1):
-        if skip_current:
-            weights[index] = weight
-        weight *= target[index] / behavior[index]
-        if not skip_current:
-            weights[index] = weight
-    return weights
-
-
 def lambda_returns(
     rewards: ArrayLike,
     trajectory_values: ArrayLike,

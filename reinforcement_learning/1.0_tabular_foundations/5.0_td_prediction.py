@@ -25,7 +25,7 @@ NUM_NONTERMINAL = 5
 ALPHA = 0.1
 GAMMA = 1.0
 SEED = 42
-ALGORITHM_ID = 3000  # Same policy and streams as 3.0 MC until a cutoff changes a reset.
+ALGORITHM_ID = 3000
 
 
 def main():

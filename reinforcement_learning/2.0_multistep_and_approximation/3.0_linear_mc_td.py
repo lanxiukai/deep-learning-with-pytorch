@@ -7,7 +7,7 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.monte_carlo import sample_prediction_episode
+from dl_utils.classical_rl.prediction import sample_prediction_fragment
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.classical_rl.tabular_updates import discounted_returns
 from dl_utils.classical_rl.value_approximation import episodic_projection_references
@@ -63,7 +63,6 @@ def main():
             *(
                 Path(f"dl_utils/classical_rl/{name}.py")
                 for name in (
-                    "monte_carlo",
                     "prediction",
                     "value_approximation",
                     "tabular",
@@ -84,7 +83,7 @@ def main():
         action_rng, transition_rng, _ = make_rngs(SEED, run, 82)
         mc_weights, td_weights = np.zeros((2, features.shape[1]))
         for episode in range(NUM_EPISODES):
-            states, rewards = sample_prediction_episode(
+            states, rewards, _ = sample_prediction_fragment(
                 mdp, policy, action_rng, transition_rng
             )
             update_episode(

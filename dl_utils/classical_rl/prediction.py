@@ -1,8 +1,6 @@
-"""Fixed-policy trajectory sampling and tabular prediction on a shared batch."""
+"""Fixed-policy trajectory sampling and one-step TD prediction errors."""
 
 from itertools import count
-
-import numpy as np
 
 
 def prediction_steps(mdp, policy, action_rng, transition_rng, max_steps=None):
@@ -34,17 +32,3 @@ def td_error(values, state, reward, successor, terminated, gamma):
     """Compute the one-step prediction error from the pre-update value table."""
     target = reward if terminated else reward + gamma * values[successor]
     return target - values[state]
-
-
-def empirical_td_fixed_point(transition_counts, reward_sums, terminal, gamma):
-    """Solve the mean TD(0) error equation on states visited in complete episodes."""
-    visits = transition_counts.sum(axis=1)
-    covered = (visits > 0) & ~terminal
-    values = np.full(len(visits), np.nan)  # Unvisited nonterminals have no equation.
-    values[terminal] = 0.0
-    # N_s v(s) - gamma sum_x N_sx v(x) = sum of rewards observed at s.
-    system = (
-        np.diag(visits[covered]) - gamma * transition_counts[np.ix_(covered, covered)]
-    )
-    values[covered] = np.linalg.solve(system, reward_sums[covered])
-    return values
