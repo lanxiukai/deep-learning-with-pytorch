@@ -7,7 +7,7 @@ Grid actions are 0=up, 1=down, 2=left, 3=right. Random-walk actions are
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,16 @@ class TabularMDP:
             float(self.rewards[state, action, next_state]),
             bool(self.terminal[next_state]),
         )
+
+
+def initial_policy_table(
+    shape: tuple[int, int], probabilities: ArrayLike | None = None
+) -> NDArray:
+    """Build an independent (state, action) table from one action row or a full policy."""
+    if probabilities is None:
+        return np.full(shape, 1 / shape[1])
+    policy = np.broadcast_to(np.asarray(probabilities, dtype=float), shape)
+    return policy / policy.sum(axis=1, keepdims=True)
 
 
 def _grid_successors(rows: int, cols: int) -> NDArray:

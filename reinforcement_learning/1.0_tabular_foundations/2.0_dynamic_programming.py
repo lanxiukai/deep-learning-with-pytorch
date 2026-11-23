@@ -1,8 +1,7 @@
 """Compare truncated policy iteration (Math-RL Algorithm 4.3) on a slippery grid.
 
-Start at v_0 = 0, choose pi_1 greedily, then alternate j evaluation sweeps
-with greedy improvement. Record the value and its optimality residual at
-v_0 and after each completed outer iteration.
+Evaluate the initial policy for j sweeps to obtain v_0, then alternate greedy
+improvement and truncated evaluation. Record one optimality residual per policy index.
 """
 
 import numpy as np
@@ -17,6 +16,7 @@ OUTPUT_DIR = infer_project_root() / "output/rl/classical_rl/dynamic_programming"
 ROWS = 4
 COLS = 4
 SLIP_PROBABILITY = 0.2
+INITIAL_POLICY = (0.25, 0.25, 0.25, 0.25)  # Up, down, left, right.
 GAMMA_VALUES = (0.1, 0.3, 0.5, 0.9, 0.99)
 DELTA = 1e-10  # Set to None for a fixed outer budget.
 MAX_OUTER_ITERATIONS = 35
@@ -32,7 +32,7 @@ def _save_residual_plot(
     save_convergence_comparison(
         curves,
         OUTPUT_DIR / f"convergence_{case}.png",
-        xlabel="Completed outer iterations",
+        xlabel="Policy index (0 = evaluated initial policy)",
         ylabel="Maximum Bellman optimality residual",
         title=f"{grid} ({label})",
     )
@@ -40,14 +40,15 @@ def _save_residual_plot(
 
 def main():
     mdp = gridworld(ROWS, COLS, slip_probability=SLIP_PROBABILITY)
-    reset_dir(OUTPUT_DIR)
     solutions, summaries, curves_by_gamma = compare_truncations(
         mdp,
         GAMMA_VALUES,
         J_TRUNCATE_VALUES,
+        initial_policy=INITIAL_POLICY,
         max_outer_iterations=MAX_OUTER_ITERATIONS,
         residual_tolerance=DELTA,
     )
+    reset_dir(OUTPUT_DIR)
     for gamma, curves in curves_by_gamma.items():
         _save_residual_plot(
             f"gamma_{gamma}",

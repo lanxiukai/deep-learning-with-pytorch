@@ -2,7 +2,8 @@
 
 ES starts uniformly over nonterminal state-action pairs and uses every visit.
 Epsilon-greedy starts at the middle and uses the first visit to each pair.
-All curves evaluate a frozen greedy policy from the middle.
+All curves evaluate the initial policy from the middle at episode zero, then
+evaluate a frozen greedy policy after each complete training episode.
 """
 
 from pathlib import Path
@@ -19,6 +20,8 @@ OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/mc_control_comparison"
 NUM_NONTERMINAL = 7
 SLIP_PROBABILITY = 0.2
 GAMMA = 0.95
+INITIAL_POLICY = (0.5, 0.5)  # Left, right.
+INITIAL_Q = 0.0  # A scalar or a state-action table.
 EPSILON_VALUES = (0.05, 0.2, 0.5)  # ES always runs once per seed.
 NUM_RUNS = 20
 NUM_EPISODES = 300
@@ -28,10 +31,6 @@ SEED = 42
 
 def slippery_random_walk(num_nonterminal, slip_probability):
     """Reverse the chosen move with this probability so every policy can terminate."""
-    if num_nonterminal < 1 or not 0 < slip_probability < 1:
-        raise ValueError(
-            "Use at least one interior state and a slip probability in (0, 1)."
-        )
     walk = random_walk(num_nonterminal)
     reversed_moves = walk.P[:, ::-1, :]
     transitions = (1 - slip_probability) * walk.P + slip_probability * reversed_moves
@@ -60,7 +59,7 @@ def _save_comparison(output, results):
     axis.set(
         xlabel="Completed training episodes",
         ylabel="Expected discounted return from the middle",
-        title=f"Frozen greedy policies on a slippery random walk (mean of {num_runs} runs)",
+        title=f"MC control on a slippery random walk (mean of {num_runs} runs)",
     )
     axis.grid(alpha=0.25)
     axis.legend()
@@ -79,6 +78,8 @@ def main():
         gamma=GAMMA,
         seed=SEED,
         evaluation_episodes=EVALUATION_EPISODES,
+        initial_policy=INITIAL_POLICY,
+        initial_q=INITIAL_Q,
     )
     output = create_run(
         OUTPUT_DIR,
@@ -89,11 +90,14 @@ def main():
             "slip_probability": SLIP_PROBABILITY,
             "gamma": GAMMA,
             "epsilon_values": EPSILON_VALUES,
+            "initial_policy": INITIAL_POLICY,
+            "initial_q": INITIAL_Q,
             "num_runs": NUM_RUNS,
             "num_episodes": NUM_EPISODES,
             "evaluation_episodes": EVALUATION_EPISODES,
             "seed": SEED,
-            "evaluation_tie_rule": "Lowest maximizing action for all methods",
+            "episode_zero": "Value of the initial policy at the environment start",
+            "evaluation_tie_rule": "Lowest maximizing action after each training episode",
         },
         sources=[
             Path(__file__),

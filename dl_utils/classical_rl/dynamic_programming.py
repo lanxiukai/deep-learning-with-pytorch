@@ -3,9 +3,9 @@
 from collections.abc import Sequence
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
-from dl_utils.classical_rl.tabular import TabularMDP
+from dl_utils.classical_rl.tabular import TabularMDP, initial_policy_table
 
 _DEFAULT_RESIDUAL_TOLERANCE = 1e-12
 
@@ -21,16 +21,17 @@ def max_value_difference(values: NDArray, other_values: NDArray) -> np.number | 
     return np.max(np.abs(values - other_values), axis=-1)
 
 
+def _model_for_policy(
+    rewards: NDArray, transitions: NDArray, policy: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Average the action axis of both model tables under the given policy."""
+    return (policy * rewards).sum(axis=1), np.einsum("sa,san->sn", policy, transitions)
+
+
 def policy_model(mdp: TabularMDP, policy: NDArray) -> tuple[NDArray, NDArray]:
     """Return policy rewards and terminal-masked transitions."""
-    # S = mdp.num_states, A = mdp.num_actions
-    # policy, mdp.expected_rewards: (S, A) [state, action]
-    # mdp.P: (S, A, S) [state, action, next state]
-    policy_rewards = (policy * mdp.expected_rewards).sum(axis=1)  # (S,)
-    # transition[s] = policy[s] @ mdp.P[s], (A,) @ (A, S) -> (S,)
-    transition = np.einsum("sa,san->sn", policy, mdp.P)  # (S, S) [state, next state]
-    # mdp.terminal: (S,) [next-state columns to zero]
-    return policy_rewards, mdp.mask_terminal_successors(transition)
+    rewards, transitions = _model_for_policy(mdp.expected_rewards, mdp.P, policy)
+    return rewards, mdp.mask_terminal_successors(transitions)
 
 
 def policy_evaluation(
@@ -114,23 +115,31 @@ def truncated_policy_iteration_history(
     model: tuple[NDArray, NDArray],
     j_truncate: int,
     *,
+    initial_policy: ArrayLike | None = None,
     max_outer_iterations: int | None = None,
     residual_tolerance: float | None = None,
 ) -> tuple[NDArray, NDArray, NDArray]:
-    """Run Math-RL Algorithm 4.3 from v_0 = 0 on a prepared action model.
+    """Run Math-RL Algorithm 4.3 starting with a given policy (uniform by default).
 
-    Return outer values, final greedy actions, and one residual per outer value.
-    One sweep per round gives value iteration. With both stopping parameters
-    omitted, use an optimality residual tolerance of 1e-12.
+    History starts after j sweeps under the initial policy from an internal zero
+    estimate. The outer budget counts subsequent rounds. Return outer values,
+    final greedy actions, and one optimality residual per outer value.
     """
-    if j_truncate < 1:
-        raise ValueError("j_truncate must be at least 1")
     if max_outer_iterations is None and residual_tolerance is None:
         residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
     action_rewards, action_continuation = model  # (S, A), (S, A, S)
-    outer_values = [np.zeros(action_rewards.shape[0])]  # (S,) [v_0]
+    policy = initial_policy_table(action_rewards.shape, initial_policy)
+    rewards, continuation = _model_for_policy(
+        action_rewards, action_continuation, policy
+    )
+    # The first sweep under pi_0 gives T_pi_0(0) = r_pi_0.
+    first_values = policy_evaluation(
+        rewards, continuation, rewards, j_truncate=j_truncate - 1
+    )
+    outer_values = [first_values]
     residuals = []  # one scalar per outer value
-    greedy_actions = None
+    # Preserve deterministic initial choices on ties. Other rows use the first maximizer.
+    greedy_actions = np.where(policy.max(axis=1) == 1.0, policy.argmax(axis=1), 0)
 
     while True:
         # k = len(outer_values) - 1, including the final boundary
@@ -165,17 +174,28 @@ def truncated_policy_iteration_history(
 
 
 def tpi_backup_counts(
-    mdp: TabularMDP, j_truncate: int, outer_iterations: int
+    mdp: TabularMDP,
+    j_truncate: int,
+    outer_iterations: int,
+    *,
+    initial_policy: ArrayLike | None = None,
 ) -> tuple[NDArray, int]:
-    """Count cumulative state and total state-action backups at nonterminals."""
-    # K = outer_iterations
+    """Count nonterminal backups through the given policy index.
+
+    Each initial-policy sweep counts one logical action backup per supported
+    state-action pair. Subsequent fixed-policy sweeps use one action per state.
+    """
     states = mdp.num_nonterminal_states
-    state_backups = np.arange(outer_iterations + 1) * j_truncate * states  # (K + 1,)
+    policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
+    initial_action_backups = j_truncate * int(np.count_nonzero(policy[~mdp.terminal]))
+    state_backups = np.arange(1, outer_iterations + 2) * j_truncate * states
     # All actions at K + 1 boundaries, including the final one
     greedy_action_backups = (outer_iterations + 1) * mdp.num_actions
     # One selected action per remaining sweep in each round
     fixed_policy_sweeps = outer_iterations * (j_truncate - 1)
-    return state_backups, states * (greedy_action_backups + fixed_policy_sweeps)
+    return state_backups, initial_action_backups + states * (
+        greedy_action_backups + fixed_policy_sweeps
+    )
 
 
 def compare_truncations(
@@ -183,6 +203,7 @@ def compare_truncations(
     gamma_values: Sequence[float],
     j_truncate_values: Sequence[int],
     *,
+    initial_policy: ArrayLike | None = None,
     max_outer_iterations: int | None = None,
     residual_tolerance: float | None = None,
 ) -> tuple[
@@ -196,14 +217,22 @@ def compare_truncations(
     and residual curves for each discount.
     """
     # P, rewards: (S, A, S) [state, action, next state], terminal: (S,)
-    solutions = {"P": mdp.P, "rewards": mdp.rewards, "terminal": mdp.terminal}
+    policy_0 = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
+    solutions = {
+        "P": mdp.P,
+        "rewards": mdp.rewards,
+        "terminal": mdp.terminal,
+        "initial_policy": policy_0,
+    }
     summaries, curves = {}, {}
     one_hot_actions = np.eye(mdp.num_actions)  # (A, A) [selected action, action]
     for gamma in gamma_values:
         case = f"gamma_{gamma}"
         model = action_model(mdp, gamma)  # rewards (S, A), continuation (S, A, S)
         # Value iteration (j = 1, default tolerance), reference_actions: (S,)
-        _, reference_actions, _ = truncated_policy_iteration_history(model, 1)
+        _, reference_actions, _ = truncated_policy_iteration_history(
+            model, 1, initial_policy=policy_0
+        )
         reference_policy = one_hot_actions[reference_actions]  # (S, A) [state, action]
         reference = exact_policy_value(mdp, reference_policy, gamma)  # (S,)
         solutions[f"{case}_reference"] = reference
@@ -214,12 +243,15 @@ def compare_truncations(
             values, actions, residuals = truncated_policy_iteration_history(
                 model,
                 j,
+                initial_policy=policy_0,
                 max_outer_iterations=max_outer_iterations,
                 residual_tolerance=residual_tolerance,
             )
-            rounds = len(values) - 1  # K completed rounds, values[0] = v_0
+            rounds = len(values) - 1  # Improvements since the initial evaluation.
             # backups: (K + 1,), action_backups: scalar
-            backups, action_backups = tpi_backup_counts(mdp, j, rounds)
+            backups, action_backups = tpi_backup_counts(
+                mdp, j, rounds, initial_policy=policy_0
+            )
             policy = one_hot_actions[actions]  # (S, A)
             policy_value = exact_policy_value(mdp, policy, gamma)  # (S,) [exact v_pi]
             # (outer round indices, residuals), both (K + 1,)
