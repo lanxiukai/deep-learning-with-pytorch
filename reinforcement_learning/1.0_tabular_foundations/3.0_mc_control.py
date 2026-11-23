@@ -1,0 +1,119 @@
+"""Compare MC Exploring Starts with an epsilon-greedy sweep on one random walk.
+
+ES starts uniformly over nonterminal state-action pairs and uses every visit.
+Epsilon-greedy starts at the middle and uses the first visit to each pair.
+All curves evaluate a frozen greedy policy from the middle.
+"""
+
+from pathlib import Path
+
+import numpy as np
+
+from dl_utils.classical_rl.monte_carlo import compare_mc_control
+from dl_utils.classical_rl.tabular import TabularMDP, random_walk
+from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.training.experiment_reporting import create_run
+
+PROJECT_ROOT = infer_project_root()
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/mc_control_comparison"
+NUM_NONTERMINAL = 7
+SLIP_PROBABILITY = 0.2
+GAMMA = 0.95
+EPSILON_VALUES = (0.05, 0.2, 0.5)  # ES always runs once per seed.
+NUM_RUNS = 20
+NUM_EPISODES = 300
+EVALUATION_EPISODES = 50
+SEED = 42
+
+
+def slippery_random_walk(num_nonterminal, slip_probability):
+    """Reverse the chosen move with this probability so every policy can terminate."""
+    if num_nonterminal < 1 or not 0 < slip_probability < 1:
+        raise ValueError(
+            "Use at least one interior state and a slip probability in (0, 1)."
+        )
+    walk = random_walk(num_nonterminal)
+    reversed_moves = walk.P[:, ::-1, :]
+    transitions = (1 - slip_probability) * walk.P + slip_probability * reversed_moves
+    rewards = np.zeros_like(transitions)
+    # Entering the right terminal earns one under either action.
+    rewards[-2, :, -1] = 1.0
+    return TabularMDP(transitions, rewards, walk.terminal, walk.start_state)
+
+
+def _save_comparison(output, results):
+    from dl_utils.plot._backend import pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(8, 4.8))
+    num_runs = results["greedy_start_values"].shape[1]
+    for label, runs in zip(
+        results["methods"], results["greedy_start_values"], strict=True
+    ):
+        is_es = label == "MC Exploring Starts"
+        axis.plot(
+            results["completed_episodes"],
+            runs.mean(axis=0),
+            label=label,
+            color="black" if is_es else None,
+            linestyle="--" if is_es else "-",
+        )
+    axis.set(
+        xlabel="Completed training episodes",
+        ylabel="Expected discounted return from the middle",
+        title=f"Frozen greedy policies on a slippery random walk (mean of {num_runs} runs)",
+    )
+    axis.grid(alpha=0.25)
+    axis.legend()
+    figure.tight_layout()
+    figure.savefig(output / "comparison.png", dpi=160)
+    plt.close(figure)
+
+
+def main():
+    mdp = slippery_random_walk(NUM_NONTERMINAL, SLIP_PROBABILITY)
+    results = compare_mc_control(
+        mdp,
+        EPSILON_VALUES,
+        num_runs=NUM_RUNS,
+        num_episodes=NUM_EPISODES,
+        gamma=GAMMA,
+        seed=SEED,
+        evaluation_episodes=EVALUATION_EPISODES,
+    )
+    output = create_run(
+        OUTPUT_DIR,
+        {
+            "task": "slippery_random_walk",
+            "num_nonterminal": NUM_NONTERMINAL,
+            "environment_start": mdp.start_state,
+            "slip_probability": SLIP_PROBABILITY,
+            "gamma": GAMMA,
+            "epsilon_values": EPSILON_VALUES,
+            "num_runs": NUM_RUNS,
+            "num_episodes": NUM_EPISODES,
+            "evaluation_episodes": EVALUATION_EPISODES,
+            "seed": SEED,
+            "evaluation_tie_rule": "Lowest maximizing action for all methods",
+        },
+        sources=[
+            Path(__file__),
+            Path("dl_utils/classical_rl/monte_carlo.py"),
+            Path("dl_utils/classical_rl/tabular.py"),
+            Path("dl_utils/classical_rl/tabular_updates.py"),
+            Path("dl_utils/classical_rl/dynamic_programming.py"),
+            Path("dl_utils/classical_rl/experiment_support.py"),
+            Path("dl_utils/filesystem/project_root.py"),
+            Path("dl_utils/filesystem/directories.py"),
+            Path("dl_utils/training/experiment_reporting.py"),
+            Path("dl_utils/plot/_backend.py"),
+        ],
+        project_root=PROJECT_ROOT,
+    )
+    np.savez_compressed(output / "results.npz", **results)
+    _save_comparison(output, results)
+    print(output)
+    return output
+
+
+if __name__ == "__main__":
+    main()
