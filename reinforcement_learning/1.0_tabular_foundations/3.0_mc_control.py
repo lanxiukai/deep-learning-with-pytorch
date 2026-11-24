@@ -3,6 +3,8 @@
 ES chooses a uniform starting pair. Epsilon-greedy starts at the middle and
 samples its first action from the current policy. Both sweep completed episodes
 backward and use every visit, including repeats, to update Q and the policy.
+After each episode, compare exact values from the middle under the learned
+policy and the greedy policy extracted from Q.
 """
 
 from pathlib import Path
@@ -25,7 +27,6 @@ INITIAL_Q = 0.0  # A scalar or a state-action table.
 EPSILON_VALUES = (0.05, 0.2, 0.5)  # ES always runs once per seed.
 NUM_RUNS = 20
 NUM_EPISODES = 300
-EVALUATION_EPISODES = 50
 SEED = 42
 
 
@@ -51,27 +52,33 @@ def slippery_random_walk(num_nonterminal, slip_probability):
 def _save_comparison(output, results):
     from dl_utils.plot._backend import pyplot as plt
 
-    figure, axis = plt.subplots(figsize=(8, 4.8))
-    num_runs = results["greedy_start_values"].shape[1]
-    for label, runs in zip(
-        results["methods"], results["greedy_start_values"], strict=True
-    ):
-        is_es = label == "MC Exploring Starts"
-        axis.plot(
-            results["completed_episodes"],
-            runs.mean(axis=0),
-            label=label,
-            color="black" if is_es else None,
-            linestyle="--" if is_es else "-",
-        )
-    axis.set(
-        xlabel="Completed training episodes",
-        ylabel="Expected discounted return from the middle",
-        title=f"MC control on a slippery random walk (mean of {num_runs} runs)",
+    figure, axes = plt.subplots(
+        1, 2, figsize=(11, 4.6), sharex=True, sharey=True, layout="constrained"
     )
-    axis.grid(alpha=0.25)
-    axis.legend()
-    figure.tight_layout()
+    panels = (
+        ("Learned policy", results["policy_start_values"]),
+        ("Greedy policy from Q", results["greedy_start_values"]),
+    )
+    for axis, (title, curves) in zip(axes, panels, strict=True):
+        for label, runs in zip(results["methods"], curves, strict=True):
+            is_es = label == "MC Exploring Starts"
+            axis.plot(
+                results["completed_episodes"],
+                runs.mean(axis=0),
+                label=label,
+                color="black" if is_es else None,
+                linestyle="--" if is_es else "-",
+            )
+        axis.set(title=title, xlabel="Completed training episodes")
+        axis.grid(alpha=0.25)
+    num_runs = results["policy_start_values"].shape[1]
+    figure.suptitle(f"MC control on a slippery random walk (mean of {num_runs} runs)")
+    axes[0].set_ylabel("Expected discounted return from the middle")
+    figure.legend(
+        *axes[0].get_legend_handles_labels(),
+        loc="outside lower center",
+        ncols=min(len(results["methods"]), 4),
+    )
     figure.savefig(output / "comparison.png", dpi=160)
     plt.close(figure)
 
@@ -85,7 +92,6 @@ def main():
         "gamma": GAMMA,
         "num_runs": NUM_RUNS,
         "num_episodes": NUM_EPISODES,
-        "evaluation_episodes": EVALUATION_EPISODES,
         "seed": SEED,
     }
     # One ES baseline plus one method per distinct epsilon label
@@ -103,13 +109,12 @@ def main():
             "slip_probability": SLIP_PROBABILITY,
             "visit_rule": "Every visit, in reverse episode order",
             "episode_zero": "Value of the initial policy at the environment start",
-            "evaluation_tie_rule": "Lowest maximizing action after each training episode",
+            "evaluation_tie_rule": "Greedy execution takes the lowest maximizing action",
         },
         sources=[
             Path(__file__),
             Path("dl_utils/classical_rl/monte_carlo.py"),
             Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
             Path("dl_utils/classical_rl/dynamic_programming.py"),
             Path("dl_utils/classical_rl/experiment_support.py"),
             Path("dl_utils/filesystem/project_root.py"),

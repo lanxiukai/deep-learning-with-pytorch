@@ -8,13 +8,12 @@ from numpy.typing import ArrayLike
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular import initial_policy_table
-from dl_utils.classical_rl.tabular_updates import discounted_returns
 
 
 def sample_episode(
     mdp, policy, state, action_rng, transition_rng, *, first_action=None, max_steps=None
 ):
-    """Follow a fixed policy, optionally prescribing the first action or an evaluation cap."""
+    """Follow a fixed policy with an optional prescribed first action and step limit."""
     # policy (S, A) [state, action], policy[state] (A,)
     pairs, rewards = [], []
     terminated = False
@@ -47,6 +46,7 @@ class ControlRun:
         # History lists indexed by completed episode in this run
         self.returns = []  # list[float], discounted return G_0 per episode
         self.lengths = []  # list[int], number of steps per episode
+        self.policy_history = []  # (S, A) learned policy after each episode
         self.greedy_action_history = []  # list of (S,) arrays of greedy action indices
 
     def update_episode(self, pairs, rewards, gamma, *, epsilon):
@@ -75,6 +75,7 @@ class ControlRun:
         self.start_counts[pairs[0]] += 1  # First pair (s_0, a_0), once per episode
         self.returns.append(g)  # G_0 after the reverse sweep
         self.lengths.append(len(rewards))  # Episode length
+        self.policy_history.append(self.policy.copy())
         self.greedy_action_history.append(self.q.argmax(axis=1))  # (S,) for evaluation
 
 
@@ -137,43 +138,6 @@ def mc_epsilon_greedy(
     return run, greedy_policy
 
 
-def _evaluate_greedy(
-    mdp, run, gamma, num_episodes, action_rng, transition_rng, initial_start_value
-):
-    """Follow the initial policy's score with the greedy scores from completed episodes."""
-    # E completed training episodes, U distinct greedy policies
-    # (E, S) history -> unique_actions (U, S), episode_policy (E,) [unique row index]
-    unique_actions, episode_policy = np.unique(
-        run.greedy_action_history, axis=0, return_inverse=True
-    )
-    one_hot = np.eye(mdp.num_actions)  # (A, A) [selected action, action]
-    # values (U,) [exact start value per unique policy]
-    values = np.array(
-        [
-            exact_policy_value(mdp, one_hot[actions], gamma)[mdp.start_state]
-            for actions in unique_actions
-        ]
-    )
-    final_policy = one_hot[run.greedy_action_history[-1]]  # (S, A)
-    # Final-policy samples (num_episodes,) [evaluation episode]
-    sampled_returns = np.empty(num_episodes)
-    lengths = np.empty(num_episodes, dtype=int)
-    for episode in range(num_episodes):
-        _, rewards, _ = sample_episode(
-            mdp, final_policy, mdp.start_state, action_rng, transition_rng
-        )
-        sampled_returns[episode] = discounted_returns(rewards, gamma)[0]
-        lengths[episode] = len(rewards)
-    return {
-        "greedy_start_values": np.concatenate(  # (E + 1,) [includes episode zero]
-            ([initial_start_value], values[episode_policy])
-        ),
-        "greedy_policies": final_policy,
-        "evaluation_returns": sampled_returns,
-        "evaluation_lengths": lengths,
-    }
-
-
 def compare_mc_control(
     mdp,
     epsilon_values,
@@ -182,18 +146,18 @@ def compare_mc_control(
     num_episodes,
     gamma,
     seed,
-    evaluation_episodes,
     initial_policy: ArrayLike | None = None,
     initial_q: ArrayLike = 0.0,
     on_run_complete=None,
 ):
     """Compare one ES baseline with fixed-start epsilon-greedy runs on the same MDP.
 
-    Episodes must terminate under the training and evaluation policies.
-    All runs start with the same policy, action values, and zero visit counts.
-    At episode zero, evaluate the supplied policy. After each episode, evaluate
-    the greedy policy with lowest-index tie breaking. Per-run arrays start with
-    method and run axes.
+    Training episodes run to termination. All runs start with the same policy,
+    action values, and zero visit counts.
+    Both curves start at the value of the supplied initial policy. After each
+    episode they give exact start values for the learned policy and for greedy
+    execution with lowest-index tie breaking. Per-run arrays start with method
+    and run axes.
 
     Call on_run_complete(1), if provided, after each run's evaluation.
     """
@@ -201,8 +165,22 @@ def compare_mc_control(
     # initial_policy (A,) or (1, A) shared row, (S, A) table, None for uniform
     policy_0 = initial_policy_table(shape, initial_policy)
     q_0 = np.full(shape, initial_q, dtype=float)  # initial_q scalar or (S, A) table
-    # Exact start-state value of policy_0 at zero completed training episodes
+    # All snapshots have shape (S, A). Solve each distinct policy once across runs and curves.
     initial_start_value = exact_policy_value(mdp, policy_0, gamma)[mdp.start_state]
+    value_cache = {policy_0.tobytes(): initial_start_value}
+    one_hot = np.eye(mdp.num_actions)
+
+    def start_value_curve(policies):
+        values = [initial_start_value]
+        for policy in policies:
+            key = policy.tobytes()
+            if key not in value_cache:
+                value_cache[key] = exact_policy_value(mdp, policy, gamma)[
+                    mdp.start_state
+                ]
+            values.append(value_cache[key])
+        return values
+
     # Method labels mapped to training callables
     trainers = {"MC Exploring Starts": mc_exploring_starts}
     for epsilon in epsilon_values:
@@ -226,8 +204,6 @@ def compare_mc_control(
                 initial_policy=policy_0,
                 initial_q=q_0,
             )
-            # Final-policy rollout RNGs seeded separately from training RNGs
-            eval_actions, eval_transitions, _ = make_rngs(seed, index, 1)
             runs.append(
                 {
                     # Final state-action tables (S, A)
@@ -236,18 +212,14 @@ def compare_mc_control(
                     "counts": run.counts,
                     "start_counts": run.start_counts,
                     "policies": run.policy,  # Final training policy
+                    "greedy_policies": one_hot[run.q.argmax(axis=1)],
                     # Lists of length num_episodes, G_0 and step count per episode
                     "training_returns": run.returns,
                     "training_lengths": run.lengths,
-                    # Exact start values, final greedy policy, and sampled rollout logs
-                    **_evaluate_greedy(
-                        mdp,
-                        run,
-                        gamma,
-                        evaluation_episodes,
-                        eval_actions,
-                        eval_transitions,
-                        initial_start_value,
+                    "policy_start_values": start_value_curve(run.policy_history),
+                    "greedy_start_values": start_value_curve(
+                        one_hot[greedy_actions]
+                        for greedy_actions in run.greedy_action_history
                     ),
                 }
             )
@@ -261,7 +233,7 @@ def compare_mc_control(
         "methods": np.array(list(trainers)),  # (M,)
         "completed_episodes": np.arange(num_episodes + 1),  # (E + 1,)
         # Stack each field over (method, run), preserving the per-run axes
-        # q (M, R, S, A), greedy_start_values (M, R, E + 1)
+        # q (M, R, S, A), both start-value curves (M, R, E + 1)
         **{
             field: np.array([[run[field] for run in runs] for runs in trials])
             for field in trials[0][0]  # Keys from the first method's first run
