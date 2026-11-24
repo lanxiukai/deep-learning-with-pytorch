@@ -29,7 +29,12 @@ SEED = 42
 
 
 def slippery_random_walk(num_nonterminal, slip_probability):
-    """Reverse the chosen move with this probability so every policy can terminate."""
+    """Return a TabularMDP with slips opposite to the chosen action.
+
+    From an interior state, reverse the chosen direction with probability
+    slip_probability. Left slips right and right slips left. Otherwise,
+    move as chosen.
+    """
     walk = random_walk(num_nonterminal)  # S = num_nonterminal + 2
     # walk.P (S, 2, S) [state, action, next state], actions left and right
     # reversed_moves[s, a, n] = walk.P[s, 1 - a, n]

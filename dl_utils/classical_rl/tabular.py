@@ -144,6 +144,13 @@ def gridworld(
 
 
 def random_walk(num_nonterminal: int = 5) -> TabularMDP:
+    """Return a TabularMDP for a line with num_nonterminal interior states.
+
+    Start at the midpoint rounded down. Each action from an interior state
+    moves one step in the chosen direction. A stochastic policy makes the
+    walk random by sampling left or right actions. Either endpoint ends the
+    episode. Entering the right endpoint earns 1. All other rewards are 0.
+    """
     goal = num_nonterminal + 1  # right terminal index, S = goal + 1
     # (S, 1) + (2,) -> (S, 2) [left, right]
     next_states = np.arange(goal + 1)[:, None] + (-1, 1)
