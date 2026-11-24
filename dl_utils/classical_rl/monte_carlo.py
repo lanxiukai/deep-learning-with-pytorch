@@ -206,10 +206,10 @@ def compare_mc_control(
         # Bind epsilon so the training loop can call every trainer the same way
         trainers[f"ε = {epsilon}"] = partial(mc_epsilon_greedy, epsilon=epsilon)
 
-    # trials[method_index][run_index] -> result dict for one independent run
+    # trials list[list[dict]], trials[m] holds the run result dicts for method m
     trials = []
     for train in trainers.values():
-        runs = []
+        runs = []  # list[dict], runs[r] is the result dict for independent run r
         for index in range(num_runs):
             # Fresh training RNGs with matching seeds across methods at this run index
             actions, transitions, _ = make_rngs(seed, index, 0)
