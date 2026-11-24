@@ -161,25 +161,3 @@ def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
     next_states = np.where(np.isin(targets, walls), cells.reshape(-1, 1), targets)
     transitions, terminal = _move_transitions(next_states, [goal])
     return _from_action_rewards(transitions, next_states == goal, terminal, start)
-
-
-def delayed_path() -> TabularMDP:
-    """Three zero-reward advances precede a stochastic final prize.
-
-    Action 0 exits early for 0.65 at root, 0.25 in the corridor, or 0.4 at its
-    end. Action 1 advances; at state 3 it yields 1.6 with probability 0.75 and
-    zero otherwise. States 4/5 terminate. A uniform continuation policy makes
-    the long path look worse than its optimal continuation does.
-    """
-    transitions = np.zeros((6, 2, 6))
-    rewards = np.zeros_like(transitions)
-    terminal = np.array([False] * 4 + [True, True])
-    transitions[:4, 0, 4] = 1
-    rewards[:4, 0, 4] = (0.65, 0.25, 0.25, 0.4)
-    for state in range(3):
-        transitions[state, 1, state + 1] = 1
-    transitions[3, 1, 4:] = (0.75, 0.25)
-    rewards[3, 1, 4] = 1.6
-    for state in (4, 5):
-        transitions[state, :, state] = 1
-    return TabularMDP(transitions, rewards, terminal)
