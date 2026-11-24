@@ -15,6 +15,7 @@ def sample_episode(
     mdp, policy, state, action_rng, transition_rng, *, first_action=None, max_steps=None
 ):
     """Follow a fixed policy, optionally prescribing the first action or an evaluation cap."""
+    # policy (S, A) [state, action], policy[state] (A,)
     pairs, rewards = [], []
     terminated = False
     while not terminated and (max_steps is None or len(rewards) < max_steps):
@@ -23,9 +24,11 @@ def sample_episode(
             if not pairs and first_action is not None
             else int(action_rng.choice(mdp.num_actions, p=policy[state]))
         )
-        pairs.append((state, action))
+        pairs.append((state, action))  # (s_t, a_t)
+        # mdp.P (S, A, S) -> mdp.P[state, action] (S,) [next state]
         state, reward, terminated = mdp.sample(state, action, transition_rng)
-        rewards.append(reward)
+        rewards.append(reward)  # R_{t+1}
+    # T sampled steps -> T pairs (2,) and T scalar rewards
     return pairs, rewards, terminated
 
 
@@ -33,6 +36,7 @@ class ControlRun:
     """Policy, sample means, and coverage for one independent training run."""
 
     def __init__(self, policy, initial_q: ArrayLike = 0.0):
+        # State-action tables (S, A)
         self.policy = policy
         self.q = np.full(policy.shape, initial_q, dtype=float)
         self.return_sums = np.zeros_like(self.q)
@@ -40,26 +44,27 @@ class ControlRun:
         self.start_counts = np.zeros_like(self.counts)
         self.returns = []
         self.lengths = []
-        self.greedy_action_history = []  # One entry per completed training episode.
+        self.greedy_action_history = []  # (S,) action indices per completed episode
 
     def update_episode(self, pairs, rewards, gamma, *, epsilon):
         """Average every return in reverse order and improve only the state just visited."""
-        g = 0.0
+        g = 0.0  # G_T
         exploration_per_action = epsilon / self.policy.shape[1]
         for t in reversed(range(len(rewards))):
             pair = pairs[t]
-            g = gamma * g + rewards[t]
+            g = gamma * g + rewards[t]  # G_t = R_{t+1} + gamma * G_{t+1}
             self.return_sums[pair] += g
             self.counts[pair] += 1
             self.q[pair] = self.return_sums[pair] / self.counts[pair]
 
             state, _ = pair
             greedy_action = self.q[state].argmax()  # First maximizer on a tie.
+            # pi(a | s) = epsilon / A + (1 - epsilon) * 1[a == greedy_action]
             self.policy[state].fill(exploration_per_action)
             self.policy[state, greedy_action] += 1.0 - epsilon
 
         self.start_counts[pairs[0]] += 1
-        self.returns.append(g)
+        self.returns.append(g)  # G_0
         self.lengths.append(len(rewards))
         self.greedy_action_history.append(self.q.argmax(axis=1))
 
@@ -77,7 +82,7 @@ def mc_exploring_starts(
     """Math-RL Algorithm 5.2. Draw a uniform start pair and improve greedily."""
     policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
     run = ControlRun(policy, initial_q)
-    nonterminal = np.flatnonzero(~mdp.terminal)
+    nonterminal = np.flatnonzero(~mdp.terminal)  # (S_nonterminal,) [state indices]
     for _ in range(num_episodes):
         state = int(action_rng.choice(nonterminal))
         action = int(action_rng.integers(mdp.num_actions))
@@ -111,6 +116,7 @@ def mc_epsilon_greedy(
             mdp, run.policy, mdp.start_state, action_rng, transition_rng
         )
         run.update_episode(pairs, rewards, gamma, epsilon=epsilon)
+    # (S,) greedy action indices -> (S, A) one-hot policy
     greedy_policy = np.eye(mdp.num_actions)[run.q.argmax(axis=1)]
     return run, greedy_policy
 
@@ -119,17 +125,21 @@ def _evaluate_greedy(
     mdp, run, gamma, num_episodes, action_rng, transition_rng, initial_start_value
 ):
     """Follow the initial policy's score with the greedy scores from completed episodes."""
+    # E completed training episodes, U distinct greedy policies
+    # (E, S) history -> unique_actions (U, S), episode_policy (E,) [unique row index]
     unique_actions, episode_policy = np.unique(
         run.greedy_action_history, axis=0, return_inverse=True
     )
-    one_hot = np.eye(mdp.num_actions)
+    one_hot = np.eye(mdp.num_actions)  # (A, A) [selected action, action]
+    # values (U,) [exact start value per unique policy]
     values = np.array(
         [
             exact_policy_value(mdp, one_hot[actions], gamma)[mdp.start_state]
             for actions in unique_actions
         ]
     )
-    final_policy = one_hot[run.greedy_action_history[-1]]
+    final_policy = one_hot[run.greedy_action_history[-1]]  # (S, A)
+    # Final-policy samples (num_episodes,) [evaluation episode]
     sampled_returns = np.empty(num_episodes)
     lengths = np.empty(num_episodes, dtype=int)
     for episode in range(num_episodes):
@@ -139,7 +149,7 @@ def _evaluate_greedy(
         sampled_returns[episode] = discounted_returns(rewards, gamma)[0]
         lengths[episode] = len(rewards)
     return {
-        "greedy_start_values": np.concatenate(
+        "greedy_start_values": np.concatenate(  # (E + 1,) [includes episode zero]
             ([initial_start_value], values[episode_policy])
         ),
         "greedy_policies": final_policy,
@@ -168,9 +178,10 @@ def compare_mc_control(
     the greedy policy with lowest-index tie breaking. Per-run arrays start with
     method and run axes.
     """
-    shape = (mdp.num_states, mdp.num_actions)
+    shape = (mdp.num_states, mdp.num_actions)  # (S, A)
+    # initial_policy (A,) or (1, A) shared row, (S, A) table, None for uniform
     policy_0 = initial_policy_table(shape, initial_policy)
-    q_0 = np.full(shape, initial_q, dtype=float)
+    q_0 = np.full(shape, initial_q, dtype=float)  # initial_q scalar or (S, A) table
     initial_start_value = exact_policy_value(mdp, policy_0, gamma)[mdp.start_state]
     trainers = {"MC Exploring Starts": mc_exploring_starts}
     for epsilon in epsilon_values:
@@ -213,11 +224,13 @@ def compare_mc_control(
                 }
             )
         trials.append(runs)
+    # M methods, R runs per method, E training episodes
     return {
         "initial_policy": policy_0,
         "initial_q": q_0,
-        "methods": np.array(list(trainers)),
-        "completed_episodes": np.arange(num_episodes + 1),
+        "methods": np.array(list(trainers)),  # (M,)
+        "completed_episodes": np.arange(num_episodes + 1),  # (E + 1,)
+        # Per-run fields (M, R, ...), e.g. q (M, R, S, A)
         **{
             field: np.array([[run[field] for run in runs] for runs in trials])
             for field in trials[0][0]
