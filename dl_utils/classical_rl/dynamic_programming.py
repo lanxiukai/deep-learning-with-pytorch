@@ -86,20 +86,20 @@ def _model_for_actions(
 
 
 def policy_improvement(
-    action_rewards: NDArray,
+    expected_rewards: NDArray,
     action_continuation: NDArray,
     values: NDArray,
     previous_actions: NDArray | None = None,
 ) -> tuple[NDArray, NDArray]:
     """Return greedy actions and values, preserving previous maximizers."""
-    # action_rewards: (S, A) [state, action]
+    # expected_rewards: (S, A) [state, action]
     # action_continuation: (S, A, S) [state, action, next state]
     # values: (S,) [next state]
     # previous_actions: (S,) [action index per state] or None
 
-    # action_values[s, a] = action_rewards[s, a] + action_continuation[s, a] @ values
+    # action_values[s, a] = expected_rewards[s, a] + action_continuation[s, a] @ values
     # (S, A) + (S, A, S) @ (S,) -> (S, A)
-    action_values = bellman_backup(action_rewards, action_continuation, values)
+    action_values = bellman_backup(expected_rewards, action_continuation, values)
     states = np.arange(action_values.shape[0])  # (S,) [state indices]
     actions = action_values.argmax(axis=1)  # (S,) [greedy action indices]
     # best_values[s] = action_values[states[s], actions[s]]
@@ -127,10 +127,10 @@ def truncated_policy_iteration_history(
     """
     if max_outer_iterations is None and residual_tolerance is None:
         residual_tolerance = _DEFAULT_RESIDUAL_TOLERANCE
-    action_rewards, action_continuation = model  # (S, A), (S, A, S)
-    policy_0 = initial_policy_table(action_rewards.shape, initial_policy)
+    expected_rewards, action_continuation = model  # (S, A), (S, A, S)
+    policy_0 = initial_policy_table(expected_rewards.shape, initial_policy)
     rewards, continuation = _model_for_policy(
-        action_rewards, action_continuation, policy_0
+        expected_rewards, action_continuation, policy_0
     )
     evaluation_start = np.zeros_like(rewards)
     remaining_sweeps = j_truncate
@@ -143,7 +143,7 @@ def truncated_policy_iteration_history(
             rewards, continuation, evaluation_start, j_truncate=remaining_sweeps
         )
         actions, greedy_values = policy_improvement(
-            action_rewards, action_continuation, values, previous_actions=actions
+            expected_rewards, action_continuation, values, previous_actions=actions
         )
         residual = float(max_value_difference(greedy_values, values))
         outer_values.append(values)  # v_k after evaluating pi_k

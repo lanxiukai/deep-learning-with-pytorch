@@ -96,24 +96,30 @@ def _move_transitions(
     # next_states (S, A) [successor index per state and action]
     states = np.arange(len(next_states))  # (S,) [state indices]
     terminal = np.zeros(len(states), dtype=bool)  # (S,) [terminal state mask]
-    terminal[terminals] = True
-    # (S, 1) mask and state indices broadcast over actions
-    # next_states[s, a] = s for terminal source states
+    terminal[terminals] = True  # terminals list[int] [terminal state indices]
+    # For terminal state s, set next_states[s, a] = s for every action a
+    # (S, 1) columns broadcast across actions -> next_states (S, A)
     next_states = np.where(terminal[:, None], states[:, None], next_states)
+    # One successor index per (s, a) -> one-hot vector over next states
     # transitions[s, a, n] = 1[n == next_states[s, a]]
     # (S, A, 1) == (S,) -> (S, A, S) [state, action, next state]
     transitions = (next_states[..., None] == states).astype(float)
     return transitions, terminal
 
 
-def _from_action_rewards(
-    transitions: NDArray, action_rewards: NDArray | float, terminal: NDArray, start: int
+def _from_expected_rewards(
+    transitions: NDArray,
+    expected_rewards: NDArray | float,
+    terminal: NDArray,
+    start: int,
 ) -> TabularMDP:
     """Assign each move's reward to its reachable successors."""
     # transitions (S, A, S) [state, action, next state]
-    # action_rewards broadcastable to (S, A), terminal (S,) [source state]
+    # expected_rewards broadcastable to (S, A), terminal (S,) [source state]
     # terminal[:, None] (S, 1) masks rewards from terminal source states
-    move_rewards = np.where(terminal[:, None], 0.0, action_rewards)  # (S, 1) or (S, A)
+    move_rewards = np.where(
+        terminal[:, None], 0.0, expected_rewards
+    )  # (S, 1) or (S, A)
     # (S, 1, 1) or (S, A, 1) -> (S, A, S), with rewards only where P > 0
     rewards = np.where(transitions > 0, move_rewards[..., None], 0.0)
     return TabularMDP(transitions, rewards, terminal, start)
@@ -134,7 +140,7 @@ def gridworld(
             transitions[:, [2, 2, 0, 0]] + transitions[:, [3, 3, 1, 1]]
         )
         transitions = (1 - slip_probability) * transitions + side_slip
-    return _from_action_rewards(transitions, -1.0, terminal, start=1)
+    return _from_expected_rewards(transitions, -1.0, terminal, start=1)
 
 
 def random_walk(num_nonterminal: int = 5) -> TabularMDP:
@@ -143,7 +149,7 @@ def random_walk(num_nonterminal: int = 5) -> TabularMDP:
     next_states = np.arange(goal + 1)[:, None] + (-1, 1)
     transitions, terminal = _move_transitions(next_states, [0, goal])
     # (S, 2) reward mask for entering the right terminal, midpoint start
-    return _from_action_rewards(transitions, next_states == goal, terminal, goal // 2)
+    return _from_expected_rewards(transitions, next_states == goal, terminal, goal // 2)
 
 
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
@@ -154,7 +160,7 @@ def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     next_states = np.where(falls, start, targets)
     transitions, terminal = _move_transitions(next_states, [goal])
     move_rewards = np.where(falls, -100.0, -1.0)
-    return _from_action_rewards(transitions, move_rewards, terminal, start)
+    return _from_expected_rewards(transitions, move_rewards, terminal, start)
 
 
 def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
@@ -181,4 +187,4 @@ def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
     targets = _grid_successors(*cells.shape)
     next_states = np.where(np.isin(targets, walls), cells.reshape(-1, 1), targets)
     transitions, terminal = _move_transitions(next_states, [goal])
-    return _from_action_rewards(transitions, next_states == goal, terminal, start)
+    return _from_expected_rewards(transitions, next_states == goal, terminal, start)
