@@ -8,6 +8,7 @@ backward and use every visit, including repeats, to update Q and the policy.
 from pathlib import Path
 
 import numpy as np
+from tqdm import tqdm
 
 from dl_utils.classical_rl.monte_carlo import compare_mc_control
 from dl_utils.classical_rl.tabular import TabularMDP, random_walk
@@ -87,7 +88,11 @@ def main():
         "evaluation_episodes": EVALUATION_EPISODES,
         "seed": SEED,
     }
-    results = compare_mc_control(mdp, **settings)
+    # One ES baseline plus one method per distinct epsilon label
+    num_methods = 1 + len({f"ε = {epsilon}" for epsilon in EPSILON_VALUES})
+    total_runs = num_methods * NUM_RUNS
+    with tqdm(total=total_runs, desc="MC control comparison", unit="run") as progress:
+        results = compare_mc_control(mdp, on_run_complete=progress.update, **settings)
     output = create_run(
         OUTPUT_DIR,
         {

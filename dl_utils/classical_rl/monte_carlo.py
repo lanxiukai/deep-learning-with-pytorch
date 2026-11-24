@@ -185,6 +185,7 @@ def compare_mc_control(
     evaluation_episodes,
     initial_policy: ArrayLike | None = None,
     initial_q: ArrayLike = 0.0,
+    on_run_complete=None,
 ):
     """Compare one ES baseline with fixed-start epsilon-greedy runs on the same MDP.
 
@@ -193,6 +194,8 @@ def compare_mc_control(
     At episode zero, evaluate the supplied policy. After each episode, evaluate
     the greedy policy with lowest-index tie breaking. Per-run arrays start with
     method and run axes.
+
+    Call on_run_complete(1), if provided, after each run's evaluation.
     """
     shape = (mdp.num_states, mdp.num_actions)  # (S, A)
     # initial_policy (A,) or (1, A) shared row, (S, A) table, None for uniform
@@ -248,6 +251,8 @@ def compare_mc_control(
                     ),
                 }
             )
+            if on_run_complete is not None:
+                on_run_complete(1)
         trials.append(runs)
     # M methods, R runs per method, E training episodes
     return {
