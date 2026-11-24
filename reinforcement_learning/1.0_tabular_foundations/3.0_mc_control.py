@@ -30,11 +30,14 @@ SEED = 42
 
 def slippery_random_walk(num_nonterminal, slip_probability):
     """Reverse the chosen move with this probability so every policy can terminate."""
-    walk = random_walk(num_nonterminal)
+    walk = random_walk(num_nonterminal)  # S = num_nonterminal + 2
+    # walk.P (S, 2, S) [state, action, next state], actions left and right
+    # reversed_moves[s, a, n] = walk.P[s, 1 - a, n]
     reversed_moves = walk.P[:, ::-1, :]
+    # Chosen move with weight 1 - p, opposite move with p = slip_probability
     transitions = (1 - slip_probability) * walk.P + slip_probability * reversed_moves
-    rewards = np.zeros_like(transitions)
-    # Entering the right terminal earns one under either action.
+    rewards = np.zeros_like(transitions)  # (S, 2, S)
+    # [-2, :, -1] [state before right terminal, either action, right terminal]
     rewards[-2, :, -1] = 1.0
     return TabularMDP(transitions, rewards, walk.terminal, walk.start_state)
 

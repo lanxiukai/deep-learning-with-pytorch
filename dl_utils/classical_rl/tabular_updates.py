@@ -8,8 +8,9 @@ from numpy.typing import ArrayLike, NDArray
 
 def random_argmax(values: NDArray, rng: np.random.Generator) -> int:
     """Choose uniformly among exactly tied maximum scores."""
-    candidates = np.flatnonzero(values == values.max())
-    return int(rng.choice(candidates))
+    # values typically (A,) [action scores], values.max() scalar
+    candidates = np.flatnonzero(values == values.max())  # (K,) flat indices of maxima
+    return int(rng.choice(candidates))  # scalar index, uniform over K candidates
 
 
 def epsilon_greedy_probabilities(values: NDArray, epsilon: float) -> NDArray:
@@ -41,11 +42,12 @@ def discounted_returns(
     Full-return Monte Carlo uses tail_value=0 only after true termination.
     A finite nonterminal fragment may instead bootstrap a supplied tail value.
     """
-    reward_array = np.asarray(rewards, dtype=float)
-    targets = np.empty(len(reward_array))
-    value = float(tail_value)
-    for index in range(len(reward_array) - 1, -1, -1):
-        value = reward_array[index] + gamma * value
+    # T-step reward sequence, rewards[t] = R_{t+1}
+    reward_array = np.asarray(rewards, dtype=float)  # (T,)
+    targets = np.empty(len(reward_array))  # (T,), targets[t] = G_t
+    value = float(tail_value)  # G_T at the end of the input sequence
+    for index in range(len(reward_array) - 1, -1, -1):  # index = T - 1, ..., 0
+        value = reward_array[index] + gamma * value  # G_t = R_{t+1} + gamma * G_{t+1}
         targets[index] = value
     return targets
 
