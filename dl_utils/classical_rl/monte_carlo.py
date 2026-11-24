@@ -50,8 +50,8 @@ class ControlRun:
         self.greedy_action_history = []  # list of (S,) arrays of greedy action indices
 
     def update_episode(self, pairs, rewards, gamma, *, epsilon):
-        """Average every return in reverse order and improve only the state just visited."""
-        # pairs list of T (s_t, a_t) tuples
+        """Update Q and policy from one episode, processing every visit in reverse."""
+        # pairs list of T (s_t, a_t) tuples, T may vary across episodes
         # rewards list[float], length T, shape (T,) as an array
         # rewards[t] = sampled R_{t+1} for the transition (s_t, a_t, s_{t+1})
         g = 0.0  # G_T at the end of the episode
@@ -74,7 +74,7 @@ class ControlRun:
 
         self.start_counts[pairs[0]] += 1  # First pair (s_0, a_0), once per episode
         self.returns.append(g)  # G_0 after the reverse sweep
-        self.lengths.append(len(rewards))
+        self.lengths.append(len(rewards))  # Episode length
         self.greedy_action_history.append(self.q.argmax(axis=1))  # (S,) for evaluation
 
 
@@ -89,17 +89,21 @@ def mc_exploring_starts(
     initial_q: ArrayLike = 0.0,
 ):
     """Math-RL Algorithm 5.2. Draw a uniform start pair and improve greedily."""
+    # policy (S, A), uniform if initial_policy is None
     policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
-    run = ControlRun(policy, initial_q)
+    run = ControlRun(policy, initial_q)  # initial_q broadcast to (S, A)
     nonterminal = np.flatnonzero(~mdp.terminal)  # (S_nonterminal,) [state indices]
     for _ in range(num_episodes):
+        # Uniform start pair (s_0, a_0) from nonterminal states and all actions
         state = int(action_rng.choice(nonterminal))
         action = int(action_rng.integers(mdp.num_actions))
+        # Force a_0, then follow run.policy until termination
         pairs, rewards, _ = sample_episode(
             mdp, run.policy, state, action_rng, transition_rng, first_action=action
         )
+        # T pairs and T rewards, epsilon = 0 for greedy improvement
         run.update_episode(pairs, rewards, gamma, epsilon=0.0)
-    return run, run.policy
+    return run, run.policy  # (S, A) final policy
 
 
 def mc_epsilon_greedy(
@@ -118,14 +122,17 @@ def mc_epsilon_greedy(
     The run holds the learned epsilon-greedy policy. Also return its greedy
     counterpart extracted from Q for evaluation.
     """
+    # policy (S, A), uniform if initial_policy is None
     policy = initial_policy_table((mdp.num_states, mdp.num_actions), initial_policy)
-    run = ControlRun(policy, initial_q)
+    run = ControlRun(policy, initial_q)  # initial_q broadcast to (S, A)
     for _ in range(num_episodes):
+        # Start at mdp.start_state and use run.policy from the first action
         pairs, rewards, _ = sample_episode(
             mdp, run.policy, mdp.start_state, action_rng, transition_rng
         )
+        # T pairs and T rewards, epsilon controls exploration in the updated policy
         run.update_episode(pairs, rewards, gamma, epsilon=epsilon)
-    # (S,) greedy action indices -> (S, A) one-hot policy
+    # (S,) greedy action indices select identity rows -> (S, A) one-hot policy
     greedy_policy = np.eye(mdp.num_actions)[run.q.argmax(axis=1)]
     return run, greedy_policy
 
