@@ -5,8 +5,6 @@ Output: per-run exploratory returns, budgets, final tables and fresh frozen
 greedy evaluation. Prerequisites: locked CPU NumPy/Matplotlib environment.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -61,16 +59,6 @@ def main():
                 "stream_ids": {"actions": 0, "rewards": 1},
             },
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/temporal_difference.py"),
-            Path("dl_utils/classical_rl/prediction.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     with tqdm(

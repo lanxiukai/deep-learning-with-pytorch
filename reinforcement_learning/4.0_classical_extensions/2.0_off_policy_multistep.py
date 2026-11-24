@@ -4,8 +4,6 @@ All predictors use the same behavior fragments and fixed target policy.
 A nonterminal endpoint includes its sampled bootstrap action and probability.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -71,17 +69,6 @@ def main():
             "trace_targets": "Expected one-step residuals; continuation c[i+1], never current rho; TB does not read behavior probabilities",
             "seed_recipe": "Shared behavior make_rngs(seed,run,5400); independent fixed-pi evaluation id15400",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/off_policy_multistep.py"),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     with tqdm(total=NUM_RUNS, desc="Off-policy multistep", unit="run") as progress:

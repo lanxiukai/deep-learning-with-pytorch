@@ -6,8 +6,6 @@ No data dependency. Conventional online traces do not claim frozen-forward
 step equivalence. Sample the next action before updating, and carry that action.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -57,18 +55,6 @@ def main():
             "trace_convention": "Decay then accumulate the current pair; reset traces at each episode boundary",
             "seed_recipe": "make_rngs(seed,run,method_id); independent evaluation method_id+10000",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/eligibility_traces.py"),
-            Path("dl_utils/classical_rl/prediction.py"),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     training, evaluation, exact_scores, tables, episode_logs, seeds, counters = (

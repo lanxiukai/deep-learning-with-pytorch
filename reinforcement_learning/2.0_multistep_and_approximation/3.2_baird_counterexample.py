@@ -5,8 +5,6 @@ chains and action importance weights. Save weight/value diagnostics, exact
 features, seeds and raw transitions. Zero rewards; CPU NumPy; no external data.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -48,16 +46,6 @@ def main():
             "features_normalized": False,
             "seed_recipe": "make_rngs(seed,run,81): actions chooses behavior; rewards samples upper next states and initial uniform state",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/value_approximation.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     with tqdm(total=NUM_RUNS, desc="Baird counterexample", unit="run") as progress:

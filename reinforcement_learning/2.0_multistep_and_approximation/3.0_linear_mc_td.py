@@ -58,20 +58,6 @@ def main():
             "episodes": NUM_EPISODES,
             "projection_weighting": "Expected visit frequencies in complete episodes from the same start",
         },
-        sources=[
-            Path(__file__),
-            *(
-                Path(f"dl_utils/classical_rl/{name}.py")
-                for name in (
-                    "prediction",
-                    "value_approximation",
-                    "tabular",
-                    "tabular_updates",
-                    "dynamic_programming",
-                    "experiment_support",
-                )
-            ),
-        ],
         project_root=PROJECT_ROOT,
     )
     histories = {

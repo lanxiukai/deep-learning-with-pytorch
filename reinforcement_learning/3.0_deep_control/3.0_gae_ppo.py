@@ -10,7 +10,6 @@ After each rollout update, score the same sampled actions with both surrogates.
 
 import time
 from itertools import product
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -102,18 +101,6 @@ def main():
             "optimization_metrics": OPTIMIZATION_METRICS,
             "optimization_metric_timing": "Each row is evaluated before that minibatch's actor/value optimizer steps, in rollout/epoch/minibatch order",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/deep_rl/ppo.py"),
-            Path("dl_utils/deep_rl/evaluation.py"),
-            Path("dl_utils/deep_rl/networks.py"),
-            Path("dl_utils/deep_rl/__init__.py"),
-            Path("dl_utils/deep_rl/environments.py"),
-            Path("dl_utils/deep_rl/targets.py"),
-            Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     curves = {label: [] for label in VARIANTS.values()}

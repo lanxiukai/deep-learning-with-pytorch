@@ -3,8 +3,7 @@
 import csv
 import json
 import platform
-import shutil
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -36,21 +35,19 @@ def create_run(
     output_root: Path,
     config: dict,
     *,
-    sources: Sequence[Path],
     project_root: Path,
     inputs: Iterable[str | Path] = (),
 ) -> Path:
-    """Refresh the result directory unless it contains an input needed by this run."""
+    """Refresh the result directory and write configuration and runtime metadata.
+
+    Keep existing files when the directory contains an input needed by this run.
+    """
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     project_root = project_root.resolve()
     destination_root = output_root.resolve()
     if project_root.is_relative_to(destination_root):
         raise ValueError("The experiment output must not contain the project root.")
 
-    relatives = [
-        (project_root / source).resolve(strict=True).relative_to(project_root)
-        for source in sources
-    ]
     input_paths = [
         (Path(path).absolute(), Path(path).resolve(strict=True)) for path in inputs
     ]
@@ -63,12 +60,6 @@ def create_run(
     else:
         reset_dir(output_root)
 
-    source_names = []
-    for relative in relatives:
-        destination = output_root / "source" / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(project_root / relative, destination)
-        source_names.append(relative.as_posix())
     write_json(output_root / "config.json", config)
     write_json(
         output_root / "runtime.json",
@@ -79,7 +70,6 @@ def create_run(
             "matplotlib": version("matplotlib"),
             "system": platform.system(),
             "machine": platform.machine(),
-            "sources": source_names,
         },
     )
     return output_root

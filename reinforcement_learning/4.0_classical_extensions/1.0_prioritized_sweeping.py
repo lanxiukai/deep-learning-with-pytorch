@@ -42,18 +42,7 @@ def main():
         "record_every": RECORD_EVERY,
         "seed_recipe": "PCG64 SeedSequence(seed,spawn_key=(run,620+method,stream)); action=0,environment=1,planning=2",
     }
-    sources = [
-        Path(__file__).resolve().relative_to(PROJECT_ROOT),
-        Path("dl_utils/classical_rl/dyna.py"),
-        Path("dl_utils/classical_rl/experiment_support.py"),
-        Path("dl_utils/classical_rl/dyna_model.py"),
-        Path("dl_utils/classical_rl/tabular_updates.py"),
-        Path("dl_utils/training/experiment_reporting.py"),
-        Path("dl_utils/filesystem/directories.py"),
-        Path("dl_utils/classical_rl/tabular.py"),
-        Path("dl_utils/classical_rl/dynamic_programming.py"),
-    ]
-    output = create_run(OUTPUT_DIR, config, sources=sources, project_root=PROJECT_ROOT)
+    output = create_run(OUTPUT_DIR, config, project_root=PROJECT_ROOT)
     mdp = maze()
     checkpoints = np.arange(RECORD_EVERY, REAL_STEPS + 1, RECORD_EVERY)
     curves, costs, streams, metrics = {}, {}, [], []

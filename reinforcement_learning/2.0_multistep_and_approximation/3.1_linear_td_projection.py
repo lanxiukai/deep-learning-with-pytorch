@@ -6,8 +6,6 @@ Save sampled transitions, weight histories, exact projection references and
 across-run learning curves. CPU NumPy; no dataset or pretrained parameters.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -71,16 +69,6 @@ def main():
             "seed_recipe": "make_rngs(seed,run,80): actions stream draws stationary initial state; rewards stream samples transitions",
             "weighting": "The actual stationary distribution of the on-policy ergodic chain",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/value_approximation.py"),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     with tqdm(total=NUM_RUNS, desc="Linear TD projection", unit="run") as progress:

@@ -7,8 +7,6 @@ After each episode, compare exact values from the middle under the learned
 policy and the greedy policy extracted from Q.
 """
 
-from pathlib import Path
-
 import numpy as np
 from tqdm import tqdm
 
@@ -111,17 +109,6 @@ def main():
             "episode_zero": "Value of the initial policy at the environment start",
             "evaluation_tie_rule": "Greedy execution takes the lowest maximizing action",
         },
-        sources=[
-            Path(__file__),
-            Path("dl_utils/classical_rl/monte_carlo.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/filesystem/project_root.py"),
-            Path("dl_utils/filesystem/directories.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/plot/_backend.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     np.savez_compressed(output / "results.npz", **results)

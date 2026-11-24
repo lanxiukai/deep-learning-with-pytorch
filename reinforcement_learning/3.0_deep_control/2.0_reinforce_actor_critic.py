@@ -5,7 +5,6 @@ update. All four methods train on the same episode seeds and evaluation task.
 """
 
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -68,18 +67,6 @@ def main():
             "a2c_environments": NUM_ENVS,
             "a2c_fragment_steps": ROLLOUT_STEPS,
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/deep_rl/policy_gradient.py"),
-            Path("dl_utils/deep_rl/evaluation.py"),
-            Path("dl_utils/deep_rl/networks.py"),
-            Path("dl_utils/deep_rl/__init__.py"),
-            Path("dl_utils/deep_rl/environments.py"),
-            Path("dl_utils/deep_rl/checkpointing.py"),
-            Path("dl_utils/classical_rl/tabular_updates.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     histories, scores, records = {}, {}, []

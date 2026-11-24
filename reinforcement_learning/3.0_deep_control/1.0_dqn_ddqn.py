@@ -1,7 +1,5 @@
 """Compare DQN and Double DQN at matched interaction and learner budgets."""
 
-from pathlib import Path
-
 import numpy as np
 import torch
 from tqdm import tqdm
@@ -62,23 +60,6 @@ def main():
             "epsilon_decay_steps": EPSILON_DECAY_STEPS,
             "evaluation_episodes": EVALUATION_EPISODES,
         },
-        sources=[
-            Path(__file__),
-            *(
-                Path(f"dl_utils/deep_rl/{name}.py")
-                for name in (
-                    "dqn",
-                    "evaluation",
-                    "networks",
-                    "environments",
-                    "targets",
-                    "checkpointing",
-                    "replay",
-                )
-            ),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
 

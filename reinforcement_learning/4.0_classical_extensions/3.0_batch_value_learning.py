@@ -5,7 +5,6 @@ The known model supplies the reference values used in evaluation.
 """
 
 import time
-from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
@@ -95,16 +94,6 @@ def main():
             "roles": "Known model defines the teaching environment and stationary collection initial distribution, plus independent oracle references; all fitting uses only fixed sampled transitions. The SAME uniform-policy data support state-value prediction and LSPI/FQI with separately declared features.",
             "seed_recipe": "make_rngs(seed,run,8200) collection; PCG64 SeedSequence(seed,spawn_key=(run,8200,2)) fixed-data TD permutations; independent evaluation ids18200/18201",
         },
-        sources=[
-            Path(__file__).resolve().relative_to(PROJECT_ROOT),
-            Path("dl_utils/classical_rl/batch_value_learning.py"),
-            Path("dl_utils/classical_rl/__init__.py"),
-            Path("dl_utils/classical_rl/tabular.py"),
-            Path("dl_utils/classical_rl/dynamic_programming.py"),
-            Path("dl_utils/classical_rl/experiment_support.py"),
-            Path("dl_utils/training/experiment_reporting.py"),
-            Path("dl_utils/filesystem/directories.py"),
-        ],
         project_root=PROJECT_ROOT,
     )
     td_errors = np.empty((NUM_RUNS, TD_PASSES + 1))
