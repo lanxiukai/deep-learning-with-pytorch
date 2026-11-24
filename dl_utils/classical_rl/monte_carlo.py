@@ -198,17 +198,22 @@ def compare_mc_control(
     # initial_policy (A,) or (1, A) shared row, (S, A) table, None for uniform
     policy_0 = initial_policy_table(shape, initial_policy)
     q_0 = np.full(shape, initial_q, dtype=float)  # initial_q scalar or (S, A) table
+    # Exact start-state value of policy_0 at zero completed training episodes
     initial_start_value = exact_policy_value(mdp, policy_0, gamma)[mdp.start_state]
+    # Method labels mapped to training callables
     trainers = {"MC Exploring Starts": mc_exploring_starts}
     for epsilon in epsilon_values:
+        # Bind epsilon so the training loop can call every trainer the same way
         trainers[f"ε = {epsilon}"] = partial(mc_epsilon_greedy, epsilon=epsilon)
 
+    # trials[method_index][run_index] -> result dict for one independent run
     trials = []
     for train in trainers.values():
         runs = []
         for index in range(num_runs):
-            # Recreate paired streams for each method, independent of sweep order.
+            # Fresh training RNGs with matching seeds across methods at this run index
             actions, transitions, _ = make_rngs(seed, index, 0)
+            # Independent training run initialized from policy_0 and q_0
             run, _ = train(
                 mdp,
                 num_episodes,
@@ -218,16 +223,20 @@ def compare_mc_control(
                 initial_policy=policy_0,
                 initial_q=q_0,
             )
+            # Final-policy rollout RNGs seeded separately from training RNGs
             eval_actions, eval_transitions, _ = make_rngs(seed, index, 1)
             runs.append(
                 {
+                    # Final state-action tables (S, A)
                     "q": run.q,
                     "return_sums": run.return_sums,
                     "counts": run.counts,
                     "start_counts": run.start_counts,
-                    "policies": run.policy,
+                    "policies": run.policy,  # Final training policy
+                    # Lists of length num_episodes, G_0 and step count per episode
                     "training_returns": run.returns,
                     "training_lengths": run.lengths,
+                    # Exact start values, final greedy policy, and sampled rollout logs
                     **_evaluate_greedy(
                         mdp,
                         run,
@@ -246,9 +255,10 @@ def compare_mc_control(
         "initial_q": q_0,
         "methods": np.array(list(trainers)),  # (M,)
         "completed_episodes": np.arange(num_episodes + 1),  # (E + 1,)
-        # Per-run fields (M, R, ...), e.g. q (M, R, S, A)
+        # Stack each field over (method, run), preserving the per-run axes
+        # q (M, R, S, A), greedy_start_values (M, R, E + 1)
         **{
             field: np.array([[run[field] for run in runs] for runs in trials])
-            for field in trials[0][0]
+            for field in trials[0][0]  # Keys from the first method's first run
         },
     }
