@@ -93,11 +93,16 @@ def _move_transitions(
     next_states: NDArray, terminals: list[int]
 ) -> tuple[NDArray, NDArray]:
     """Expand successors (S, A) into a transition table with absorbing terminals."""
-    states = np.arange(len(next_states))
-    terminal = np.zeros(len(states), dtype=bool)
+    # next_states (S, A) [successor index per state and action]
+    states = np.arange(len(next_states))  # (S,) [state indices]
+    terminal = np.zeros(len(states), dtype=bool)  # (S,) [terminal state mask]
     terminal[terminals] = True
+    # (S, 1) mask and state indices broadcast over actions
+    # next_states[s, a] = s for terminal source states
     next_states = np.where(terminal[:, None], states[:, None], next_states)
-    transitions = (next_states[..., None] == states).astype(float)  # (S, A, S)
+    # transitions[s, a, n] = 1[n == next_states[s, a]]
+    # (S, A, 1) == (S,) -> (S, A, S) [state, action, next state]
+    transitions = (next_states[..., None] == states).astype(float)
     return transitions, terminal
 
 
@@ -105,7 +110,11 @@ def _from_action_rewards(
     transitions: NDArray, action_rewards: NDArray | float, terminal: NDArray, start: int
 ) -> TabularMDP:
     """Assign each move's reward to its reachable successors."""
-    move_rewards = np.where(terminal[:, None], 0.0, action_rewards)
+    # transitions (S, A, S) [state, action, next state]
+    # action_rewards broadcastable to (S, A), terminal (S,) [source state]
+    # terminal[:, None] (S, 1) masks rewards from terminal source states
+    move_rewards = np.where(terminal[:, None], 0.0, action_rewards)  # (S, 1) or (S, A)
+    # (S, 1, 1) or (S, A, 1) -> (S, A, S), with rewards only where P > 0
     rewards = np.where(transitions > 0, move_rewards[..., None], 0.0)
     return TabularMDP(transitions, rewards, terminal, start)
 
@@ -129,9 +138,11 @@ def gridworld(
 
 
 def random_walk(num_nonterminal: int = 5) -> TabularMDP:
-    goal = num_nonterminal + 1
+    goal = num_nonterminal + 1  # right terminal index, S = goal + 1
+    # (S, 1) + (2,) -> (S, 2) [left, right]
     next_states = np.arange(goal + 1)[:, None] + (-1, 1)
     transitions, terminal = _move_transitions(next_states, [0, goal])
+    # (S, 2) reward mask for entering the right terminal, midpoint start
     return _from_action_rewards(transitions, next_states == goal, terminal, goal // 2)
 
 
