@@ -18,45 +18,52 @@ class TabularMDP:
     for reaching n from s under action a. terminal is a boolean (S,) vector.
     """
 
-    P: NDArray
-    rewards: NDArray
-    terminal: NDArray
+    P: NDArray  # (S, A, S) [state, action, next state]
+    rewards: NDArray  # (S, A, S) [reward per transition]
+    terminal: NDArray  # (S,) bool [terminal state mask]
     start_state: int = 0
 
     def __post_init__(self):
+        # Independent, read-only copies in the specified dtypes
         for name, dtype in (("P", float), ("rewards", float), ("terminal", bool)):
             array = np.array(getattr(self, name), dtype=dtype, copy=True)
             array.setflags(write=False)
-            object.__setattr__(self, name, array)
+            object.__setattr__(self, name, array)  # Initialize a frozen field
 
     @property
     def num_states(self) -> int:
-        return self.P.shape[0]
+        return self.P.shape[0]  # S [current state]
 
     @property
     def num_actions(self) -> int:
-        return self.P.shape[1]
+        return self.P.shape[1]  # A [action]
 
     @property
     def num_nonterminal_states(self) -> int:
+        # ~self.terminal (S,) bool [True for nonterminal states]
         return int(np.count_nonzero(~self.terminal))
 
     @property
     def expected_rewards(self) -> NDArray:
         """Average the conditional rewards over next states to get (S, A)."""
+        # r_bar[s, a] = sum_n P[s, a, n] * rewards[s, a, n]
+        # (S, A, S) * (S, A, S) -> sum over next state -> (S, A)
         return (self.P * self.rewards).sum(axis=2)
 
     def mask_terminal_successors(self, transitions: NDArray) -> NDArray:
         """Zero terminal columns of a state or state-action transition table."""
+        # transitions (S, S) or (S, A, S), last axis next state
+        # ~self.terminal (S,) broadcasts over the leading axes
         return transitions * ~self.terminal
 
     def sample(
         self, state: int, action: int, rng: np.random.Generator
     ) -> tuple[int, float, bool]:
+        # self.P[state, action] (S,) [next-state probabilities]
         next_state = int(rng.choice(self.num_states, p=self.P[state, action]))
         return (
             next_state,
-            float(self.rewards[state, action, next_state]),
+            float(self.rewards[state, action, next_state]),  # r(s, a, next_state)
             bool(self.terminal[next_state]),
         )
 
@@ -65,9 +72,12 @@ def initial_policy_table(
     shape: tuple[int, int], probabilities: ArrayLike | None = None
 ) -> NDArray:
     """Build an independent (state, action) table from one action row or a full policy."""
+    # shape (S, A) [state, action]
     if probabilities is None:
-        return np.full(shape, 1 / shape[1])
-    policy = np.broadcast_to(np.asarray(probabilities, dtype=float), shape)
+        return np.full(shape, 1 / shape[1])  # pi(a | s) = 1 / A
+    # Shared action row (A,) or (1, A), or full policy (S, A)
+    policy = np.broadcast_to(np.asarray(probabilities, dtype=float), shape)  # (S, A)
+    # (S, A) / (S, 1) row sums -> (S, A)
     return policy / policy.sum(axis=1, keepdims=True)
 
 
