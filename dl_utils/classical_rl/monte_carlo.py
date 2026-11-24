@@ -39,34 +39,41 @@ class ControlRun:
         # State-action tables (S, A)
         self.policy = policy
         self.q = np.full(policy.shape, initial_q, dtype=float)
+        # Totals for this run
+        # Sum of discounted returns per (s, a) across all episodes
         self.return_sums = np.zeros_like(self.q)
-        self.counts = np.zeros(policy.shape, dtype=int)
-        self.start_counts = np.zeros_like(self.counts)
-        self.returns = []
-        self.lengths = []
-        self.greedy_action_history = []  # (S,) action indices per completed episode
+        self.counts = np.zeros(policy.shape, dtype=int)  # Total visits per (s, a)
+        self.start_counts = np.zeros_like(self.counts)  # Episodes starting with (s, a)
+        # History lists indexed by completed episode in this run
+        self.returns = []  # list[float], discounted return G_0 per episode
+        self.lengths = []  # list[int], number of steps per episode
+        self.greedy_action_history = []  # list of (S,) arrays of greedy action indices
 
     def update_episode(self, pairs, rewards, gamma, *, epsilon):
         """Average every return in reverse order and improve only the state just visited."""
-        g = 0.0  # G_T
+        # T steps, pairs list of (s_t, a_t) tuples, rewards list of scalar R_{t+1}
+        g = 0.0  # G_T at the end of the episode
+        # Uniform exploration mass per action, including the greedy action
         exploration_per_action = epsilon / self.policy.shape[1]
         for t in reversed(range(len(rewards))):
-            pair = pairs[t]
+            pair = pairs[t]  # (s_t, a_t) [indices into (S, A) tables]
             g = gamma * g + rewards[t]  # G_t = R_{t+1} + gamma * G_{t+1}
+            # Every visit contributes, including repeated pairs within an episode
             self.return_sums[pair] += g
             self.counts[pair] += 1
             self.q[pair] = self.return_sums[pair] / self.counts[pair]
 
             state, _ = pair
+            # Improve self.policy[state] (A,) using the updated self.q[state] (A,)
             greedy_action = self.q[state].argmax()  # First maximizer on a tie.
             # pi(a | s) = epsilon / A + (1 - epsilon) * 1[a == greedy_action]
             self.policy[state].fill(exploration_per_action)
             self.policy[state, greedy_action] += 1.0 - epsilon
 
-        self.start_counts[pairs[0]] += 1
-        self.returns.append(g)  # G_0
+        self.start_counts[pairs[0]] += 1  # First pair (s_0, a_0), once per episode
+        self.returns.append(g)  # G_0 after the reverse sweep
         self.lengths.append(len(rewards))
-        self.greedy_action_history.append(self.q.argmax(axis=1))
+        self.greedy_action_history.append(self.q.argmax(axis=1))  # (S,) for evaluation
 
 
 def mc_exploring_starts(
