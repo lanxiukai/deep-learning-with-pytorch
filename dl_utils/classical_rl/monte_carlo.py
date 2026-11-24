@@ -51,11 +51,13 @@ class ControlRun:
 
     def update_episode(self, pairs, rewards, gamma, *, epsilon):
         """Average every return in reverse order and improve only the state just visited."""
-        # T steps, pairs list of (s_t, a_t) tuples, rewards list of scalar R_{t+1}
+        # pairs list of T (s_t, a_t) tuples
+        # rewards list[float], length T, shape (T,) as an array
+        # rewards[t] = sampled R_{t+1} for the transition (s_t, a_t, s_{t+1})
         g = 0.0  # G_T at the end of the episode
         # Uniform exploration mass per action, including the greedy action
         exploration_per_action = epsilon / self.policy.shape[1]
-        for t in reversed(range(len(rewards))):
+        for t in reversed(range(len(rewards))):  # t in [T - 1, T - 2, ..., 0]
             pair = pairs[t]  # (s_t, a_t) [indices into (S, A) tables]
             g = gamma * g + rewards[t]  # G_t = R_{t+1} + gamma * G_{t+1}
             # Every visit contributes, including repeated pairs within an episode
