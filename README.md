@@ -22,6 +22,8 @@ Archived `a2c` denotes one-step AC. Synchronous A2C uses `a2c_sync`.
 uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/3.0_mc_control.py
 ```
 
+MC control writes to `output/rl/classical_rl/mc_control/`.
+
 ## Modern visual generation
 
 Prepare the [AFHQv2 cache](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation). Each [training script](visual_generation/4.0_modern_visual_generation/) lists its required weights. FID/KID requires `uv sync --locked --extra diffusion`. Class accuracy requires the [category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py).
