@@ -15,11 +15,13 @@ uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regr
 
 ## Reinforcement learning
 
+[Classical RL](reinforcement_learning/1.0_classical_rl/) · [Deep control](reinforcement_learning/2.0_deep_control/)
+
 Fresh runs replace `OUTPUT_DIR` under `output/rl/`. Set a new path to keep prior results.
 Archived `a2c` denotes one-step AC. Archived `a2c_sync` denotes synchronous multi-environment training.
 
 ```bash
-uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/3.0_mc_control.py
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/3.0_mc_control.py
 ```
 
 MC control writes to `output/rl/classical_rl/mc_control/`.

@@ -1,7 +1,7 @@
 """Four action-selection rules on one fixed, independent 10-arm Bernoulli task.
 
 Edit the constants below, then run from the repository root:
-    uv run --locked --no-sync python reinforcement_learning/1.0_tabular_foundations/1.0_bandit_comparison.py
+    uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/1.0_bandit_comparison.py
 
 Each algorithm saves two PNGs: average reward and optimal-action percentage.
 Each line uses a different parameter setting. Both metrics average independent
