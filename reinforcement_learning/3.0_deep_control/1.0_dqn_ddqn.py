@@ -10,7 +10,7 @@ from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.deep_rl.replay import ReplayBuffer
-from dl_utils.deep_rl.targets import make_target
+from dl_utils.deep_rl.targets import dqn_bootstrap, make_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -61,6 +61,27 @@ def main():
             "evaluation_episodes": EVALUATION_EPISODES,
         },
         project_root=PROJECT_ROOT,
+    )
+
+    # One nonterminal transition, with different next-action rankings.
+    online_next = torch.tensor([[2.0, 1.0, 0.0]])
+    target_next = torch.tensor([[1.0, 3.0, 0.0]])
+    reward, sampled_action = 0.5, 1
+    write_json(
+        output / "fixed_targets.json",
+        {
+            "reward": reward,
+            "sampled_next_action": sampled_action,
+            "online_next": online_next.tolist(),
+            "target_next": target_next.tolist(),
+            "semi_gradient_sarsa": reward
+            + GAMMA * online_next[0, sampled_action].item(),
+            "semi_gradient_q_learning": reward + GAMMA * online_next.max().item(),
+            "dqn": reward
+            + GAMMA * dqn_bootstrap(online_next, target_next, double=False).item(),
+            "ddqn": reward
+            + GAMMA * dqn_bootstrap(online_next, target_next, double=True).item(),
+        },
     )
 
     def factory():

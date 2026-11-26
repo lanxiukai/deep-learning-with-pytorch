@@ -1,15 +1,18 @@
-"""Compare n-step TD and accumulating TD(lambda) on the same random walks.
+"""Compare n-step TD and forward lambda-returns on the same random walks.
 
 Each fixed-policy fragment is sampled once for all methods. At a cutoff the
 short final windows bootstrap from the pre-reset state.
 """
 
+from itertools import product
+
 import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
-from dl_utils.classical_rl.multistep import run_multistep_prediction
+from dl_utils.classical_rl.multistep import frozen_consistency, run_multistep_prediction
 from dl_utils.classical_rl.tabular import random_walk
+from dl_utils.classical_rl.tabular_updates import discounted_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -25,6 +28,25 @@ GAMMA = 1.0
 SEED = 42
 STREAM_ID = 5000
 TRACE_DECAY = 0.8
+
+
+def two_step_importance_check(gamma):
+    """Enumerate a two-step task paying the chosen action at each step."""
+    behavior, target = np.array([0.5, 0.5]), np.array([0.25, 0.75])
+    weighted_mean = target_mean = behavior_mean = 0.0
+    for actions in product(range(2), repeat=2):
+        indices = list(actions)
+        probability = behavior[indices].prod()
+        weight = (target[indices] / behavior[indices]).prod()
+        g = discounted_target(actions, gamma)
+        behavior_mean += probability * g
+        weighted_mean += probability * weight * g
+        target_mean += target[indices].prod() * g
+    return {
+        "behavior_mean": behavior_mean,
+        "weighted_mean": weighted_mean,
+        "target_mean": target_mean,
+    }
 
 
 def main():
@@ -55,8 +77,23 @@ def main():
         },
         project_root=PROJECT_ROOT,
     )
+    write_json(
+        output / "frozen_residual_identity.json",
+        {
+            str(terminated): frozen_consistency(
+                [1, 2, 1, 3],
+                [0.2, -0.1, 1.0],
+                [0.0, 0.3, -0.2, 0.4],
+                GAMMA,
+                TRACE_DECAY,
+                terminated=terminated,
+            )
+            for terminated in (True, False)
+        },
+    )
+    write_json(output / "two_step_importance.json", two_step_importance_check(GAMMA))
     with tqdm(
-        total=NUM_RUNS, desc="Paired n-step TD and traces", unit="run"
+        total=NUM_RUNS, desc="Paired multistep prediction", unit="run"
     ) as progress:
         errors, tables, logs, seeds = run_multistep_prediction(
             mdp,
@@ -64,7 +101,7 @@ def main():
             truth,
             base_seed=SEED,
             stream_id=STREAM_ID,
-            trace_methods={"td_lambda": ("accumulating", TRACE_DECAY)},
+            trace_decay=TRACE_DECAY,
             alpha=ALPHA,
             gamma=GAMMA,
             num_runs=NUM_RUNS,
@@ -88,7 +125,7 @@ def main():
         steps=np.arange(1, NUM_EPISODES + 1),
         xlabel="Training episodes or capped fragments",
         ylabel="Nonterminal value RMSE",
-        title="N-step TD and TD(lambda) on shared fragments",
+        title="N-step TD and forward lambda-returns on shared fragments",
     )
     write_json(
         output / "protocol.json",

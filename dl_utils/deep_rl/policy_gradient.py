@@ -1,4 +1,4 @@
-"""Collect trajectories and update REINFORCE, one-step AC, and synchronous A2C."""
+"""Collect trajectories and update REINFORCE, one-step AC, and multistep AC."""
 
 import numpy as np
 import torch
@@ -21,9 +21,9 @@ def collect_fragment(env, observation, actor, max_steps):
             return states, actions, rewards, observation, terminated, truncated
 
 
-def train_policy_gradient_batch(
-    factory,
-    episode_seeds,
+def train_policy_gradient_episode(
+    env,
+    seed,
     method,
     actor,
     value,
@@ -33,57 +33,41 @@ def train_policy_gradient_batch(
     rollout_steps,
     value_fit_steps,
 ):
-    """Finish a group of episodes. Each AC update pools one fragment per active environment."""
+    """Train on one episode, updating AC after each fragment."""
     max_steps = {
         "reinforce": None,
         "reinforce_baseline": None,
         "ac_one_step": 1,
-        "a2c_sync": rollout_steps,
+        "ac_multistep": rollout_steps,
     }[method]
     if max_steps is not None and max_steps < 1:
         raise ValueError("Each AC fragment needs at least one transition.")
     full_episode = max_steps is None
-    envs = [factory() for _ in episode_seeds]
-    observations = [
-        env.reset(seed) for env, seed in zip(envs, episode_seeds, strict=True)
-    ]
-    lengths = np.zeros(len(envs), dtype=int)
-    scores = np.zeros(len(envs))
-    active = list(range(len(envs)))
+    observation = env.reset(seed)
+    length, score = 0, 0.0
     actor_losses, value_losses = [], []
-    while active:
-        states, actions, targets, times = [], [], [], []
-        continuing = []
-        # All workers see the same parameters until the joint optimizer step.
-        for i in active:
-            obs, chosen, rewards, successor, terminated, truncated = collect_fragment(
-                envs[i], observations[i], actor, max_steps
-            )
-            tail = 0.0
-            if full_episode and truncated and not terminated:
+    while True:
+        states, actions, rewards, observation, terminated, truncated = collect_fragment(
+            env, observation, actor, max_steps
+        )
+        tail = 0.0
+        if not terminated:
+            if full_episode:
                 raise ValueError("Full-return REINFORCE requires a complete episode.")
-            if not full_episode and not terminated:
-                assert value is not None
-                with torch.no_grad():
-                    tail = value(torch.as_tensor(successor)[None]).item()
-            states.extend(obs)
-            actions.extend(chosen)
-            targets.extend(discounted_returns(rewards, gamma, tail_value=tail))
-            times.extend(range(lengths[i], lengths[i] + len(rewards)))
-            lengths[i] += len(rewards)
-            scores[i] += sum(rewards)
-            observations[i] = successor
-            if not (terminated or truncated):
-                continuing.append(i)
-        active = continuing
-
+            assert value is not None
+            with torch.no_grad():
+                tail = value(torch.as_tensor(observation)[None]).item()
+        targets = discounted_returns(rewards, gamma, tail_value=tail)
+        times = torch.arange(length, length + len(rewards))
+        length += len(rewards)
+        score += sum(rewards)
         batch = torch.as_tensor(np.asarray(states))
         target = torch.as_tensor(targets, dtype=torch.float32)
         with torch.no_grad():
             advantage = target if value is None else target - value(batch).squeeze(-1)
         log_prob = actor.distribution(batch).log_prob(torch.as_tensor(actions))
-        losses = -(gamma ** torch.as_tensor(times)) * advantage * log_prob
-        actor_loss = losses.sum() / len(envs) if full_episode else losses.mean()
+        losses = -(gamma**times) * advantage * log_prob
+        actor_loss = losses.sum() if full_episode else losses.mean()
         optimizers["actor"].zero_grad()
         actor_loss.backward()
         torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
@@ -98,4 +82,5 @@ def train_policy_gradient_batch(
                 torch.nn.utils.clip_grad_norm_(value.parameters(), 5.0)
                 optimizers["value"].step()
                 value_losses.append(value_loss.detach().item())
-    return scores, lengths, actor_losses, value_losses
+        if terminated or truncated:
+            return score, length, actor_losses, value_losses

@@ -7,7 +7,6 @@ from dl_utils.classical_rl.prediction import prediction_steps, td_error
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
     q_learning_error,
-    random_argmax,
 )
 
 
@@ -89,6 +88,11 @@ def run_tabular_control(
     on_run_complete=None,
 ):
     """Run the one-step control methods with matched environment budgets."""
+    unsupported = method_ids.keys() - {"sarsa", "expected_sarsa", "q_learning"}
+    if unsupported:
+        raise ValueError(
+            f"Unsupported tabular control methods: {', '.join(sorted(unsupported))}"
+        )
     returns = {name: np.empty((num_runs, num_episodes)) for name in method_ids}
     lengths = {
         name: np.empty((num_runs, num_episodes), dtype=int) for name in method_ids
@@ -119,7 +123,6 @@ def run_tabular_control(
                 }
             )
             q_a = np.zeros((mdp.num_states, mdp.num_actions))
-            q_b = np.zeros_like(q_a)
             counts = np.zeros_like(q_a, dtype=int)
             for episode in range(num_episodes):
                 state, score, terminated = mdp.start_state, 0.0, False
@@ -139,17 +142,10 @@ def run_tabular_control(
                 for time in range(max_episode_steps):
                     episode_length += 1
                     if method != "sarsa":
-                        behavior_values = (
-                            q_a[state] + q_b[state]
-                            if method == "double_q"
-                            else q_a[state]
-                        )
                         action = int(
                             action_rng.choice(
                                 mdp.num_actions,
-                                p=epsilon_greedy_probabilities(
-                                    behavior_values, epsilon
-                                ),
+                                p=epsilon_greedy_probabilities(q_a[state], epsilon),
                             )
                         )
                     transition = mdp.sample(state, action, reward_rng)
@@ -180,27 +176,10 @@ def run_tabular_control(
                             0.0 if terminated else probabilities @ q_a[next_state]
                         )
                         q_a[state, action] += alpha * (target - q_a[state, action])
-                    elif method == "q_learning":
+                    else:
                         pair = (state, action)
                         q_a[pair] += alpha * q_learning_error(
                             q_a, pair, transition, gamma
-                        )
-                    else:
-                        # Select with the table being updated, evaluate with the
-                        # other unchanged table. The coin is independent of reward.
-                        update, other = (
-                            (q_a, q_b) if action_rng.random() < 0.5 else (q_b, q_a)
-                        )
-                        next_action = (
-                            0
-                            if terminated
-                            else random_argmax(update[next_state], action_rng)
-                        )
-                        target = reward + gamma * (
-                            0.0 if terminated else other[next_state, next_action]
-                        )
-                        update[state, action] += alpha * (
-                            target - update[state, action]
                         )
                     counts[state, action] += 1
                     score += reward
@@ -213,11 +192,9 @@ def run_tabular_control(
                 lengths[method][run, episode] = episode_length
                 truncations[method][run, episode] = not terminated
                 last_states[method][run, episode] = state
-            behavior_values = q_a + q_b if method == "double_q" else q_a
-            frozen = epsilon_greedy_probabilities(behavior_values, 0.0)
+            frozen = epsilon_greedy_probabilities(q_a, 0.0)
             for key, value in (
                 ("q_a", q_a),
-                ("q_b", q_b),
                 ("counts", counts),
                 ("greedy_policy", frozen),
             ):

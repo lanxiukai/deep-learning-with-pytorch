@@ -1,4 +1,4 @@
-"""Online linear TD, projected values, and Baird's counterexample."""
+"""Online linear TD, the projected Bellman fixed point, and the MC projection."""
 
 import numpy as np
 
@@ -74,75 +74,6 @@ def run_linear_td_projection(
         distance_td,
         reference_td_error,
         reference_ls_error,
-    )
-
-
-def run_baird_counterexample(
-    features,
-    initial,
-    *,
-    base_seed,
-    gamma,
-    step_size,
-    num_runs,
-    num_steps,
-    record_every,
-    on_run_complete=None,
-):
-    """Compute expected and sampled updates on Baird's task."""
-    steps = np.arange(0, num_steps + 1, record_every)
-    expected_history = np.empty((len(steps), 8))
-    expected_history[0] = initial
-    weights = initial.copy()
-    for step in range(num_steps):
-        values = features @ weights
-        # Mean over the uniform behavior-state distribution; no sampling noise.
-        weights += step_size / 7 * features.T @ (gamma * values[6] - values)
-        if (step + 1) % record_every == 0:
-            expected_history[(step + 1) // record_every] = weights
-    sampled_history = np.empty((num_runs, len(steps), 8))
-    sampled_history[:, 0] = initial
-    states = np.empty((num_runs, num_steps + 1), dtype=np.int64)
-    solid_actions = np.empty((num_runs, num_steps), dtype=bool)
-    seeds = []
-    for run in range(num_runs):
-        action_rng, transition_rng, streams = make_rngs(base_seed, run, 81)
-        state = int(transition_rng.integers(7))
-        states[run, 0] = state
-        weights = initial.copy()
-        for step in range(num_steps):
-            solid = action_rng.random() < 1 / 7
-            next_state = 6 if solid else int(transition_rng.integers(6))
-            rho = 7.0 if solid else 0.0
-            delta = gamma * float(features[next_state] @ weights) - float(
-                features[state] @ weights
-            )
-            weights += step_size * rho * delta * features[state]
-            states[run, step + 1], solid_actions[run, step] = next_state, solid
-            state = next_state
-            if (step + 1) % record_every == 0:
-                sampled_history[run, (step + 1) // record_every] = weights
-        seeds.append({"run": run, "streams": streams})
-        if on_run_complete is not None:
-            on_run_complete(1)
-    expected_values, sampled_values = (
-        expected_history @ features.T,
-        sampled_history @ features.T,
-    )
-    target_transition = np.zeros((7, 7))
-    target_transition[:, 6] = 1
-    A = features.T @ (np.eye(7) - gamma * target_transition) @ features / 7
-    eigenvalues = np.linalg.eigvals(np.eye(8) - step_size * A)
-    return (
-        steps,
-        expected_history,
-        sampled_history,
-        states,
-        solid_actions,
-        seeds,
-        expected_values,
-        sampled_values,
-        eigenvalues,
     )
 
 

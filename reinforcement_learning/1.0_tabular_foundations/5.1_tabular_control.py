@@ -1,4 +1,4 @@
-"""Sarsa, Expected Sarsa, Q-learning and Double Q on the same cliff MDP.
+"""Sarsa, Expected Sarsa and Q-learning on the same cliff MDP.
 
 Input: cliff contact resets without terminating; fixed episode and step caps.
 Output: per-run exploratory returns, budgets, final tables and fresh frozen
@@ -29,7 +29,6 @@ METHOD_IDS = {
     "sarsa": 4100,
     "expected_sarsa": 4101,
     "q_learning": 4102,
-    "double_q": 4103,
 }
 
 
@@ -60,6 +59,26 @@ def main():
             },
         },
         project_root=PROJECT_ROOT,
+    )
+    # Fixed nonterminal transition with disagreeing action rankings.
+    selector = np.array([1.0, 3.0])
+    evaluator = np.array([4.0, 2.0])
+    action = selector.argmax()
+    policy = np.full(2, EPSILON / 2)
+    policy[action] += 1 - EPSILON
+    reward = -1.0
+    write_json(
+        output / "fixed_targets.json",
+        {
+            "reward": reward,
+            "selector": selector,
+            "evaluator": evaluator,
+            "sampled_next_action": 0,
+            "sarsa": reward + GAMMA * selector[0],
+            "expected_sarsa": reward + GAMMA * (policy @ selector),
+            "q_learning": reward + GAMMA * selector.max(),
+            "double_q": reward + GAMMA * evaluator[action],
+        },
     )
     with tqdm(
         total=NUM_RUNS * len(METHOD_IDS), desc="Tabular control", unit="run"
