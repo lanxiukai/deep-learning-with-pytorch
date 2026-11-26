@@ -159,39 +159,47 @@ def mc_off_policy_control(
     initial_q: ArrayLike = 0.0,
 ):
     """Learn a greedy target from epsilon-greedy behavior, with 0 < epsilon < 1."""
-    shape = (mdp.num_states, mdp.num_actions)
-    one_hot = np.eye(mdp.num_actions)
-    greedy_actions = np.broadcast_to(initial_q, shape).argmax(axis=1)
-    run = ControlRun(one_hot[greedy_actions], initial_q)
-    run.cumulative_weights = np.zeros_like(run.q)  # C(s, a)
+    shape = (mdp.num_states, mdp.num_actions)  # (S, A)
+    one_hot = np.eye(mdp.num_actions)  # (A, A) [selected action, action]
+    # Broadcast initial_q to (S, A) and select one greedy action per state
+    greedy_actions = np.broadcast_to(initial_q, shape).argmax(axis=1)  # (S,)
+    run = ControlRun(one_hot[greedy_actions], initial_q)  # target policy (S, A)
+    run.cumulative_weights = np.zeros_like(run.q)  # (S, A) [weight sums C(s, a)]
 
     for _ in range(num_episodes):
-        # Freeze behavior for this episode using the current greedy target.
+        # Behavior (S, A) fixed for the episode, from the current greedy target
+        # b(a | s) = (1 - epsilon) * pi(a | s) + epsilon / A
         behavior = (1.0 - epsilon) * run.policy + epsilon / mdp.num_actions
+        # T state-action pairs (s_t, a_t) and T sampled rewards R_{t+1}
         pairs, rewards, _ = sample_episode(
             mdp, behavior, mdp.start_state, action_rng, transition_rng
         )
+        # List of T sampling probabilities b(a_t | s_t), one per step
         behavior_probs = [behavior[pair] for pair in pairs]
-        returns = discounted_returns(rewards, gamma)
-        weight = 1.0  # The final action has an empty suffix.
-        for t in reversed(range(len(pairs))):
-            pair = pairs[t]
+        returns = discounted_returns(rewards, gamma)  # (T,) [G_t per step]
+        # W_t covers actions after step t, with an empty suffix at T - 1
+        weight = 1.0
+        for t in reversed(range(len(pairs))):  # t in [T - 1, T - 2, ..., 0]
+            pair = pairs[t]  # (s_t, a_t) [indices into (S, A) tables]
             state, action = pair
+            # Weighted mean update, add W_t to C(s_t, a_t) before computing W_t / C
             run.cumulative_weights[pair] += weight
             step_size = weight / run.cumulative_weights[pair]
             run.q[pair] += step_size * (returns[t] - run.q[pair])
+            # Greedy target row (A,) from the updated Q row
             greedy = run.q[state].argmax()
             run.policy[state] = one_hot[greedy]
-            # A mismatch gives all earlier visits zero weight.
+            # Earlier weights include the ratio for a_t under the updated target
+            # Mismatch -> zero earlier weights, t = 0 -> end of the sweep
             if action != greedy or t == 0:
                 break
-            weight /= behavior_probs[t]  # Sampling probability of this action.
+            weight /= behavior_probs[t]  # W_{t-1} = W_t / b(a_t | s_t)
 
-        # Coverage and training returns include the whole behavior episode.
+        # Unweighted visit statistics over all T steps of the behavior episode
         for pair, g in zip(pairs, returns, strict=True):
             run.record_visit(pair, g)
         run.record_episode(pairs, returns[0])
-    return run, run.policy
+    return run, run.policy  # (S, A) final greedy target policy
 
 
 def compare_mc_control(
