@@ -1,10 +1,9 @@
-"""Compare Math-RL Algorithms 5.2 (MC Exploring Starts) and 5.3 (MC epsilon-greedy).
+"""Compare exploring starts, epsilon-greedy and off-policy Monte Carlo control.
 
-ES chooses a uniform starting pair. Epsilon-greedy starts at the middle and
-samples its first action from the current policy. Both sweep completed episodes
-backward and use every visit, including repeats, to update Q and the policy.
-After each episode, compare exact values from the middle under the learned
-policy and the greedy policy extracted from Q.
+ES chooses a uniform starting pair. The other methods start in the middle.
+Off-policy MC fixes an epsilon-greedy behavior policy for each episode and
+learns a greedy target with weighted importance sampling. The panels evaluate
+the learned policy and the greedy policy from Q. For off-policy MC they coincide.
 """
 
 import numpy as np
@@ -22,9 +21,10 @@ SLIP_PROBABILITY = 0.2
 GAMMA = 0.95
 INITIAL_POLICY = (0.5, 0.5)  # Left, right.
 INITIAL_Q = 0.0  # A scalar or a state-action table.
-EPSILON_VALUES = (0.05, 0.2, 0.5)  # ES always runs once per seed.
+EPSILON_VALUES = (0.05, 0.2, 0.5)  # On-policy epsilon-greedy runs.
+OFF_POLICY_EPSILON_VALUES = EPSILON_VALUES  # Behavior exploration (0 < epsilon < 1).
 NUM_RUNS = 20
-NUM_EPISODES = 300
+NUM_EPISODES = 1000
 SEED = 42
 
 
@@ -57,15 +57,21 @@ def _save_comparison(output, results):
         ("Learned policy", results["policy_start_values"]),
         ("Greedy policy from Q", results["greedy_start_values"]),
     )
+    colors = {}
     for axis, (title, curves) in zip(axes, panels, strict=True):
         for label, runs in zip(results["methods"], curves, strict=True):
-            is_es = label == "MC Exploring Starts"
+            if label == "MC Exploring Starts":
+                color, style = "black", "--"
+            else:
+                epsilon_label = label.removeprefix("Off-policy MC (").removesuffix(")")
+                color = colors.setdefault(epsilon_label, f"C{len(colors)}")
+                style = "-" if label == epsilon_label else "-."
             axis.plot(
                 results["completed_episodes"],
                 runs.mean(axis=0),
+                color=color,
+                linestyle=style,
                 label=label,
-                color="black" if is_es else None,
-                linestyle="--" if is_es else "-",
             )
         axis.set(title=title, xlabel="Completed training episodes")
         axis.grid(alpha=0.25)
@@ -85,6 +91,7 @@ def main():
     mdp = slippery_random_walk(NUM_NONTERMINAL, SLIP_PROBABILITY)
     settings = {
         "epsilon_values": EPSILON_VALUES,
+        "off_policy_epsilon_values": OFF_POLICY_EPSILON_VALUES,
         "initial_policy": INITIAL_POLICY,
         "initial_q": INITIAL_Q,
         "gamma": GAMMA,
@@ -92,8 +99,7 @@ def main():
         "num_episodes": NUM_EPISODES,
         "seed": SEED,
     }
-    # One ES baseline plus one method per distinct epsilon label
-    num_methods = 1 + len({f"ε = {epsilon}" for epsilon in EPSILON_VALUES})
+    num_methods = 1 + len(set(EPSILON_VALUES)) + len(set(OFF_POLICY_EPSILON_VALUES))
     total_runs = num_methods * NUM_RUNS
     with tqdm(total=total_runs, desc="MC control comparison", unit="run") as progress:
         results = compare_mc_control(mdp, on_run_complete=progress.update, **settings)
@@ -105,8 +111,9 @@ def main():
             "num_nonterminal": NUM_NONTERMINAL,
             "environment_start": mdp.start_state,
             "slip_probability": SLIP_PROBABILITY,
-            "visit_rule": "Every visit, in reverse episode order",
-            "episode_zero": "Value of the initial policy at the environment start",
+            "off_policy_behavior": "Epsilon-greedy from Q at the start of each episode",
+            "visit_rule": "Every visit with positive weight, in reverse episode order",
+            "episode_zero": "Start value of the initial policy (greedy from initial_q for off-policy MC)",
             "evaluation_tie_rule": "Greedy execution takes the lowest maximizing action",
         },
         project_root=PROJECT_ROOT,
