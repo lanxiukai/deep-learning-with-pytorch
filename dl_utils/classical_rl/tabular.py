@@ -59,12 +59,13 @@ class TabularMDP:
     def sample(
         self, state: int, action: int, rng: np.random.Generator
     ) -> tuple[int, float, bool]:
+        # state = S_t, action = A_t [integer indices for one transition]
         # self.P[state, action] (S,) [next-state probabilities]
         next_state = int(rng.choice(self.num_states, p=self.P[state, action]))
         return (
-            next_state,
-            float(self.rewards[state, action, next_state]),  # r(s, a, next_state)
-            bool(self.terminal[next_state]),
+            next_state,  # () int [sampled S_{t+1}]
+            float(self.rewards[state, action, next_state]),  # () float [R_{t+1}]
+            bool(self.terminal[next_state]),  # () bool [terminal flag for S_{t+1}]
         )
 
 

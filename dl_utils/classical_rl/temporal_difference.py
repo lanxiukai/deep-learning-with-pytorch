@@ -146,14 +146,18 @@ def train_control_episode(
     max_episode_steps,
 ):
     """Update Q online and return the sum of observed rewards."""
-    state, action = mdp.start_state, None
+    # q (S, A) [state-action values, updated in place]
+    state, action = mdp.start_state, None  # S_0, first action yet to sample
     score = 0.0
     for _ in range(max_episode_steps):
         if action is None:
+            # q[state] (A,) [Q(S_t, :)], draw one action index A_t
             action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
-        pair = (state, action)
+        pair = (state, action)  # (S_t, A_t) [indices into q]
+        # One transition returns three scalars (S_{t+1}, R_{t+1}, terminal flag).
         next_state, reward, terminated = mdp.sample(state, action, transition_rng)
         next_action = None
+        # Nonterminal targets use q[next_state] (A,), even at the step cap.
         if terminated:
             target = reward
         elif method == "sarsa":
@@ -165,11 +169,11 @@ def train_control_episode(
             target = expected_sarsa_target(reward, gamma, q[next_state], epsilon)
         else:  # Q-learning
             target = q_learning_target(reward, gamma, q[next_state])
-        delta = target - q[pair]
+        delta = target - q[pair]  # () [TD error]
         q[pair] += alpha * delta
         score += reward
-        # Sarsa carries its sampled bootstrap action into the next interaction.
+        # Reuse Sarsa's sampled A_{t+1}. None triggers a new draw on the next step.
         state, action = next_state, next_action
         if terminated:
             break
-    return score
+    return score  # () [undiscounted sum of observed rewards]
