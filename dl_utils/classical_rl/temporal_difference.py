@@ -1,12 +1,127 @@
-"""One-step tabular temporal-difference control."""
+"""Tabular temporal-difference prediction and control."""
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
-from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.tabular_updates import (
+from dl_utils.classical_rl.rl_math import (
+    discounted_returns,
     epsilon_greedy_probabilities,
-    q_learning_error,
 )
+from dl_utils.classical_rl.sampling import sample_epsilon_greedy_action
+
+CONTROL_METHODS = ("sarsa", "expected_sarsa", "q_learning")
+
+
+def lambda_returns(
+    rewards: ArrayLike,
+    trajectory_values: ArrayLike,
+    gamma: float,
+    trace_decay: float,
+    *,
+    terminated: bool,
+) -> NDArray:
+    """Frozen-value forward lambda targets for one episode or capped fragment.
+
+    trajectory_values contains V(S_0)..V(S_L) from the same frozen table.
+    A terminal boundary is zero; a cutoff retains V(S_L). Compute all targets
+    before updating values when testing the offline forward/backward identity.
+    """
+    reward_array = np.asarray(rewards, dtype=float)
+    values = np.asarray(trajectory_values, dtype=float)
+    targets = np.empty(len(reward_array))
+    tail = 0.0 if terminated else values[-1]
+    for index in range(len(reward_array) - 1, -1, -1):
+        next_value = (
+            0.0 if terminated and index == len(reward_array) - 1 else values[index + 1]
+        )
+        tail = reward_array[index] + gamma * (
+            (1 - trace_decay) * next_value + trace_decay * tail
+        )
+        targets[index] = tail
+    return targets
+
+
+def td_error(values, state, reward, successor, terminated, gamma):
+    """Compute the one-step prediction error from the pre-update value table."""
+    target = reward if terminated else reward + gamma * values[successor]
+    return target - values[state]
+
+
+def td_lambda_step(values, eligibility, transition, *, alpha, gamma, trace_decay):
+    """Apply one online TD(lambda) update and return the pre-update TD error."""
+    state, reward, successor, terminated = transition
+    delta = td_error(values, state, reward, successor, terminated, gamma)
+    eligibility *= gamma * trace_decay
+    eligibility[state] += 1.0
+    values += alpha * delta * eligibility
+    return delta
+
+
+def _update_values(values, visits, states, targets, alpha, *, start=0):
+    for t, target in enumerate(targets, start=start):
+        state = states[t]
+        values[state] += alpha * (target - values[state])
+        visits[state] += 1
+
+
+def update_n_step_td(
+    values,
+    visits,
+    states,
+    rewards,
+    *,
+    n,
+    alpha,
+    gamma,
+    terminated,
+    truncated,
+):
+    """Update the oldest ready n-step window and flush pending starts at a boundary."""
+    length = len(rewards)
+    at_end = terminated or truncated
+    if length < n and not at_end:
+        return
+    first = max(0, length - n)
+    tail = 0.0 if terminated else values[states[-1]]
+    targets = discounted_returns(rewards[first:], gamma, tail_value=tail)
+    # All remaining starts at a boundary share the pre-update endpoint value.
+    if not at_end:
+        targets = targets[:1]
+    _update_values(values, visits, states, targets, alpha, start=first)
+
+
+def update_forward_lambda(
+    values,
+    visits,
+    states,
+    rewards,
+    *,
+    alpha,
+    gamma,
+    trace_decay,
+    terminated,
+):
+    """Fit every visit to its lambda-return using one frozen value snapshot."""
+    targets = lambda_returns(
+        rewards,
+        values[np.asarray(states, dtype=int)],
+        gamma,
+        trace_decay,
+        terminated=terminated,
+    )
+    _update_values(values, visits, states, targets, alpha)
+
+
+def q_learning_error(
+    q: NDArray,
+    pair: tuple[int, int],
+    transition: tuple[int, float, bool],
+    gamma: float,
+) -> float:
+    """One-step Q-learning TD error for a sampled or model-generated transition."""
+    successor, reward, terminated = transition
+    target = reward if terminated else reward + gamma * q[successor].max()
+    return target - q[pair]
 
 
 def sarsa_target(reward, gamma, next_values, next_action):
@@ -20,12 +135,7 @@ def expected_sarsa_target(reward, gamma, next_values, epsilon):
     return reward + gamma * (probabilities @ next_values)
 
 
-def _sample_action(values, epsilon, rng):
-    probabilities = epsilon_greedy_probabilities(values, epsilon)
-    return int(rng.choice(len(values), p=probabilities))
-
-
-def _train_control_episode(
+def train_control_episode(
     mdp,
     q,
     counts,
@@ -39,11 +149,13 @@ def _train_control_episode(
     max_episode_steps,
 ):
     """Update one Q table after each real transition, including the step at a cutoff."""
+    if method not in CONTROL_METHODS:
+        raise ValueError(f"Unsupported tabular control method: {method}")
     state, action = mdp.start_state, None
     score, length, terminated = 0.0, 0, False
     for length in range(1, max_episode_steps + 1):
         if action is None:
-            action = _sample_action(q[state], epsilon, action_rng)
+            action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
         pair = (state, action)
         transition = mdp.sample(state, action, transition_rng)
         successor, reward, terminated = transition
@@ -51,7 +163,9 @@ def _train_control_episode(
         if terminated:
             delta = reward - q[pair]
         elif method == "sarsa":
-            next_action = _sample_action(q[successor], epsilon, action_rng)
+            next_action = sample_epsilon_greedy_action(
+                q[successor], epsilon, action_rng
+            )
             delta = sarsa_target(reward, gamma, q[successor], next_action) - q[pair]
         elif method == "expected_sarsa":
             delta = (
@@ -67,114 +181,3 @@ def _train_control_episode(
         if terminated:
             break
     return score, length, state, terminated
-
-
-def run_tabular_control(
-    mdp,
-    *,
-    base_seed,
-    method_ids,
-    alpha,
-    epsilon,
-    gamma,
-    num_runs,
-    num_episodes,
-    max_episode_steps,
-    evaluation_episodes,
-    evaluation_max_steps,
-    on_run_complete=None,
-):
-    """Run the one-step control methods with matched environment budgets."""
-    unsupported = method_ids.keys() - {"sarsa", "expected_sarsa", "q_learning"}
-    if unsupported:
-        raise ValueError(
-            f"Unsupported tabular control methods: {', '.join(sorted(unsupported))}"
-        )
-    returns = {name: np.empty((num_runs, num_episodes)) for name in method_ids}
-    lengths = {
-        name: np.empty((num_runs, num_episodes), dtype=int) for name in method_ids
-    }
-    truncations = {
-        name: np.zeros((num_runs, num_episodes), dtype=bool) for name in method_ids
-    }
-    last_states = {
-        name: np.empty((num_runs, num_episodes), dtype=int) for name in method_ids
-    }
-    evaluation = {
-        name: np.empty((num_runs, evaluation_episodes)) for name in method_ids
-    }
-    eval_truncated = {
-        name: np.empty((num_runs, evaluation_episodes), dtype=bool)
-        for name in method_ids
-    }
-    tables, seeds = {}, []
-    for method, method_id in method_ids.items():
-        for run in range(num_runs):
-            action_rng, reward_rng, streams = make_rngs(base_seed, run, method_id)
-            seeds.append(
-                {
-                    "method": method,
-                    "run_index": run,
-                    "phase": "training",
-                    "streams": streams,
-                }
-            )
-            q = np.zeros((mdp.num_states, mdp.num_actions))
-            counts = np.zeros_like(q, dtype=int)
-            for episode in range(num_episodes):
-                score, episode_length, state, terminated = _train_control_episode(
-                    mdp,
-                    q,
-                    counts,
-                    action_rng,
-                    reward_rng,
-                    method=method,
-                    alpha=alpha,
-                    epsilon=epsilon,
-                    gamma=gamma,
-                    max_episode_steps=max_episode_steps,
-                )
-                returns[method][run, episode] = score
-                lengths[method][run, episode] = episode_length
-                truncations[method][run, episode] = not terminated
-                last_states[method][run, episode] = state
-            frozen = epsilon_greedy_probabilities(q, 0.0)
-            for key, value in (
-                ("q_a", q),
-                ("counts", counts),
-                ("greedy_policy", frozen),
-            ):
-                tables.setdefault(f"{method}_{key}", []).append(value.copy())
-            eval_actions, eval_rewards, streams = make_rngs(
-                base_seed, run, method_id + 10000
-            )
-            seeds.append(
-                {
-                    "method": method,
-                    "run_index": run,
-                    "phase": "frozen_evaluation",
-                    "streams": streams,
-                }
-            )
-            for episode in range(evaluation_episodes):
-                state, score, terminated = mdp.start_state, 0.0, False
-                for time in range(evaluation_max_steps):
-                    action = int(eval_actions.choice(mdp.num_actions, p=frozen[state]))
-                    state, reward, terminated = mdp.sample(state, action, eval_rewards)
-                    score += reward
-                    if terminated:
-                        break
-                evaluation[method][run, episode] = score
-                eval_truncated[method][run, episode] = not terminated
-            if on_run_complete is not None:
-                on_run_complete(1)
-    return (
-        returns,
-        lengths,
-        truncations,
-        last_states,
-        evaluation,
-        eval_truncated,
-        tables,
-        seeds,
-    )

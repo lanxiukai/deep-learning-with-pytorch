@@ -7,9 +7,9 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.prediction import sample_prediction_fragment
+from dl_utils.classical_rl.rl_math import discounted_returns
+from dl_utils.classical_rl.sampling import sample_prediction_fragment
 from dl_utils.classical_rl.tabular import random_walk
-from dl_utils.classical_rl.tabular_updates import discounted_returns
 from dl_utils.deep_rl.value_approximation import episodic_projection_references
 from dl_utils.training.experiment_reporting import create_run, save_report
 

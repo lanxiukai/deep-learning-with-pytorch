@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from dl_utils.classical_rl.tabular_updates import discounted_returns
+from dl_utils.classical_rl.rl_math import discounted_returns
 
 
 @torch.no_grad()

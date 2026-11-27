@@ -7,7 +7,7 @@ Grid actions are 0=up, 1=down, 2=left, 3=right. Random-walk actions are
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
+from numpy.typing import NDArray
 
 
 @dataclass(frozen=True)
@@ -68,17 +68,33 @@ class TabularMDP:
         )
 
 
-def initial_policy_table(
-    shape: tuple[int, int], probabilities: ArrayLike | None = None
-) -> NDArray:
-    """Build an independent (state, action) table from one action row or a full policy."""
-    # shape (S, A) [state, action]
-    if probabilities is None:
-        return np.full(shape, 1 / shape[1])  # pi(a | s) = 1 / A
-    # Shared action row (A,) or (1, A), or full policy (S, A)
-    policy = np.broadcast_to(np.asarray(probabilities, dtype=float), shape)  # (S, A)
-    # (S, A) / (S, 1) row sums -> (S, A)
-    return policy / policy.sum(axis=1, keepdims=True)
+def average_action_model(
+    rewards: NDArray, transitions: NDArray, policy: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Average the action axis of both model tables under the given policy."""
+    return (policy * rewards).sum(axis=1), np.einsum("sa,san->sn", policy, transitions)
+
+
+def policy_model(mdp: TabularMDP, policy: NDArray) -> tuple[NDArray, NDArray]:
+    """Return policy rewards and terminal-masked transitions."""
+    rewards, transitions = average_action_model(mdp.expected_rewards, mdp.P, policy)
+    return rewards, mdp.mask_terminal_successors(transitions)
+
+
+def action_model(mdp: TabularMDP, gamma: float) -> tuple[NDArray, NDArray]:
+    """Prepare rewards (S, A) and discounted, masked transitions (S, A, S)."""
+    return mdp.expected_rewards, gamma * mdp.mask_terminal_successors(mdp.P)
+
+
+def select_action_model(
+    model: tuple[NDArray, NDArray], actions: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Select the model for the given action indices."""
+    # actions: (S,) [action index per state]
+    rewards, continuation = model  # (S, A), (S, A, S)
+    states = np.arange(len(actions))  # (S,) [state indices]
+    # (s, actions[s]) pairs -> rewards (S,), continuation (S, S)
+    return rewards[states, actions], continuation[states, actions]
 
 
 def _grid_successors(rows: int, cols: int) -> NDArray:
@@ -157,6 +173,25 @@ def random_walk(num_nonterminal: int = 5) -> TabularMDP:
     transitions, terminal = _move_transitions(next_states, [0, goal])
     # (S, 2) reward mask for entering the right terminal, midpoint start
     return _from_expected_rewards(transitions, next_states == goal, terminal, goal // 2)
+
+
+def slippery_random_walk(num_nonterminal: int, slip_probability: float) -> TabularMDP:
+    """Return a TabularMDP with slips opposite to the chosen action.
+
+    From an interior state, reverse the chosen direction with probability
+    slip_probability. Left slips right and right slips left. Otherwise,
+    move as chosen.
+    """
+    walk = random_walk(num_nonterminal)  # S = num_nonterminal + 2
+    # walk.P (S, 2, S) [state, action, next state], actions left and right
+    # reversed_moves[s, a, n] = walk.P[s, 1 - a, n]
+    reversed_moves = walk.P[:, ::-1, :]
+    # Chosen move with weight 1 - p, opposite move with p = slip_probability
+    transitions = (1 - slip_probability) * walk.P + slip_probability * reversed_moves
+    rewards = np.zeros_like(transitions)  # (S, 2, S)
+    # [-2, :, -1] [state before right terminal, either action, right terminal]
+    rewards[-2, :, -1] = 1.0
+    return TabularMDP(transitions, rewards, walk.terminal, walk.start_state)
 
 
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:

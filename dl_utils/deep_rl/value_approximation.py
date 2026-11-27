@@ -2,8 +2,9 @@
 
 import numpy as np
 
-from dl_utils.classical_rl.dynamic_programming import exact_policy_value, policy_model
+from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
+from dl_utils.classical_rl.tabular import policy_model
 
 
 def run_linear_td_projection(

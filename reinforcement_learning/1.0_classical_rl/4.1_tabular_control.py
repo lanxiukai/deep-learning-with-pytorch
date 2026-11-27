@@ -8,11 +8,15 @@ the behavior policy, and Q-learning takes the largest successor action value.
 import numpy as np
 from tqdm import tqdm
 
+from dl_utils.classical_rl.experiment_support import make_rngs
+from dl_utils.classical_rl.rl_math import epsilon_greedy_probabilities
+from dl_utils.classical_rl.sampling import prediction_steps
 from dl_utils.classical_rl.tabular import cliff_walking
 from dl_utils.classical_rl.temporal_difference import (
+    CONTROL_METHODS,
     expected_sarsa_target,
-    run_tabular_control,
     sarsa_target,
+    train_control_episode,
 )
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -30,6 +34,115 @@ SEED = 42
 EVALUATION_EPISODES = 30
 EVALUATION_MAX_STEPS = 200
 METHOD_IDS = {"sarsa": 4100, "expected_sarsa": 4101, "q_learning": 4102}
+
+
+def run_tabular_control(
+    mdp,
+    *,
+    base_seed,
+    method_ids,
+    alpha,
+    epsilon,
+    gamma,
+    num_runs,
+    num_episodes,
+    max_episode_steps,
+    evaluation_episodes,
+    evaluation_max_steps,
+    on_run_complete=None,
+):
+    """Run the one-step control methods with matched environment budgets."""
+    unsupported = method_ids.keys() - CONTROL_METHODS
+    if unsupported:
+        raise ValueError(
+            f"Unsupported tabular control methods: {', '.join(sorted(unsupported))}"
+        )
+    returns = {name: np.empty((num_runs, num_episodes)) for name in method_ids}
+    lengths = {
+        name: np.empty((num_runs, num_episodes), dtype=int) for name in method_ids
+    }
+    truncations = {
+        name: np.zeros((num_runs, num_episodes), dtype=bool) for name in method_ids
+    }
+    last_states = {
+        name: np.empty((num_runs, num_episodes), dtype=int) for name in method_ids
+    }
+    evaluation = {
+        name: np.empty((num_runs, evaluation_episodes)) for name in method_ids
+    }
+    eval_truncated = {
+        name: np.empty((num_runs, evaluation_episodes), dtype=bool)
+        for name in method_ids
+    }
+    tables, seeds = {}, []
+    for method, method_id in method_ids.items():
+        for run in range(num_runs):
+            action_rng, reward_rng, streams = make_rngs(base_seed, run, method_id)
+            seeds.append(
+                {
+                    "method": method,
+                    "run_index": run,
+                    "phase": "training",
+                    "streams": streams,
+                }
+            )
+            q = np.zeros((mdp.num_states, mdp.num_actions))
+            counts = np.zeros_like(q, dtype=int)
+            for episode in range(num_episodes):
+                score, episode_length, state, terminated = train_control_episode(
+                    mdp,
+                    q,
+                    counts,
+                    action_rng,
+                    reward_rng,
+                    method=method,
+                    alpha=alpha,
+                    epsilon=epsilon,
+                    gamma=gamma,
+                    max_episode_steps=max_episode_steps,
+                )
+                returns[method][run, episode] = score
+                lengths[method][run, episode] = episode_length
+                truncations[method][run, episode] = not terminated
+                last_states[method][run, episode] = state
+            frozen = epsilon_greedy_probabilities(q, 0.0)
+            for key, value in (
+                ("q_a", q),
+                ("counts", counts),
+                ("greedy_policy", frozen),
+            ):
+                tables.setdefault(f"{method}_{key}", []).append(value.copy())
+            eval_actions, eval_rewards, streams = make_rngs(
+                base_seed, run, method_id + 10000
+            )
+            seeds.append(
+                {
+                    "method": method,
+                    "run_index": run,
+                    "phase": "frozen_evaluation",
+                    "streams": streams,
+                }
+            )
+            for episode in range(evaluation_episodes):
+                score, terminated = 0.0, False
+                for _, reward, _, terminated in prediction_steps(
+                    mdp, frozen, eval_actions, eval_rewards, evaluation_max_steps
+                ):
+                    score += reward
+                evaluation[method][run, episode] = score
+                eval_truncated[method][run, episode] = not terminated
+            if on_run_complete is not None:
+                on_run_complete(1)
+    return (
+        returns,
+        lengths,
+        truncations,
+        last_states,
+        evaluation,
+        eval_truncated,
+        tables,
+        seeds,
+    )
 
 
 def main():

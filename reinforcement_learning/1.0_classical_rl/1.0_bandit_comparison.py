@@ -19,7 +19,6 @@ from dl_utils.classical_rl.bandits import (
     EpsilonGreedy,
     GradientBandit,
     ThompsonSampling,
-    simulate_bandit,
 )
 from dl_utils.filesystem.directories import reset_dir
 
@@ -38,15 +37,25 @@ GRADIENT_STEP_SIZES = (0.01, 0.1, 0.4)
 
 
 def simulate(learner_type, *, progress=None, **parameters):
-    return simulate_bandit(
-        learner_type,
-        PROBABILITIES,
-        num_runs=NUM_RUNS,
-        num_steps=NUM_STEPS,
-        seed=SEED,
-        on_run_complete=progress.update if progress is not None else None,
-        **parameters,
-    )
+    """Average reward and optimal-action frequency for one parameter setting."""
+    probabilities = np.asarray(PROBABILITIES, dtype=float)  # (K,), default K=10.
+    rewards = np.empty((NUM_RUNS, NUM_STEPS), dtype=np.int8)  # (R, T)
+    optimal_actions = np.empty_like(rewards, dtype=bool)  # (R, T)
+    best_probability = probabilities.max()
+    for run in range(NUM_RUNS):
+        # Repeat settings with matched seeds; runs and action/reward streams differ.
+        action_rng = np.random.default_rng([SEED, run, 0])
+        reward_rng = np.random.default_rng([SEED, run, 1])
+        learner = learner_type(probabilities.size, **parameters)
+        for step in range(NUM_STEPS):
+            action = learner.select_action(action_rng)
+            reward = int(reward_rng.random() < probabilities[action])
+            learner.update(action, reward)
+            rewards[run, step] = reward
+            optimal_actions[run, step] = probabilities[action] == best_probability
+        if progress is not None:
+            progress.update(1)
+    return rewards.mean(axis=0), 100 * optimal_actions.mean(axis=0)
 
 
 def plot_curves(algorithm, title, curves):

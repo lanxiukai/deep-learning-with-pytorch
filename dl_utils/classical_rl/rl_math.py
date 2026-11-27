@@ -1,7 +1,26 @@
-"""Shared action selection, discounted returns, and temporal-difference targets."""
+"""Policy probabilities, action selection and discounted returns."""
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+
+
+def initial_policy_table(
+    shape: tuple[int, int], probabilities: ArrayLike | None = None
+) -> NDArray:
+    """Build an independent (state, action) table from one action row or a full policy."""
+    # shape (S, A) [state, action]
+    if probabilities is None:
+        return np.full(shape, 1 / shape[1])  # pi(a | s) = 1 / A
+    # Shared action row (A,) or (1, A), or full policy (S, A)
+    policy = np.broadcast_to(np.asarray(probabilities, dtype=float), shape)  # (S, A)
+    # (S, A) / (S, 1) row sums -> (S, A)
+    return policy / policy.sum(axis=1, keepdims=True)
+
+
+def softmax(preferences):
+    """Convert a vector of action preferences to probabilities."""
+    weights = np.exp(preferences - preferences.max())
+    return weights / weights.sum()
 
 
 def random_argmax(values: NDArray, rng: np.random.Generator) -> int:
@@ -18,18 +37,6 @@ def epsilon_greedy_probabilities(values: NDArray, epsilon: float) -> NDArray:
     return epsilon / values.shape[-1] + (1 - epsilon) * tied / tied.sum(
         axis=-1, keepdims=True
     )
-
-
-def q_learning_error(
-    q: NDArray,
-    pair: tuple[int, int],
-    transition: tuple[int, float, bool],
-    gamma: float,
-) -> float:
-    """One-step Q-learning TD error for a sampled or model-generated transition."""
-    successor, reward, terminated = transition
-    target = reward if terminated else reward + gamma * q[successor].max()
-    return target - q[pair]
 
 
 def discounted_returns(
@@ -58,30 +65,7 @@ def discounted_target(
     return float(targets[0]) if targets.size else float(bootstrap_value)
 
 
-def lambda_returns(
-    rewards: ArrayLike,
-    trajectory_values: ArrayLike,
-    gamma: float,
-    trace_decay: float,
-    *,
-    terminated: bool,
-) -> NDArray:
-    """Frozen-value forward lambda targets for one episode or capped fragment.
-
-    trajectory_values contains V(S_0)..V(S_L) from the same frozen table.
-    A terminal boundary is zero; a cutoff retains V(S_L). Compute all targets
-    before updating values when testing the offline forward/backward identity.
-    """
-    reward_array = np.asarray(rewards, dtype=float)
-    values = np.asarray(trajectory_values, dtype=float)
-    targets = np.empty(len(reward_array))
-    tail = 0.0 if terminated else values[-1]
-    for index in range(len(reward_array) - 1, -1, -1):
-        next_value = (
-            0.0 if terminated and index == len(reward_array) - 1 else values[index + 1]
-        )
-        tail = reward_array[index] + gamma * (
-            (1 - trace_decay) * next_value + trace_decay * tail
-        )
-        targets[index] = tail
-    return targets
+def max_value_difference(values: NDArray, other_values: NDArray) -> np.number | NDArray:
+    """Compute max_s |v(s) - w(s)| with the state axis last."""
+    # Broadcasted difference (..., S) -> (...), scalar for (S,)
+    return np.max(np.abs(values - other_values), axis=-1)

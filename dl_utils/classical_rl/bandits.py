@@ -1,13 +1,8 @@
-"""Action selection, learning updates and Bernoulli bandit simulations."""
+"""Action selection and learning updates for Bernoulli bandits."""
 
 import numpy as np
 
-from dl_utils.classical_rl.tabular_updates import random_argmax
-
-
-def softmax(preferences):
-    weights = np.exp(preferences - preferences.max())
-    return weights / weights.sum()
+from dl_utils.classical_rl.rl_math import random_argmax, softmax
 
 
 class EpsilonGreedy:
@@ -88,34 +83,3 @@ class GradientBandit:
         # Update the baseline last, after using only past rewards above.
         self.reward_count += 1
         self.baseline += advantage / self.reward_count
-
-
-def simulate_bandit(
-    learner_type,
-    probabilities,
-    *,
-    num_runs,
-    num_steps,
-    seed,
-    on_run_complete=None,
-    **parameters,
-):
-    """Return two (T,) curves by averaging (R, T) observations over runs."""
-    probabilities = np.asarray(probabilities, dtype=float)  # (K,), default K=10.
-    rewards = np.empty((num_runs, num_steps), dtype=np.int8)  # (R, T)
-    optimal_actions = np.empty_like(rewards, dtype=bool)  # (R, T)
-    best_probability = probabilities.max()
-    for run in range(num_runs):
-        # Repeat settings with matched seeds; runs and action/reward streams differ.
-        action_rng = np.random.default_rng([seed, run, 0])
-        reward_rng = np.random.default_rng([seed, run, 1])
-        learner = learner_type(probabilities.size, **parameters)
-        for step in range(num_steps):
-            action = learner.select_action(action_rng)
-            reward = int(reward_rng.random() < probabilities[action])
-            learner.update(action, reward)
-            rewards[run, step] = reward
-            optimal_actions[run, step] = probabilities[action] == best_probability
-        if on_run_complete is not None:
-            on_run_complete(1)
-    return rewards.mean(axis=0), 100 * optimal_actions.mean(axis=0)
