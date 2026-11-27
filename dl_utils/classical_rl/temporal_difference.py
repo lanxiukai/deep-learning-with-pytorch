@@ -9,8 +9,6 @@ from dl_utils.classical_rl.rl_math import (
 )
 from dl_utils.classical_rl.sampling import sample_epsilon_greedy_action
 
-CONTROL_METHODS = ("sarsa", "expected_sarsa", "q_learning")
-
 
 def lambda_returns(
     rewards: ArrayLike,
@@ -138,7 +136,6 @@ def expected_sarsa_target(reward, gamma, next_values, epsilon):
 def train_control_episode(
     mdp,
     q,
-    counts,
     action_rng,
     transition_rng,
     *,
@@ -148,12 +145,10 @@ def train_control_episode(
     gamma,
     max_episode_steps,
 ):
-    """Update one Q table after each real transition, including the step at a cutoff."""
-    if method not in CONTROL_METHODS:
-        raise ValueError(f"Unsupported tabular control method: {method}")
+    """Update Q online and return the sum of observed rewards."""
     state, action = mdp.start_state, None
-    score, length, terminated = 0.0, 0, False
-    for length in range(1, max_episode_steps + 1):
+    score = 0.0
+    for _ in range(max_episode_steps):
         if action is None:
             action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
         pair = (state, action)
@@ -174,10 +169,9 @@ def train_control_episode(
         else:  # Q-learning bootstraps from the maximum in the same table.
             delta = q_learning_error(q, pair, transition, gamma)
         q[pair] += alpha * delta
-        counts[pair] += 1
         score += reward
         # Sarsa carries its sampled bootstrap action into the next interaction.
         state, action = successor, next_action
         if terminated:
             break
-    return score, length, state, terminated
+    return score
