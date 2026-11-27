@@ -110,20 +110,27 @@ def update_forward_lambda(
     _update_values(values, visits, states, targets, alpha)
 
 
+# For nonterminal successors. At termination the caller sets target = reward.
+# reward () [R_{t+1}], gamma () [discount factor]
 def sarsa_target(reward, gamma, next_values, next_action):
     """Bootstrap from the next action sampled by the behavior policy."""
-    return reward + gamma * next_values[next_action]
+    # next_values (A,) [Q(S_{t+1}, :)]
+    # next_action int [sampled action index A_{t+1}]
+    return reward + gamma * next_values[next_action]  # () [scalar TD target]
 
 
 def expected_sarsa_target(reward, gamma, next_values, epsilon):
     """Average the successor action values under the epsilon-greedy policy."""
-    probabilities = epsilon_greedy_probabilities(next_values, epsilon)
-    return reward + gamma * (probabilities @ next_values)
+    # next_values (A,) [Q(S_{t+1}, :)]
+    probabilities = epsilon_greedy_probabilities(next_values, epsilon)  # (A,)
+    # (A,) @ (A,) -> (), sum_a [pi_epsilon(a | S_{t+1}) * Q(S_{t+1}, a)]
+    return reward + gamma * (probabilities @ next_values)  # () [scalar TD target]
 
 
 def q_learning_target(reward, gamma, next_values):
     """Bootstrap from the largest successor action value."""
-    return reward + gamma * next_values.max()
+    # next_values (A,) [Q(S_{t+1}, :)]
+    return reward + gamma * next_values.max()  # () [scalar TD target]
 
 
 def train_control_episode(
