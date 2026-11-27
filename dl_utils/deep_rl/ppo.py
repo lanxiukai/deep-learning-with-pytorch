@@ -1,103 +1,47 @@
-"""Collect on-policy rollouts and compare PPO objectives with frozen GAE targets."""
+"""Optimize the clipped or ordinary probability-ratio objective on a frozen rollout."""
 
-import numpy as np
 import torch
 
-from dl_utils.deep_rl.targets import gae, ppo_clipped_objective, ppo_unclipped_objective
+from dl_utils.deep_rl.gae import gae
 
 
-def train_ppo_rollout(
-    env,
-    observation,
-    factory,
+def _policy_ratio(log_prob, old_log_prob, advantage):
+    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
+        raise ValueError("Log probabilities and advantages must have identical shapes.")
+    return (log_prob - old_log_prob.detach()).exp()
+
+
+def ppo_unclipped_objective(log_prob, old_log_prob, advantage):
+    """Ordinary ratio surrogate with the same frozen data as PPO-Clip."""
+    return _policy_ratio(log_prob, old_log_prob, advantage) * advantage.detach()
+
+
+def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
+    ratio = _policy_ratio(log_prob, old_log_prob, advantage)
+    return torch.minimum(
+        ratio * advantage.detach(),
+        ratio.clamp(1 - clip_ratio, 1 + clip_ratio) * advantage.detach(),
+    )
+
+
+def update_ppo_rollout(
+    batch,
     actor,
     value,
     optimizers,
     shuffle_rng,
-    counters,
-    batches,
-    metrics,
-    reward_curve,
-    rollout,
-    seed,
-    variant,
     *,
+    variant,
     clip_ratio,
     entropy_coefficient,
     epochs,
     gamma,
     minibatch_size,
-    num_rollouts,
-    resume_rollouts,
-    rollout_steps,
     trace_decay,
 ):
-    """Collect a rollout and optimize against its frozen PPO targets."""
-    storage = {
-        key: []
-        for key in (
-            "obs",
-            "actions",
-            "next_obs",
-            "rewards",
-            "terminated",
-            "truncated",
-            "old_log_prob",
-            "old_value",
-            "next_value",
-            "environment_truncated",
-            "collector_cutoff",
-        )
-    }
-    for collection_step in range(rollout_steps):
-        with torch.no_grad():
-            tensor_obs = torch.as_tensor(observation)[None]
-            distribution = actor.distribution(tensor_obs)
-            sampled = distribution.sample()
-            action = int(sampled.item())
-            log_prob = float(distribution.log_prob(sampled).item())
-            old_value = float(value(tensor_obs).item())
-        next_obs, reward, terminated, truncated, _ = env.step(action)
-        environment_truncated = truncated
-        reset_boundary = collection_step == rollout_steps - 1 and rollout + 1 in (
-            num_rollouts,
-            num_rollouts + resume_rollouts,
-        )
-        collector_cutoff = reset_boundary and not (terminated or environment_truncated)
-        truncated = environment_truncated or collector_cutoff
-        counters["collector_cutoffs"] += int(collector_cutoff)
-        with torch.no_grad():
-            next_value = float(value(torch.as_tensor(next_obs)[None]).item())
-        for key, item in zip(
-            storage,
-            (
-                observation.copy(),
-                action,
-                next_obs.copy(),
-                reward,
-                terminated,
-                truncated,
-                log_prob,
-                old_value,
-                next_value,
-                environment_truncated,
-                collector_cutoff,
-            ),
-        ):
-            storage[key].append(item)
-        counters["environment_steps"] += 1
-        observation = next_obs
-        if (terminated or truncated) and not reset_boundary:
-            env = factory()
-            observation = env.reset(seed * 100000 + counters["resets"])
-            counters["resets"] += 1
-    batch = {
-        key: torch.as_tensor(
-            np.asarray(items),
-            dtype=torch.int64 if key == "actions" else torch.float32,
-        )
-        for key, items in storage.items()
-    }
+    """Compute GAE once, then reuse the fixed weights and critic targets across epochs."""
+    rollout_steps = len(batch["actions"])
+    metrics = []
     raw_advantage, returns = gae(
         batch["rewards"][:, None],
         batch["old_value"][:, None],
@@ -107,16 +51,10 @@ def train_ppo_rollout(
         gamma,
         trace_decay,
     )
-    advantage = (
-        (
-            (raw_advantage - raw_advantage.mean())
-            / (raw_advantage.std(unbiased=False) + 1e-8)
-        )
-        .detach()
-        .clone()
+    advantage = (raw_advantage - raw_advantage.mean()) / (
+        raw_advantage.std(unbiased=False) + 1e-8
     )
-    old_log_prob = batch["old_log_prob"][:, None].detach().clone()
-    returns = returns.detach().clone()
+    old_log_prob = batch["old_log_prob"][:, None].detach()
     for _ in range(epochs):
         order = shuffle_rng.permutation(rollout_steps)
         for start in range(0, rollout_steps, minibatch_size):
@@ -147,7 +85,6 @@ def train_ppo_rollout(
             value_loss.backward()
             torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
             optimizers["value"].step()
-            counters["updates"] += 1
             with torch.no_grad():
                 ratio = (log_prob - old_log_prob[indices]).exp()
                 active_clip = (
@@ -164,9 +101,7 @@ def train_ppo_rollout(
                         float(active_clip.float().mean()),
                     ]
                 )
-    reward_curve.append(float(batch["rewards"].mean()))
-    # Score the same sampled actions after the last epoch with both objectives.
-    # This diagnostic keeps the rollout's old probabilities and GAE weights frozen.
+    # Compare both surrogates on the same actions after the last epoch.
     with torch.no_grad():
         final_log_prob = actor.distribution(batch["obs"]).log_prob(batch["actions"])[
             :, None
@@ -175,17 +110,14 @@ def train_ppo_rollout(
         clipped = ppo_clipped_objective(
             final_log_prob, old_log_prob, advantage, clip_ratio
         )
-    batches.append(
-        {
-            **{k: v.numpy() for k, v in batch.items()},
-            "raw_advantage": raw_advantage.numpy(),
-            "actor_advantage": advantage.numpy(),
-            "returns": returns.numpy(),
-            "old_log_prob_snapshot": old_log_prob.numpy(),
-            "post_update_log_prob": final_log_prob.numpy(),
-            "post_update_unclipped_surrogate": unclipped.numpy(),
-            "post_update_clipped_surrogate": clipped.numpy(),
-        }
-    )
-    counters["rollouts"] += 1
-    return env, observation
+    records = {
+        **{k: v.numpy() for k, v in batch.items()},
+        "raw_advantage": raw_advantage.numpy(),
+        "actor_advantage": advantage.numpy(),
+        "returns": returns.numpy(),
+        "old_log_prob_snapshot": old_log_prob.numpy(),
+        "post_update_log_prob": final_log_prob.numpy(),
+        "post_update_unclipped_surrogate": unclipped.numpy(),
+        "post_update_clipped_surrogate": clipped.numpy(),
+    }
+    return records, metrics

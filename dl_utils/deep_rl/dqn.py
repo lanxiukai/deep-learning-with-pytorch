@@ -1,9 +1,27 @@
 """Collect real transitions and train DQN or Double DQN from uniform replay."""
 
+import copy
+
 import numpy as np
 import torch
 
-from dl_utils.deep_rl.targets import dqn_bootstrap, hard_update
+
+@torch.no_grad()
+def dqn_bootstrap(online_next, target_next, *, double):
+    """Evaluate with the target network. Double DQN selects actions with the online network."""
+    if double:
+        chosen = online_next.argmax(dim=-1, keepdim=True)
+        return target_next.gather(-1, chosen)
+    return target_next.max(dim=-1, keepdim=True).values
+
+
+def make_target(model):
+    return copy.deepcopy(model).requires_grad_(False).eval()
+
+
+@torch.no_grad()
+def hard_update(target, source):
+    target.load_state_dict(source.state_dict())
 
 
 def train_dqn_phase(

@@ -9,10 +9,11 @@ across-run learning curves. CPU NumPy; no dataset or pretrained parameters.
 import numpy as np
 from tqdm import tqdm
 
+from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.tabular import TabularMDP
 from dl_utils.deep_rl.value_approximation import (
     linear_td_references,
-    run_linear_td_projection,
+    update_linear_td,
 )
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
@@ -30,6 +31,35 @@ STEP_SIZE = 0.1
 DECAY_SCALE = 1000.0
 DECAY_POWER = 0.7
 SEED = 42
+
+
+def sample_linear_td(mdp, features, distribution):
+    """Record sampled transitions and online weights at fixed interaction counts."""
+    steps = np.arange(0, NUM_STEPS + 1, RECORD_EVERY)
+    weight_history = np.zeros((NUM_RUNS, len(steps), features.shape[1]))
+    states = np.empty((NUM_RUNS, NUM_STEPS + 1), dtype=np.int64)
+    rewards = np.empty((NUM_RUNS, NUM_STEPS))
+    seeds = []
+    for run in tqdm(range(NUM_RUNS), desc="Linear TD projection", unit="run"):
+        initial_rng, transition_rng, streams = make_rngs(SEED, run, 80)
+        state = int(initial_rng.choice(mdp.num_states, p=distribution))
+        states[run, 0] = state
+        weights = np.zeros(features.shape[1])
+        for step in range(NUM_STEPS):
+            next_state, observed_reward, terminated = mdp.sample(
+                state, 0, transition_rng
+            )
+            alpha = STEP_SIZE / (1 + step / DECAY_SCALE) ** DECAY_POWER
+            next_x = None if terminated else features[next_state]
+            update_linear_td(
+                weights, features[state], next_x, observed_reward, GAMMA, alpha
+            )
+            states[run, step + 1], rewards[run, step] = next_state, observed_reward
+            state = next_state
+            if (step + 1) % RECORD_EVERY == 0:
+                weight_history[run, (step + 1) // RECORD_EVERY] = weights
+        seeds.append({"run": run, "streams": streams})
+    return steps, weight_history, states, rewards, seeds
 
 
 def main():
@@ -71,35 +101,20 @@ def main():
         },
         project_root=PROJECT_ROOT,
     )
-    with tqdm(total=NUM_RUNS, desc="Linear TD projection", unit="run") as progress:
-        (
-            steps,
-            weight_history,
-            states,
-            rewards,
-            seeds,
-            predictions,
-            weighted_rmse,
-            distance_td,
-            reference_td_error,
-            reference_ls_error,
-        ) = run_linear_td_projection(
-            mdp,
-            features,
-            distribution,
-            true_value,
-            td_value,
-            ls_value,
-            base_seed=SEED,
-            gamma=GAMMA,
-            step_size=STEP_SIZE,
-            decay_power=DECAY_POWER,
-            decay_scale=DECAY_SCALE,
-            num_runs=NUM_RUNS,
-            num_steps=NUM_STEPS,
-            record_every=RECORD_EVERY,
-            on_run_complete=progress.update,
-        )
+    steps, weight_history, states, rewards, seeds = sample_linear_td(
+        mdp, features, distribution
+    )
+    predictions = weight_history @ features.T
+    weighted_rmse = np.sqrt(
+        ((predictions - true_value) ** 2 * distribution).sum(axis=2)
+    )
+    distance_td = np.sqrt(((predictions - td_value) ** 2 * distribution).sum(axis=2))
+    reference_td_error = float(
+        np.sqrt(np.sum(distribution * (td_value - true_value) ** 2))
+    )
+    reference_ls_error = float(
+        np.sqrt(np.sum(distribution * (ls_value - true_value) ** 2))
+    )
     save_report(
         output,
         {

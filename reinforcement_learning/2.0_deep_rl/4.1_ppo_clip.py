@@ -19,7 +19,8 @@ from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
-from dl_utils.deep_rl.ppo import train_ppo_rollout
+from dl_utils.deep_rl.ppo import update_ppo_rollout
+from dl_utils.deep_rl.sampling import collect_ppo_rollout
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -142,31 +143,37 @@ def main():
             desc=f"PPO {variant} seed={seed}",
             unit="rollout",
         ):
-            env, observation = train_ppo_rollout(
+            env, observation, batch = collect_ppo_rollout(
                 env,
                 observation,
                 factory,
                 actor,
                 value,
+                counters,
+                seed=seed,
+                rollout_steps=ROLLOUT_STEPS,
+                reset_at_end=rollout + 1
+                in (NUM_ROLLOUTS, NUM_ROLLOUTS + RESUME_ROLLOUTS),
+            )
+            rollout_record, update_metrics = update_ppo_rollout(
+                batch,
+                actor,
+                value,
                 optimizers,
                 shuffle_rng,
-                counters,
-                batches,
-                metrics,
-                reward_curve,
-                rollout,
-                seed,
-                variant,
+                variant=variant,
                 clip_ratio=CLIP_RATIO,
                 entropy_coefficient=ENTROPY_COEFFICIENT,
                 epochs=EPOCHS,
                 gamma=GAMMA,
                 minibatch_size=MINIBATCH_SIZE,
-                num_rollouts=NUM_ROLLOUTS,
-                resume_rollouts=RESUME_ROLLOUTS,
-                rollout_steps=ROLLOUT_STEPS,
                 trace_decay=TRACE_DECAY,
             )
+            batches.append(rollout_record)
+            metrics.extend(update_metrics)
+            reward_curve.append(float(batch["rewards"].mean()))
+            counters["updates"] += len(update_metrics)
+            counters["rollouts"] += 1
             if counters["rollouts"] == NUM_ROLLOUTS:
                 save_checkpoint(
                     run_dir / "training.pth",

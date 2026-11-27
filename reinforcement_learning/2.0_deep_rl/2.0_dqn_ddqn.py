@@ -5,12 +5,11 @@ import torch
 from tqdm import tqdm
 
 from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
-from dl_utils.deep_rl.dqn import train_dqn_phase
+from dl_utils.deep_rl.dqn import dqn_bootstrap, make_target, train_dqn_phase
 from dl_utils.deep_rl.environments import DiscreteBalance
 from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.deep_rl.replay import ReplayBuffer
-from dl_utils.deep_rl.targets import dqn_bootstrap, make_target
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 

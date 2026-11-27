@@ -1,1 +1,1 @@
-"""Linear value function approximation, deep Q-learning and actor-critic experiments."""
+"""Linear value approximation and deep reinforcement learning for discrete actions."""

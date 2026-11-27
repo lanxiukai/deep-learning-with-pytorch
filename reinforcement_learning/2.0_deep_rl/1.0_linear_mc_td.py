@@ -7,10 +7,12 @@ from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
 from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.rl_math import discounted_returns
 from dl_utils.classical_rl.sampling import sample_prediction_fragment
 from dl_utils.classical_rl.tabular import random_walk
-from dl_utils.deep_rl.value_approximation import episodic_projection_references
+from dl_utils.deep_rl.value_approximation import (
+    episodic_projection_references,
+    update_linear_mc_td_episode,
+)
 from dl_utils.training.experiment_reporting import create_run, save_report
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -22,21 +24,6 @@ STEP_SIZE = 0.04
 NUM_EPISODES = 250
 NUM_RUNS = 20
 SEED = 42
-
-
-def update_episode(states, rewards, features, mc_weights, td_weights, gamma, step_size):
-    """Every visit gives each learner one update in the same chronological order."""
-    returns = discounted_returns(rewards, gamma)
-    for t, (state, successor, reward, full_return) in enumerate(
-        zip(states[:-1], states[1:], rewards, returns, strict=True)
-    ):
-        x = features[state]
-        mc_weights += step_size * (full_return - x @ mc_weights) * x
-        # Evaluate the successor with the pre-update weights; only x enters the gradient.
-        td_target = reward
-        if t + 1 < len(rewards):
-            td_target += gamma * (features[successor] @ td_weights)
-        td_weights += step_size * (td_target - x @ td_weights) * x
 
 
 def main():
@@ -72,7 +59,7 @@ def main():
             states, rewards, _ = sample_prediction_fragment(
                 mdp, policy, action_rng, transition_rng
             )
-            update_episode(
+            update_linear_mc_td_episode(
                 states, rewards, features, mc_weights, td_weights, GAMMA, STEP_SIZE
             )
             histories["MC"][run, episode + 1] = mc_weights
