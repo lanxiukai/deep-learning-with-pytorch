@@ -32,8 +32,12 @@ def random_argmax(values: NDArray, rng: np.random.Generator) -> int:
 
 def epsilon_greedy_probabilities(values: NDArray, epsilon: float) -> NDArray:
     """Return probabilities along the last axis, including exploration ties."""
+    # values (..., A) [action values], typically (A,) or (S, A)
     values = np.asarray(values, dtype=float)
+    # Row max (..., 1) broadcasts -> tied (..., A) bool [all maximizers]
     tied = values == values.max(axis=-1, keepdims=True)
+    # tied.sum(...) (..., 1) [K maximizers per row]
+    # Output (..., A) [epsilon / A each, plus (1 - epsilon) / K per maximizer]
     return epsilon / values.shape[-1] + (1 - epsilon) * tied / tied.sum(
         axis=-1, keepdims=True
     )
