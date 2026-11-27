@@ -22,11 +22,10 @@ Archived `a2c` denotes one-step AC. Archived `a2c_sync` denotes synchronous mult
 
 ```bash
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/3.0_mc_control.py
-uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_sarsa_expected_sarsa.py
-uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.2_q_learning.py
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_tabular_control.py
 ```
 
-These experiments write to `mc_control/`, `sarsa_expected_sarsa/` and `q_learning/` under `output/rl/classical_rl/`, respectively.
+These experiments write to `mc_control/` and `tabular_control/` under `output/rl/classical_rl/`, respectively.
 
 ## Modern visual generation
 
