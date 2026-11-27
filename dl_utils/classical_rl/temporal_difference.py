@@ -1,13 +1,14 @@
 """One-step tabular temporal-difference prediction and control."""
 
+from functools import partial
+
 import numpy as np
 
 from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.prediction import prediction_steps, td_error
-from dl_utils.classical_rl.tabular_updates import (
-    epsilon_greedy_probabilities,
-    q_learning_error,
-)
+from dl_utils.classical_rl.q_learning import train_q_learning_episode
+from dl_utils.classical_rl.sarsa import train_sarsa_episode
+from dl_utils.classical_rl.tabular_updates import epsilon_greedy_probabilities
 
 
 def run_td_prediction(
@@ -88,7 +89,12 @@ def run_tabular_control(
     on_run_complete=None,
 ):
     """Run the one-step control methods with matched environment budgets."""
-    unsupported = method_ids.keys() - {"sarsa", "expected_sarsa", "q_learning"}
+    trainers = {
+        "sarsa": train_sarsa_episode,
+        "expected_sarsa": partial(train_sarsa_episode, expected=True),
+        "q_learning": train_q_learning_episode,
+    }
+    unsupported = method_ids.keys() - trainers.keys()
     if unsupported:
         raise ValueError(
             f"Unsupported tabular control methods: {', '.join(sorted(unsupported))}"
@@ -112,6 +118,7 @@ def run_tabular_control(
     }
     tables, seeds = {}, []
     for method, method_id in method_ids.items():
+        train_episode = trainers[method]
         for run in range(num_runs):
             action_rng, reward_rng, streams = make_rngs(base_seed, run, method_id)
             seeds.append(
@@ -122,79 +129,27 @@ def run_tabular_control(
                     "streams": streams,
                 }
             )
-            q_a = np.zeros((mdp.num_states, mdp.num_actions))
-            counts = np.zeros_like(q_a, dtype=int)
+            q = np.zeros((mdp.num_states, mdp.num_actions))
+            counts = np.zeros_like(q, dtype=int)
             for episode in range(num_episodes):
-                state, score, terminated = mdp.start_state, 0.0, False
-                # Sarsa must carry the action sampled before its preceding update.
-                action = (
-                    int(
-                        action_rng.choice(
-                            mdp.num_actions,
-                            p=epsilon_greedy_probabilities(q_a[state], epsilon),
-                        )
-                    )
-                    if method == "sarsa"
-                    else 0
+                score, episode_length, state, terminated = train_episode(
+                    mdp,
+                    q,
+                    counts,
+                    action_rng,
+                    reward_rng,
+                    alpha=alpha,
+                    epsilon=epsilon,
+                    gamma=gamma,
+                    max_episode_steps=max_episode_steps,
                 )
-                action_to_carry = action
-                episode_length = 0
-                for time in range(max_episode_steps):
-                    episode_length += 1
-                    if method != "sarsa":
-                        action = int(
-                            action_rng.choice(
-                                mdp.num_actions,
-                                p=epsilon_greedy_probabilities(q_a[state], epsilon),
-                            )
-                        )
-                    transition = mdp.sample(state, action, reward_rng)
-                    next_state, reward, terminated = transition
-                    if method == "sarsa":
-                        next_action = (
-                            0
-                            if terminated
-                            else int(
-                                action_rng.choice(
-                                    mdp.num_actions,
-                                    p=epsilon_greedy_probabilities(
-                                        q_a[next_state], epsilon
-                                    ),
-                                )
-                            )
-                        )
-                        target = reward + gamma * (
-                            0.0 if terminated else q_a[next_state, next_action]
-                        )
-                        q_a[state, action] += alpha * (target - q_a[state, action])
-                        action_to_carry = next_action
-                    elif method == "expected_sarsa":
-                        probabilities = epsilon_greedy_probabilities(
-                            q_a[next_state], epsilon
-                        )
-                        target = reward + gamma * (
-                            0.0 if terminated else probabilities @ q_a[next_state]
-                        )
-                        q_a[state, action] += alpha * (target - q_a[state, action])
-                    else:
-                        pair = (state, action)
-                        q_a[pair] += alpha * q_learning_error(
-                            q_a, pair, transition, gamma
-                        )
-                    counts[state, action] += 1
-                    score += reward
-                    state = next_state
-                    if method == "sarsa":
-                        action = action_to_carry
-                    if terminated:
-                        break
                 returns[method][run, episode] = score
                 lengths[method][run, episode] = episode_length
                 truncations[method][run, episode] = not terminated
                 last_states[method][run, episode] = state
-            frozen = epsilon_greedy_probabilities(q_a, 0.0)
+            frozen = epsilon_greedy_probabilities(q, 0.0)
             for key, value in (
-                ("q_a", q_a),
+                ("q_a", q),
                 ("counts", counts),
                 ("greedy_policy", frozen),
             ):
