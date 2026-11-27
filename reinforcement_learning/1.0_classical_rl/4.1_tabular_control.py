@@ -112,9 +112,7 @@ def _save_training_plot(output, curves_by_epsilon):
 
 def main():
     mdp = cliff_walking(ROWS, COLS)
-    epsilons = tuple(dict.fromkeys(EPSILON_VALUES))
-    if not epsilons or not all(0 <= epsilon <= 1 for epsilon in epsilons):
-        raise ValueError("Choose at least one exploration rate in [0, 1].")
+    epsilons = EPSILON_VALUES
     total_runs = len(epsilons) * len(CONTROL_METHODS) * NUM_RUNS
     with tqdm(total=total_runs, desc="Tabular control", unit="run") as progress:
         # Restart each epsilon from zero Q with the same RNG streams for each method/run.
