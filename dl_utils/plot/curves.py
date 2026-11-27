@@ -52,7 +52,9 @@ def save_curve(
     os.makedirs(os.path.dirname(path_str), exist_ok=True)
     _plt.figure(figsize=(8, 5))
     for name, curve_values in norm_curves.items():
-        _plt.plot(x_list, curve_values, label=name)
+        _plt.plot(
+            x_list, curve_values, label=name, marker="o" if step_count == 1 else None
+        )
     _plt.xlabel(xlabel)
     _plt.ylabel(ylabel)
     if title:

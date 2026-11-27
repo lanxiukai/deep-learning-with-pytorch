@@ -21,8 +21,7 @@ def lambda_returns(
     """Frozen-value forward lambda targets for one episode or capped fragment.
 
     trajectory_values contains V(S_0)..V(S_L) from the same frozen table.
-    A terminal boundary is zero; a cutoff retains V(S_L). Compute all targets
-    before updating values when testing the offline forward/backward identity.
+    A terminal boundary is zero. A cutoff retains V(S_L).
     """
     reward_array = np.asarray(rewards, dtype=float)
     values = np.asarray(trajectory_values, dtype=float)
@@ -55,16 +54,14 @@ def td_lambda_step(values, eligibility, transition, *, alpha, gamma, trace_decay
     return delta
 
 
-def _update_values(values, visits, states, targets, alpha, *, start=0):
+def _update_values(values, states, targets, alpha, *, start=0):
     for t, target in enumerate(targets, start=start):
         state = states[t]
         values[state] += alpha * (target - values[state])
-        visits[state] += 1
 
 
 def update_n_step_td(
     values,
-    visits,
     states,
     rewards,
     *,
@@ -85,12 +82,11 @@ def update_n_step_td(
     # All remaining starts at a boundary share the pre-update endpoint value.
     if not at_end:
         targets = targets[:1]
-    _update_values(values, visits, states, targets, alpha, start=first)
+    _update_values(values, states, targets, alpha, start=first)
 
 
 def update_forward_lambda(
     values,
-    visits,
     states,
     rewards,
     *,
@@ -107,7 +103,7 @@ def update_forward_lambda(
         trace_decay,
         terminated=terminated,
     )
-    _update_values(values, visits, states, targets, alpha)
+    _update_values(values, states, targets, alpha)
 
 
 # For nonterminal successors. At termination the caller sets target = reward.

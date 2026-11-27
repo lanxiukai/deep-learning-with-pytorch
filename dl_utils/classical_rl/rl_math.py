@@ -61,14 +61,6 @@ def discounted_returns(
     return targets
 
 
-def discounted_target(
-    rewards: ArrayLike, gamma: float, *, bootstrap_value: float = 0.0
-) -> float:
-    """A short n-step reward window followed by an explicit bootstrap value."""
-    targets = discounted_returns(rewards, gamma, tail_value=bootstrap_value)
-    return float(targets[0]) if targets.size else float(bootstrap_value)
-
-
 def max_value_difference(values: NDArray, other_values: NDArray) -> np.number | NDArray:
     """Compute max_s |v(s) - w(s)| with the state axis last."""
     # Broadcasted difference (..., S) -> (...), scalar for (S,)
