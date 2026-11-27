@@ -152,24 +152,24 @@ def train_control_episode(
         if action is None:
             action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
         pair = (state, action)
-        successor, reward, terminated = mdp.sample(state, action, transition_rng)
+        next_state, reward, terminated = mdp.sample(state, action, transition_rng)
         next_action = None
         if terminated:
             target = reward
         elif method == "sarsa":
             next_action = sample_epsilon_greedy_action(
-                q[successor], epsilon, action_rng
+                q[next_state], epsilon, action_rng
             )
-            target = sarsa_target(reward, gamma, q[successor], next_action)
+            target = sarsa_target(reward, gamma, q[next_state], next_action)
         elif method == "expected_sarsa":
-            target = expected_sarsa_target(reward, gamma, q[successor], epsilon)
+            target = expected_sarsa_target(reward, gamma, q[next_state], epsilon)
         else:  # Q-learning
-            target = q_learning_target(reward, gamma, q[successor])
+            target = q_learning_target(reward, gamma, q[next_state])
         delta = target - q[pair]
         q[pair] += alpha * delta
         score += reward
         # Sarsa carries its sampled bootstrap action into the next interaction.
-        state, action = successor, next_action
+        state, action = next_state, next_action
         if terminated:
             break
     return score

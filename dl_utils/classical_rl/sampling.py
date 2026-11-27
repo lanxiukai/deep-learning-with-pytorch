@@ -7,8 +7,10 @@ from dl_utils.classical_rl.rl_math import epsilon_greedy_probabilities
 
 def sample_epsilon_greedy_action(values, epsilon, rng):
     """Sample one action from the epsilon-greedy distribution."""
-    probabilities = epsilon_greedy_probabilities(values, epsilon)
-    return int(rng.choice(len(values), p=probabilities))
+    # values (A,) [Q(s, :)], epsilon () [probability of uniform exploration]
+    probabilities = epsilon_greedy_probabilities(values, epsilon)  # (A,)
+    # A = len(values), draw a in [0, A) with probability probabilities[a].
+    return int(rng.choice(len(values), p=probabilities))  # () [Python int action index]
 
 
 def _transitions(
