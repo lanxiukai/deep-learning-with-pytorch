@@ -110,18 +110,6 @@ def update_forward_lambda(
     _update_values(values, visits, states, targets, alpha)
 
 
-def q_learning_error(
-    q: NDArray,
-    pair: tuple[int, int],
-    transition: tuple[int, float, bool],
-    gamma: float,
-) -> float:
-    """One-step Q-learning TD error for a sampled or model-generated transition."""
-    successor, reward, terminated = transition
-    target = reward if terminated else reward + gamma * q[successor].max()
-    return target - q[pair]
-
-
 def sarsa_target(reward, gamma, next_values, next_action):
     """Bootstrap from the next action sampled by the behavior policy."""
     return reward + gamma * next_values[next_action]
@@ -131,6 +119,11 @@ def expected_sarsa_target(reward, gamma, next_values, epsilon):
     """Average the successor action values under the epsilon-greedy policy."""
     probabilities = epsilon_greedy_probabilities(next_values, epsilon)
     return reward + gamma * (probabilities @ next_values)
+
+
+def q_learning_target(reward, gamma, next_values):
+    """Bootstrap from the largest successor action value."""
+    return reward + gamma * next_values.max()
 
 
 def train_control_episode(
@@ -152,22 +145,20 @@ def train_control_episode(
         if action is None:
             action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
         pair = (state, action)
-        transition = mdp.sample(state, action, transition_rng)
-        successor, reward, terminated = transition
+        successor, reward, terminated = mdp.sample(state, action, transition_rng)
         next_action = None
         if terminated:
-            delta = reward - q[pair]
+            target = reward
         elif method == "sarsa":
             next_action = sample_epsilon_greedy_action(
                 q[successor], epsilon, action_rng
             )
-            delta = sarsa_target(reward, gamma, q[successor], next_action) - q[pair]
+            target = sarsa_target(reward, gamma, q[successor], next_action)
         elif method == "expected_sarsa":
-            delta = (
-                expected_sarsa_target(reward, gamma, q[successor], epsilon) - q[pair]
-            )
-        else:  # Q-learning bootstraps from the maximum in the same table.
-            delta = q_learning_error(q, pair, transition, gamma)
+            target = expected_sarsa_target(reward, gamma, q[successor], epsilon)
+        else:  # Q-learning
+            target = q_learning_target(reward, gamma, q[successor])
+        delta = target - q[pair]
         q[pair] += alpha * delta
         score += reward
         # Sarsa carries its sampled bootstrap action into the next interaction.
