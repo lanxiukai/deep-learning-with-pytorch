@@ -1,4 +1,4 @@
-"""Fixed-policy sampling, n-step TD prediction and forward lambda-returns."""
+"""Fixed-policy prediction with n-step TD, forward lambda-returns and online TD(lambda)."""
 
 from itertools import count
 
@@ -39,6 +39,16 @@ def td_error(values, state, reward, successor, terminated, gamma):
     return target - values[state]
 
 
+def td_lambda_step(values, eligibility, transition, *, alpha, gamma, trace_decay):
+    """Apply one online TD(lambda) update and return the pre-update TD error."""
+    state, reward, successor, terminated = transition
+    delta = td_error(values, state, reward, successor, terminated, gamma)
+    eligibility *= gamma * trace_decay
+    eligibility[state] += 1.0
+    values += alpha * delta * eligibility
+    return delta
+
+
 def _update_values(values, visits, states, targets, alpha, *, start=0):
     for t, target in enumerate(targets, start=start):
         state = states[t]
@@ -60,12 +70,25 @@ def _train_prediction_fragment(
     trace_decay,
     max_steps,
 ):
-    """Update each horizon as its rewards arrive, then fit the frozen lambda targets."""
+    """Update online learners as rewards arrive, then fit the frozen forward targets."""
     states, rewards = [mdp.start_state], []
     observed_return, terminated = 0.0, False
-    for _, reward, successor, terminated in prediction_steps(
+    online_values = values["td_lambda"]
+    # Values persist across fragments. Each environment reset starts a fresh trace.
+    eligibility = np.zeros_like(online_values)
+    for transition in prediction_steps(
         mdp, policy, action_rng, transition_rng, max_steps
     ):
+        state, reward, successor, terminated = transition
+        td_lambda_step(
+            online_values,
+            eligibility,
+            transition,
+            alpha=alpha,
+            gamma=gamma,
+            trace_decay=trace_decay,
+        )
+        visits["td_lambda"][state] += 1  # One visit can change several state values.
         states.append(successor)
         rewards.append(reward)
         length = len(rewards)
@@ -114,7 +137,7 @@ def run_td_prediction(
         if not isinstance(n, (int, np.integer)) or n < 1:
             raise ValueError("TD horizons must be positive integers.")
         horizons["td_0" if n == 1 else f"n_{n}"] = n
-    methods = [*horizons, "lambda_return"]
+    methods = [*horizons, "lambda_return", "td_lambda"]
     value_shape = (num_runs, mdp.num_states)
     log_shape = (num_runs, num_episodes)
     values = {name: np.zeros(value_shape) for name in methods}

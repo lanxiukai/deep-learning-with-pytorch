@@ -1,9 +1,10 @@
-"""Compare TD(0), longer n-step TD and forward lambda-returns on a random walk.
+"""Compare n-step TD, forward lambda-returns and online TD(lambda) on a random walk.
 
 All methods observe the same fixed-policy trajectory. A full n-step window
 updates as soon as its final reward arrives. At a cutoff, pending windows
-bootstrap from the observed endpoint. Lambda targets use the estimates frozen
-at the start of the fragment.
+bootstrap from the observed endpoint. Forward lambda-return targets use the
+estimates frozen at the start of the fragment. Online TD(lambda) updates the
+current value table after every transition with accumulating state traces.
 """
 
 from itertools import product
@@ -12,7 +13,12 @@ import numpy as np
 from tqdm import tqdm
 
 from dl_utils.classical_rl.dynamic_programming import exact_policy_value
-from dl_utils.classical_rl.prediction import frozen_consistency, run_td_prediction
+from dl_utils.classical_rl.prediction import (
+    frozen_consistency,
+    run_td_prediction,
+    td_error,
+    td_lambda_step,
+)
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.classical_rl.tabular_updates import discounted_target
 from dl_utils.filesystem.project_root import infer_project_root
@@ -29,7 +35,7 @@ ALPHA = 0.1
 GAMMA = 1.0
 SEED = 42
 ALGORITHM_ID = 5000
-TRACE_DECAY = 0.8
+TRACE_DECAY = 0.8  # Shared by the forward lambda-return and the online state trace.
 
 
 def two_step_importance_check(gamma):
@@ -51,6 +57,38 @@ def two_step_importance_check(gamma):
     }
 
 
+def online_trace_steps(states, rewards, initial_values, *, alpha, gamma, trace_decay):
+    """Show the trace and both online value tables after each step of a complete episode."""
+    values = np.array(initial_values, dtype=float)
+    td_0 = values.copy()
+    eligibility = np.zeros_like(values)
+    steps = []
+    for t, reward in enumerate(rewards):
+        state, successor = states[t : t + 2]
+        terminated = t + 1 == len(rewards)
+        transition = (state, reward, successor, terminated)
+        td_0[state] += alpha * td_error(
+            td_0, state, reward, successor, terminated, gamma
+        )
+        delta = td_lambda_step(
+            values,
+            eligibility,
+            transition,
+            alpha=alpha,
+            gamma=gamma,
+            trace_decay=trace_decay,
+        )
+        steps.append(
+            {
+                "td_error": delta,
+                "eligibility": eligibility.copy(),
+                "td_lambda_values": values.copy(),
+                "td_0_values": td_0.copy(),
+            }
+        )
+    return steps
+
+
 def main():
     mdp = random_walk(NUM_NONTERMINAL)
     policy = np.full((mdp.num_states, mdp.num_actions), 1 / mdp.num_actions)
@@ -65,11 +103,12 @@ def main():
             "max_episode_steps": MAX_EPISODE_STEPS,
             "n_steps": N_STEPS,
             "lambda": TRACE_DECAY,
+            "eligibility_trace": "Accumulating state traces reset at each new fragment",
             "shared_fragments": True,
             "alpha": ALPHA,
             "gamma": GAMMA,
             "policy": policy,
-            "boundary": "True termination uses zero. At a cutoff, pending updates share the frozen endpoint estimate.",
+            "boundary": "True termination uses zero. At a cutoff, bootstrap from the observed endpoint before resetting.",
             "seed_recipe": {
                 "entropy": SEED,
                 "algorithm_id": ALGORITHM_ID,
@@ -79,18 +118,43 @@ def main():
         },
         project_root=PROJECT_ROOT,
     )
+    states = (1, 2, 1, 3)
+    rewards = (0.2, -0.1, 1.0)
+    initial_values = (0.0, 0.3, -0.2, 0.4)
     write_json(
         output / "frozen_residual_identity.json",
         {
             str(terminated): frozen_consistency(
-                [1, 2, 1, 3],
-                [0.2, -0.1, 1.0],
-                [0.0, 0.3, -0.2, 0.4],
+                states,
+                rewards,
+                initial_values,
                 GAMMA,
                 TRACE_DECAY,
                 terminated=terminated,
             )
             for terminated in (True, False)
+        },
+    )
+    write_json(
+        output / "online_td_lambda_steps.json",
+        {
+            "states": states,
+            "rewards": rewards,
+            "initial_values": initial_values,
+            "terminated": True,
+            "alpha": ALPHA,
+            "gamma": GAMMA,
+            "steps_by_lambda": {
+                str(decay): online_trace_steps(
+                    states,
+                    rewards,
+                    initial_values,
+                    alpha=ALPHA,
+                    gamma=GAMMA,
+                    trace_decay=decay,
+                )
+                for decay in dict.fromkeys((0.0, TRACE_DECAY))
+            },
         },
     )
     write_json(output / "two_step_importance.json", two_step_importance_check(GAMMA))

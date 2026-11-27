@@ -27,7 +27,7 @@ uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_tab
 ```
 
 These experiments write to `mc_control/`, `td_prediction/` and `tabular_control/` under `output/rl/classical_rl/`, respectively.
-TD prediction compares TD(0), n-step TD and forward λ-returns on shared trajectories.
+TD prediction compares TD(0), n-step TD, forward λ-returns and online TD(λ) with accumulating traces on shared trajectories.
 
 ## Modern visual generation
 
