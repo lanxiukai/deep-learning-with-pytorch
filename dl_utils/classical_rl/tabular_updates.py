@@ -1,6 +1,4 @@
-"""Shared action selection, trajectory targets, and eligibility updates."""
-
-from collections.abc import Hashable, Sequence
+"""Shared action selection, discounted returns, and temporal-difference targets."""
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -60,16 +58,6 @@ def discounted_target(
     return float(targets[0]) if targets.size else float(bootstrap_value)
 
 
-def visit_indices(keys: Sequence[Hashable], *, first_visit: bool) -> list[int]:
-    """Find first visits in forward time, or retain all visits."""
-    indices, seen = [], set()
-    for index, key in enumerate(keys):
-        if not first_visit or key not in seen:
-            indices.append(index)
-        seen.add(key)
-    return indices
-
-
 def lambda_returns(
     rewards: ArrayLike,
     trajectory_values: ArrayLike,
@@ -97,27 +85,3 @@ def lambda_returns(
         )
         targets[index] = tail
     return targets
-
-
-def advance_trace(
-    traces: NDArray,
-    state: int,
-    gamma: float,
-    trace_decay: float,
-    *,
-    kind: str,
-) -> None:
-    """Decay a state trace, then accumulate or replace the current eligibility."""
-    traces *= gamma * trace_decay
-    if kind == "accumulating":
-        traces[state] += 1.0
-    else:
-        traces[state] = 1.0
-
-
-def advance_action_trace(
-    traces: NDArray, state: int, action: int, gamma: float, trace_decay: float
-) -> None:
-    """Decay then accumulate one state-action eligibility, including exact ties."""
-    traces *= gamma * trace_decay
-    traces[state, action] += 1.0

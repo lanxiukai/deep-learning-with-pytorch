@@ -1,1 +1,1 @@
-"""Shared tabular tasks, policies, returns, and classical planning helpers."""
+"""Tabular environments and classical reinforcement-learning algorithms."""

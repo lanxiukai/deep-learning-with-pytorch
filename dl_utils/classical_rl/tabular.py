@@ -168,30 +168,3 @@ def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     transitions, terminal = _move_transitions(next_states, [goal])
     move_rewards = np.where(falls, -100.0, -1.0)
     return _from_expected_rewards(transitions, move_rewards, terminal, start)
-
-
-def maze(*, layout: str = "stationary", changed: bool = False) -> TabularMDP:
-    """6x9 deterministic maze, reward +1 on goal entry and zero otherwise.
-
-    Actions are up/down/left/right. For shortcut, a wall initially spans row 3,
-    columns 1..8; opening column 8 reveals a shorter route. For blocking, row 3
-    initially blocks columns 0..7, then moves to columns 1..8. The environment
-    switches after a caller-selected number of real steps, including mid-episode.
-    An agent standing in a newly blocked cell can leave it but cannot re-enter.
-    """
-    cells = np.arange(6 * 9).reshape(6, 9)
-    goal = int(cells[0, -1])
-    if layout == "stationary":
-        start = int(cells[2, 0])
-        wall_cells = [(1, 2), (2, 2), (3, 2), (4, 5), (0, 7), (1, 7), (2, 7)]
-        walls = [cells[position] for position in wall_cells]
-    else:
-        start = int(cells[5, 3])
-        walls = {
-            "shortcut": cells[3, 1:-1] if changed else cells[3, 1:],
-            "blocking": cells[3, 1:] if changed else cells[3, :-1],
-        }[layout]
-    targets = _grid_successors(*cells.shape)
-    next_states = np.where(np.isin(targets, walls), cells.reshape(-1, 1), targets)
-    transitions, terminal = _move_transitions(next_states, [goal])
-    return _from_expected_rewards(transitions, next_states == goal, terminal, start)
