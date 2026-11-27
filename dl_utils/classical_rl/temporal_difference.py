@@ -155,7 +155,7 @@ def train_control_episode(
             action = sample_epsilon_greedy_action(q[state], epsilon, action_rng)
         pair = (state, action)  # (S_t, A_t) [indices into q]
         # One transition returns three scalars (S_{t+1}, R_{t+1}, terminal flag).
-        next_state, reward, terminated = mdp.sample(state, action, transition_rng)
+        next_state, reward, terminated = mdp.sample(*pair, transition_rng)
         next_action = None
         # Nonterminal targets use q[next_state] (A,), even at the step cap.
         if terminated:

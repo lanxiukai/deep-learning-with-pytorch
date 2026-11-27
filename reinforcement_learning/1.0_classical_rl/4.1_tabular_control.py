@@ -44,18 +44,23 @@ def run_tabular_control(
     on_run_complete=None,
 ):
     """Average the undiscounted return at each training episode across runs."""
+    # method_ids [method name -> algorithm ID for RNG seeding]
     unsupported = method_ids.keys() - CONTROL_METHODS.keys()
     if unsupported:
         raise ValueError(
             f"Unsupported tabular control methods: {', '.join(sorted(unsupported))}"
         )
+    # mean_returns[method] (num_episodes,) [mean score per episode across runs]
     mean_returns = {}
     for method, method_id in method_ids.items():
-        totals = np.zeros(num_episodes)
+        # totals[episode] [score sum across runs for this episode index]
+        totals = np.zeros(num_episodes)  # (num_episodes,)
         for run in range(num_runs):
             action_rng, transition_rng, _ = make_rngs(base_seed, run, method_id)
+            # q (S, A) [one table per run, updated in place across episodes]
             q = np.zeros((mdp.num_states, mdp.num_actions))
             for episode in range(num_episodes):
+                # train_control_episode returns () [undiscounted episode score]
                 totals[episode] += train_control_episode(
                     mdp,
                     q,
@@ -68,7 +73,7 @@ def run_tabular_control(
                     max_episode_steps=max_episode_steps,
                 )
             if on_run_complete is not None:
-                on_run_complete(1)
+                on_run_complete(1)  # one completed run for this method
         mean_returns[method] = totals / num_runs
     return mean_returns
 
