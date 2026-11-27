@@ -1,75 +1,12 @@
-"""One-step tabular temporal-difference prediction and control."""
+"""One-step tabular temporal-difference control."""
 
 import numpy as np
 
 from dl_utils.classical_rl.experiment_support import make_rngs
-from dl_utils.classical_rl.prediction import prediction_steps, td_error
 from dl_utils.classical_rl.tabular_updates import (
     epsilon_greedy_probabilities,
     q_learning_error,
 )
-
-
-def run_td_prediction(
-    mdp,
-    policy,
-    truth,
-    *,
-    base_seed,
-    algorithm_id,
-    alpha,
-    gamma,
-    num_runs,
-    num_episodes,
-    max_episode_steps,
-    on_run_complete=None,
-):
-    """Estimate a fixed policy with one-step semi-gradient updates."""
-    errors = np.empty((num_runs, num_episodes))
-    lengths = np.empty_like(errors, dtype=int)
-    truncated = np.empty_like(errors, dtype=bool)
-    last_states = np.empty_like(lengths)
-    observed_returns = np.empty_like(errors)
-    final_values, final_visits, seeds = [], [], []
-    for run in range(num_runs):
-        action_rng, reward_rng, streams = make_rngs(base_seed, run, algorithm_id)
-        seeds.append({"run_index": run, "streams": streams})
-        values = np.zeros(mdp.num_states)
-        visits = np.zeros(mdp.num_states, dtype=int)
-        for episode in range(num_episodes):
-            last_state, score, terminated = mdp.start_state, 0.0, False
-            episode_length = 0
-            fragment = prediction_steps(
-                mdp, policy, action_rng, reward_rng, max_episode_steps
-            )
-            for time, (state, reward, next_state, terminated) in enumerate(fragment):
-                episode_length += 1
-                delta = td_error(values, state, reward, next_state, terminated, gamma)
-                values[state] += alpha * delta
-                visits[state] += 1
-                score += gamma**time * reward
-                last_state = next_state
-            errors[run, episode] = np.sqrt(
-                np.mean((values[~mdp.terminal] - truth[~mdp.terminal]) ** 2)
-            )
-            lengths[run, episode] = episode_length
-            observed_returns[run, episode] = score
-            truncated[run, episode] = not terminated
-            last_states[run, episode] = last_state
-        final_values.append(values.copy())
-        final_visits.append(visits.copy())
-        if on_run_complete is not None:
-            on_run_complete(1)
-    return (
-        errors,
-        lengths,
-        truncated,
-        last_states,
-        observed_returns,
-        final_values,
-        final_visits,
-        seeds,
-    )
 
 
 def sarsa_target(reward, gamma, next_values, next_action):
