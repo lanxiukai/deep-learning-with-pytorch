@@ -15,7 +15,7 @@ uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regr
 
 ## Reinforcement learning
 
-[Classical RL](reinforcement_learning/1.0_classical_rl/) · [Deep control](reinforcement_learning/2.0_deep_control/)
+[Classical RL](reinforcement_learning/1.0_classical_rl/) · [Value function approximation and deep control](reinforcement_learning/2.0_deep_control/)
 
 Fresh runs replace `OUTPUT_DIR` under `output/rl/`. Set a new path to keep prior results.
 Archived `a2c` denotes one-step AC. Archived `a2c_sync` denotes synchronous multi-environment training.
@@ -28,6 +28,8 @@ uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_tab
 
 These experiments write to `mc_control/`, `td_prediction/` and `tabular_control/` under `output/rl/classical_rl/`, respectively.
 TD prediction compares TD(0), n-step TD, forward λ-returns and online TD(λ) with accumulating traces on shared trajectories.
+
+[Linear MC and TD](reinforcement_learning/2.0_deep_control/1.0_linear_mc_td.py) and [linear TD projection](reinforcement_learning/2.0_deep_control/1.1_linear_td_projection.py) write under `output/rl/deep_rl/`.
 
 ## Modern visual generation
 

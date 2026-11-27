@@ -1,1 +1,1 @@
-"""Discrete value learning and on-policy actor-critic experiments."""
+"""Linear value function approximation, deep Q-learning and actor-critic experiments."""

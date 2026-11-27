@@ -10,11 +10,11 @@ from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.prediction import sample_prediction_fragment
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.classical_rl.tabular_updates import discounted_returns
-from dl_utils.classical_rl.value_approximation import episodic_projection_references
+from dl_utils.deep_rl.value_approximation import episodic_projection_references
 from dl_utils.training.experiment_reporting import create_run, save_report
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = PROJECT_ROOT / "output/rl/classical_rl/linear_mc_td"
+OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/linear_mc_td"
 # The five interior states share two weights. Both terminal rows have value zero.
 FEATURES = ((0, 0), (1, 0), (1, 0), (0.5, 0.5), (0, 1), (0, 1), (0, 0))
 GAMMA = 0.9
