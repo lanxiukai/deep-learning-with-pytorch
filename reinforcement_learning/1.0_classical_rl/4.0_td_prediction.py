@@ -117,11 +117,10 @@ def run_td_prediction(
     on_run_complete=None,
 ):
     """Return mean RMSE curves grouped by algorithm and then by n or λ."""
+    # policy (S, A) [pi(a | s)], truth (S,) [exact v_pi(s)]
     n_steps = tuple(n_steps)
     lambda_values = tuple(lambda_values)
-    for n in n_steps:
-        if not isinstance(n, (int, np.integer)) or n < 1:
-            raise ValueError("TD horizons must be positive integers.")
+    # settings[method] [tuple of n or lambda values]
     settings = {
         "n-step TD": n_steps,
         "Forward λ-return": lambda_values,
@@ -129,19 +128,23 @@ def run_td_prediction(
     }
 
     def zeros_by_setting(size):
+        # method -> parameter -> independent (size,) zero array
         return {
             method: {parameter: np.zeros(size) for parameter in parameters}
             for method, parameters in settings.items()
         }
 
+    # rmse_sums[method][parameter] (num_episodes,) [sum across runs by episode]
     rmse_sums = zeros_by_setting(num_episodes)
-    nonterminal = ~mdp.terminal
-    reference = truth[nonterminal]
+    nonterminal = ~mdp.terminal  # (S,) bool [nonterminal state mask]
+    reference = truth[nonterminal]  # (num_nonterminal_states,)
 
     for run in range(num_runs):
         action_rng, transition_rng, _ = make_rngs(base_seed, run, algorithm_id)
+        # values[method][parameter] (S,) [fresh V(s) table for this run]
         values = zeros_by_setting(mdp.num_states)
         for episode in range(num_episodes):
+            # All configurations update from this one shared fragment.
             train_prediction_fragment(
                 mdp,
                 policy,
@@ -156,10 +159,12 @@ def run_td_prediction(
             )
             for method, tables in values.items():
                 for parameter, table in tables.items():
-                    error = table[nonterminal] - reference
+                    error = table[nonterminal] - reference  # (num_nonterminal_states,)
+                    # One scalar RMSE over nonterminal states for this episode.
                     rmse_sums[method][parameter][episode] += np.sqrt(np.mean(error**2))
         if on_run_complete is not None:
-            on_run_complete(1)
+            on_run_complete(1)  # one completed run
+    # method -> parameter -> (num_episodes,) [mean RMSE per episode across runs]
     return {
         method: {parameter: total / num_runs for parameter, total in totals.items()}
         for method, totals in rmse_sums.items()
