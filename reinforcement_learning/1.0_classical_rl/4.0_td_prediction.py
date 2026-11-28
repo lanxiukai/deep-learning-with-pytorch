@@ -14,9 +14,9 @@ from dl_utils.classical_rl.experiment_support import make_rngs
 from dl_utils.classical_rl.sampling import prediction_steps
 from dl_utils.classical_rl.tabular import random_walk
 from dl_utils.classical_rl.temporal_difference import (
-    td_lambda_step,
     update_forward_lambda,
     update_n_step_td,
+    update_td_lambda,
 )
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
@@ -49,18 +49,17 @@ def train_prediction_fragment(
 ):
     """Update the independent tables for all n and λ from one shared fragment."""
     states, rewards = [mdp.start_state], []
-    # Each online learner starts the fragment with its own zero eligibility trace.
-    traces = {decay: np.zeros_like(values) for decay, values in online_values.items()}
+    traces = {}  # Each λ carries its trace only within this fragment.
     terminated = False
     for transition in prediction_steps(
         mdp, policy, action_rng, transition_rng, max_steps
     ):
         _, reward, successor, terminated = transition
         for decay, values in online_values.items():
-            td_lambda_step(
+            traces[decay] = update_td_lambda(
                 values,
-                traces[decay],
                 transition,
+                eligibility=traces.get(decay),
                 alpha=alpha,
                 gamma=gamma,
                 trace_decay=decay,

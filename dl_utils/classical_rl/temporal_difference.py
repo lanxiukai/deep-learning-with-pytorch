@@ -39,28 +39,6 @@ def lambda_returns(
     return targets  # (T,) [G_0^lambda, ..., G_{T-1}^lambda]
 
 
-def td_error(values, state, reward, next_state, terminated, gamma):
-    """Compute the one-step prediction error from the pre-update value table."""
-    # values (S,) [V(s)], state = S_t, next_state = S_{t+1}
-    # reward () [R_{t+1}], terminated () bool [whether S_{t+1} is terminal]
-    target = reward if terminated else reward + gamma * values[next_state]
-    return target - values[state]  # () [one-step TD error delta_t]
-
-
-def td_lambda_step(values, eligibility, transition, *, alpha, gamma, trace_decay):
-    """Apply one online TD(lambda) update and return the pre-update TD error."""
-    # values (S,) [V(s)], eligibility (S,) [accumulating trace e(s)]
-    # transition [four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag)]
-    state, reward, next_state, terminated = transition
-    delta = td_error(values, state, reward, next_state, terminated, gamma)
-    # e_t(s) = gamma * lambda * e_{t-1}(s) + 1[s == S_t], lambda = trace_decay
-    eligibility *= gamma * trace_decay
-    eligibility[state] += 1.0
-    # In-place update V(s) <- V(s) + alpha * delta_t * e_t(s)
-    values += alpha * delta * eligibility
-    return delta  # () [pre-update TD error]
-
-
 def _update_values(values, states, targets, alpha, *, start=0):
     for t, target in enumerate(targets, start=start):
         state = states[t]
@@ -111,6 +89,27 @@ def update_forward_lambda(
         terminated=terminated,
     )
     _update_values(values, states, targets, alpha)
+
+
+def update_td_lambda(
+    values, transition, *, eligibility=None, alpha, gamma, trace_decay
+):
+    """Update V in place and return the accumulating trace for the next transition.
+
+    Start each fragment with eligibility=None. Reuse the trace within the
+    fragment and keep the learned values across resets.
+    """
+    if eligibility is None:
+        eligibility = np.zeros_like(values)  # (S,) [e_{-1}(s) = 0]
+    state, reward, next_state, terminated = transition
+    # Use the pre-update V(S_{t+1}) on nonterminal transitions, including cutoffs.
+    target = reward if terminated else reward + gamma * values[next_state]
+    delta = target - values[state]  # () [one-step TD error delta_t]
+    # e_t(s) = gamma * lambda * e_{t-1}(s) + 1[s == S_t]
+    eligibility *= gamma * trace_decay
+    eligibility[state] += 1.0
+    values += alpha * delta * eligibility  # (S,) [credit all traced states]
+    return eligibility
 
 
 # For nonterminal next states. At termination the caller sets target = reward.
