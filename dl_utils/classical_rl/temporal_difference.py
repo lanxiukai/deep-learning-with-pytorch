@@ -40,6 +40,8 @@ def lambda_returns(
 
 
 def _update_values(values, states, targets, alpha, *, start=0):
+    # values (S,) [V(s), updated in place], states[t] = S_t
+    # targets (K,) [target j for states[start + j]]
     for t, target in enumerate(targets, start=start):
         state = states[t]
         values[state] += alpha * (target - values[state])
@@ -57,16 +59,20 @@ def update_n_step_td(
     truncated,
 ):
     """Update the oldest ready n-step window and flush pending starts at a boundary."""
-    length = len(rewards)
+    # values (S,) [V(s)], states (L + 1,) [S_t], rewards (L,) [R_{t+1}]
+    length = len(rewards)  # L transitions observed so far
+    # terminated [terminal state], truncated [nonterminal cutoff]
     at_end = terminated or truncated
     if length < n and not at_end:
-        return
-    first = max(0, length - n)
+        return  # wait for a full n-step window
+    first = max(0, length - n)  # time index of the oldest pending start
+    # tail () [shared pre-update V(S_L), zero at true termination]
     tail = 0.0 if terminated else values[states[-1]]
+    # targets (L - first,) [suffix returns for times first, ..., L - 1]
     targets = discounted_returns(rewards[first:], gamma, tail_value=tail)
-    # All remaining starts at a boundary share the pre-update endpoint value.
+    # Keep every pending target at the boundary, including shorter windows.
     if not at_end:
-        targets = targets[:1]
+        targets = targets[:1]  # (1,) [newly completed n-step window]
     _update_values(values, states, targets, alpha, start=first)
 
 
