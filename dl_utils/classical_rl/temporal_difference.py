@@ -39,20 +39,26 @@ def lambda_returns(
     return targets  # (T,) [G_0^lambda, ..., G_{T-1}^lambda]
 
 
-def td_error(values, state, reward, successor, terminated, gamma):
+def td_error(values, state, reward, next_state, terminated, gamma):
     """Compute the one-step prediction error from the pre-update value table."""
-    target = reward if terminated else reward + gamma * values[successor]
-    return target - values[state]
+    # values (S,) [V(s)], state = S_t, next_state = S_{t+1}
+    # reward () [R_{t+1}], terminated () bool [whether S_{t+1} is terminal]
+    target = reward if terminated else reward + gamma * values[next_state]
+    return target - values[state]  # () [one-step TD error delta_t]
 
 
 def td_lambda_step(values, eligibility, transition, *, alpha, gamma, trace_decay):
     """Apply one online TD(lambda) update and return the pre-update TD error."""
-    state, reward, successor, terminated = transition
-    delta = td_error(values, state, reward, successor, terminated, gamma)
+    # values (S,) [V(s)], eligibility (S,) [accumulating trace e(s)]
+    # transition [four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag)]
+    state, reward, next_state, terminated = transition
+    delta = td_error(values, state, reward, next_state, terminated, gamma)
+    # e_t(s) = gamma * lambda * e_{t-1}(s) + 1[s == S_t], lambda = trace_decay
     eligibility *= gamma * trace_decay
     eligibility[state] += 1.0
+    # In-place update V(s) <- V(s) + alpha * delta_t * e_t(s)
     values += alpha * delta * eligibility
-    return delta
+    return delta  # () [pre-update TD error]
 
 
 def _update_values(values, states, targets, alpha, *, start=0):
@@ -107,7 +113,7 @@ def update_forward_lambda(
     _update_values(values, states, targets, alpha)
 
 
-# For nonterminal successors. At termination the caller sets target = reward.
+# For nonterminal next states. At termination the caller sets target = reward.
 # reward () [R_{t+1}], gamma () [discount factor]
 def sarsa_target(reward, gamma, next_values, next_action):
     """Bootstrap from the next action sampled by the behavior policy."""
@@ -117,7 +123,7 @@ def sarsa_target(reward, gamma, next_values, next_action):
 
 
 def expected_sarsa_target(reward, gamma, next_values, epsilon):
-    """Average the successor action values under the epsilon-greedy policy."""
+    """Average next-state action values under the epsilon-greedy policy."""
     # next_values (A,) [Q(S_{t+1}, :)]
     probabilities = epsilon_greedy_probabilities(next_values, epsilon)  # (A,)
     # (A,) @ (A,) -> (), sum_a [pi_epsilon(a | S_{t+1}) * Q(S_{t+1}, a)]
@@ -125,7 +131,7 @@ def expected_sarsa_target(reward, gamma, next_values, epsilon):
 
 
 def q_learning_target(reward, gamma, next_values):
-    """Bootstrap from the largest successor action value."""
+    """Bootstrap from the largest action value in the next state."""
     # next_values (A,) [Q(S_{t+1}, :)]
     return reward + gamma * next_values.max()  # () [scalar TD target]
 
