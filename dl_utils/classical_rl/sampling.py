@@ -16,18 +16,21 @@ def sample_epsilon_greedy_action(values, epsilon, rng):
 def _transitions(
     mdp, policy, state, action_rng, transition_rng, *, first_action=None, max_steps=None
 ):
-    t = 0
+    # policy (S, A) [pi(a | s)], max_steps [None for no step cap]
+    t = 0  # transition index, with state starting at S_0
     while max_steps is None or t < max_steps:
+        # Use first_action at t = 0 if supplied, else draw from policy[state] (A,).
         action = (
             first_action
             if t == 0 and first_action is not None
             else int(action_rng.choice(mdp.num_actions, p=policy[state]))
         )
-        successor, reward, terminated = mdp.sample(state, action, transition_rng)
-        yield state, action, reward, successor, terminated
+        next_state, reward, terminated = mdp.sample(state, action, transition_rng)
+        # Five scalars (S_t, A_t, R_{t+1}, S_{t+1}, terminal flag)
+        yield state, action, reward, next_state, terminated
         if terminated:
-            break
-        state = successor
+            break  # The terminal transition has already been yielded.
+        state = next_state
         t += 1
 
 
@@ -53,20 +56,22 @@ def sample_episode(
 
 def prediction_steps(mdp, policy, action_rng, transition_rng, max_steps=None):
     """Yield fixed-policy transitions starting at the environment's initial state."""
+    # Normalize integer-like step caps to Python int.
     limit = None if max_steps is None else index(max_steps)
-    for state, _, reward, successor, terminated in _transitions(
+    for state, _, reward, next_state, terminated in _transitions(
         mdp, policy, mdp.start_state, action_rng, transition_rng, max_steps=limit
     ):
-        yield state, reward, successor, terminated
+        # Four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag), with A_t read as _.
+        yield state, reward, next_state, terminated
 
 
 def sample_prediction_fragment(mdp, policy, action_rng, transition_rng, max_steps=None):
     """Return states (including the actual endpoint), rewards and true termination."""
     states, rewards = [mdp.start_state], []
     terminated = False
-    for _, reward, successor, terminated in prediction_steps(
+    for _, reward, next_state, terminated in prediction_steps(
         mdp, policy, action_rng, transition_rng, max_steps
     ):
-        states.append(successor)
+        states.append(next_state)
         rewards.append(reward)
     return states, rewards, terminated
