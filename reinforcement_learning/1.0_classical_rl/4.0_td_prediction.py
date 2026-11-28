@@ -48,25 +48,33 @@ def train_prediction_fragment(
     max_steps,
 ):
     """Update the independent tables for all n and λ from one shared fragment."""
+    # policy (S, A) [pi(a | s)], n_step_values[n] (S,) [V(s)]
+    # forward_values[decay], online_values[decay] each (S,) [V(s) for lambda = decay]
+    # states list[int] (T + 1,) [S_0, ..., S_T] after T sampled steps
+    # rewards list[float] (T,) [R_1, ..., R_T]
     states, rewards = [mdp.start_state], []
-    traces = {}  # Each λ carries its trace only within this fragment.
+    traces = {}  # decay -> (S,) eligibility trace for this fragment
     terminated = False
     for transition in prediction_steps(
         mdp, policy, action_rng, transition_rng, max_steps
     ):
-        _, reward, successor, terminated = transition
+        # transition [four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag)]
+        _, reward, next_state, terminated = transition
+        # Online TD(lambda) updates on each transition.
         for decay, values in online_values.items():
             traces[decay] = update_td_lambda(
                 values,
                 transition,
-                eligibility=traces.get(decay),
+                eligibility=traces.get(decay),  # None on the first step
                 alpha=alpha,
                 gamma=gamma,
                 trace_decay=decay,
             )
-        states.append(successor)
+        states.append(next_state)
         rewards.append(reward)
+        # A nonterminal last state at the step cap marks a cutoff.
         truncated = not terminated and len(rewards) == max_steps
+        # Every n uses the observed prefix through this step.
         for n, values in n_step_values.items():
             update_n_step_td(
                 values,
@@ -79,7 +87,7 @@ def train_prediction_fragment(
                 truncated=truncated,
             )
 
-    # Each forward learner computes its targets from its own frozen value table.
+    # After sampling, each forward learner computes targets from its own frozen V.
     for decay, values in forward_values.items():
         update_forward_lambda(
             values,
