@@ -20,22 +20,24 @@ def lambda_returns(
 ) -> NDArray:
     """Frozen-value forward lambda targets for one episode or capped fragment.
 
-    trajectory_values contains V(S_0)..V(S_L) from the same frozen table.
-    A terminal boundary is zero. A cutoff retains V(S_L).
+    trajectory_values contains V(S_0)..V(S_T) from the same frozen table.
+    A terminal boundary is zero. A cutoff retains V(S_T).
     """
-    reward_array = np.asarray(rewards, dtype=float)
-    values = np.asarray(trajectory_values, dtype=float)
+    reward_array = np.asarray(rewards, dtype=float)  # (T,) [R_{t+1} per step]
+    values = np.asarray(trajectory_values, dtype=float)  # (T + 1,) [frozen V(S_t)]
     targets = np.empty(len(reward_array))
-    tail = 0.0 if terminated else values[-1]
-    for index in range(len(reward_array) - 1, -1, -1):
+    tail = 0.0 if terminated else values[-1]  # () [initial G_T^lambda]
+    for index in range(len(reward_array) - 1, -1, -1):  # t = T - 1, ..., 0
+        # next_value () [V(S_{t+1}), zero on the terminal transition]
         next_value = (
             0.0 if terminated and index == len(reward_array) - 1 else values[index + 1]
         )
+        # trace_decay = lambda, tail () [G_{t+1}^lambda -> G_t^lambda]
         tail = reward_array[index] + gamma * (
             (1 - trace_decay) * next_value + trace_decay * tail
         )
         targets[index] = tail
-    return targets
+    return targets  # (T,) [G_0^lambda, ..., G_{T-1}^lambda]
 
 
 def td_error(values, state, reward, successor, terminated, gamma):
