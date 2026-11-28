@@ -26,17 +26,16 @@ def lambda_returns(
     reward_array = np.asarray(rewards, dtype=float)  # (T,) [R_{t+1} per step]
     values = np.asarray(trajectory_values, dtype=float)  # (T + 1,) [frozen V(S_t)]
     targets = np.empty(len(reward_array))
+    # terminated () bool [whether S_T is terminal, even at the step cap]
     tail = 0.0 if terminated else values[-1]  # () [initial G_T^lambda]
-    for index in range(len(reward_array) - 1, -1, -1):  # t = T - 1, ..., 0
+    for t in reversed(range(len(reward_array))):  # t = T - 1, ..., 0
         # next_value () [V(S_{t+1}), zero on the terminal transition]
-        next_value = (
-            0.0 if terminated and index == len(reward_array) - 1 else values[index + 1]
-        )
+        next_value = 0.0 if terminated and t == len(reward_array) - 1 else values[t + 1]
         # trace_decay = lambda, tail () [G_{t+1}^lambda -> G_t^lambda]
-        tail = reward_array[index] + gamma * (
+        tail = reward_array[t] + gamma * (
             (1 - trace_decay) * next_value + trace_decay * tail
         )
-        targets[index] = tail
+        targets[t] = tail
     return targets  # (T,) [G_0^lambda, ..., G_{T-1}^lambda]
 
 
