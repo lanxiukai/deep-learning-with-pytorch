@@ -59,8 +59,9 @@ def update_n_step_td(
     truncated,
 ):
     """Update the oldest ready n-step window and flush pending starts at a boundary."""
-    # values (S,) [V(s)], states (L + 1,) [S_t], rewards (L,) [R_{t+1}]
-    length = len(rewards)  # L transitions observed so far
+    # values (S,) [V(s)], states (L + 1,) [S_0, ..., S_L]
+    # rewards (L,) [R_1, ..., R_L, one reward per transition]
+    length = len(rewards)  # L transitions collected so far in this fragment
     # terminated [terminal state], truncated [nonterminal cutoff]
     at_end = terminated or truncated
     if length < n and not at_end:
@@ -68,6 +69,7 @@ def update_n_step_td(
     first = max(0, length - n)  # time index of the oldest pending start
     # tail () [shared pre-update V(S_L), zero at true termination]
     tail = 0.0 if terminated else values[states[-1]]
+    # rewards[first:] [last n rewards in time order, or all L if L < n]
     # targets (L - first,) [suffix returns for times first, ..., L - 1]
     targets = discounted_returns(rewards[first:], gamma, tail_value=tail)
     # Keep every pending target at the boundary, including shorter windows.
@@ -87,13 +89,16 @@ def update_forward_lambda(
     terminated,
 ):
     """Fit every visit to its lambda-return using one frozen value snapshot."""
+    # values (S,) [V(s)], states (T + 1,) [S_0, ..., S_T]
+    # rewards (T,) [R_1, ..., R_T]
     targets = lambda_returns(
         rewards,
-        values[np.asarray(states, dtype=int)],
+        values[np.asarray(states, dtype=int)],  # (T + 1,) [pre-update V(S_t)]
         gamma,
         trace_decay,
         terminated=terminated,
     )
+    # targets (T,) [G_t^lambda for states[t]]. Update values in place from t = 0.
     _update_values(values, states, targets, alpha)
 
 
@@ -105,17 +110,19 @@ def update_td_lambda(
     Start each fragment with eligibility=None. Reuse the trace within the
     fragment and keep the learned values across resets.
     """
+    # values (S,) [V(s)], eligibility (S,) [e_{t-1}(s)] when supplied
     if eligibility is None:
         eligibility = np.zeros_like(values)  # (S,) [e_{-1}(s) = 0]
+    # transition [four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag)]
     state, reward, next_state, terminated = transition
     # Use the pre-update V(S_{t+1}) on nonterminal transitions, including cutoffs.
-    target = reward if terminated else reward + gamma * values[next_state]
+    target = reward if terminated else reward + gamma * values[next_state]  # ()
     delta = target - values[state]  # () [one-step TD error delta_t]
-    # e_t(s) = gamma * lambda * e_{t-1}(s) + 1[s == S_t]
+    # e_t(s) = gamma * lambda * e_{t-1}(s) + 1[s == S_t], lambda = trace_decay
     eligibility *= gamma * trace_decay
     eligibility[state] += 1.0
     values += alpha * delta * eligibility  # (S,) [credit all traced states]
-    return eligibility
+    return eligibility  # (S,) [e_t(s) for the next transition]
 
 
 # For nonterminal next states. At termination the caller sets target = reward.

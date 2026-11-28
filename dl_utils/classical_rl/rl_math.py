@@ -51,13 +51,13 @@ def discounted_returns(
     Full-return Monte Carlo uses tail_value=0 only after true termination.
     A finite nonterminal fragment may instead bootstrap a supplied tail value.
     """
-    # T-step reward sequence, rewards[t] = R_{t+1}
+    # T rewards, rewards[t] = R_{t+1} with t relative to the supplied window
     reward_array = np.asarray(rewards, dtype=float)  # (T,)
     targets = np.empty(len(reward_array))  # (T,), targets[t] = G_t
     value = float(tail_value)  # G_T at the end of the input sequence
-    for index in range(len(reward_array) - 1, -1, -1):  # index = T - 1, ..., 0
-        value = reward_array[index] + gamma * value  # G_t = R_{t+1} + gamma * G_{t+1}
-        targets[index] = value
+    for t in range(len(reward_array) - 1, -1, -1):  # t = T - 1, ..., 0
+        value = reward_array[t] + gamma * value  # G_t = R_{t+1} + gamma * G_{t+1}
+        targets[t] = value
     return targets
 
 
