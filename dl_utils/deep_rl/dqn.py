@@ -1,4 +1,4 @@
-"""Collect real transitions and train DQN or Double DQN from uniform replay."""
+"""Collect real transitions and train DQN from uniform replay."""
 
 import copy
 
@@ -7,12 +7,10 @@ import torch
 
 
 @torch.no_grad()
-def dqn_bootstrap(online_next, target_next, *, double):
-    """Evaluate with the target network. Double DQN selects actions with the online network."""
-    if double:
-        chosen = online_next.argmax(dim=-1, keepdim=True)
-        return target_next.gather(-1, chosen)
-    return target_next.max(dim=-1, keepdim=True).values
+def dqn_targets(target, batch, gamma):
+    """Compute one-step Bellman targets and bootstrap at truncation."""
+    next_value = target(batch["next_obs"]).max(dim=-1, keepdim=True).values
+    return batch["rewards"] + gamma * (1 - batch["terminated"]) * next_value
 
 
 def make_target(model):
@@ -33,7 +31,6 @@ def train_dqn_phase(
     rngs,
     counters,
     *,
-    double,
     seed,
     steps,
     batch_size,
@@ -63,13 +60,7 @@ def train_dqn_phase(
         counters["environment_steps"] += 1
         if len(replay) >= warmup and counters["environment_steps"] % update_every == 0:
             batch = replay.sample(batch_size, rngs["replay"])
-            with torch.no_grad():
-                next_value = dqn_bootstrap(
-                    online(batch["next_obs"]), target(batch["next_obs"]), double=double
-                )
-                label = (
-                    batch["rewards"] + gamma * (1 - batch["terminated"]) * next_value
-                )
+            label = dqn_targets(target, batch, gamma)
             prediction = online(batch["obs"]).gather(1, batch["actions"][:, None])
             loss = 0.5 * (label - prediction).square().mean()
             optimizer.zero_grad()

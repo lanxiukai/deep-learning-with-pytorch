@@ -50,7 +50,7 @@ def run_tabular_control(
         # totals[episode] [score sum across runs for this episode index]
         totals = np.zeros(num_episodes)  # (num_episodes,)
         for run in range(num_runs):
-            action_rng, transition_rng, _ = make_rngs(base_seed, run, method_id)
+            action_rng, transition_rng = make_rngs(base_seed, run, method_id)
             # q (S, A) [one table per run, updated in place across episodes]
             q = np.zeros((mdp.num_states, mdp.num_actions))
             for episode in range(num_episodes):

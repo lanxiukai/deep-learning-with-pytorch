@@ -1,4 +1,4 @@
-"""Uniform transition replay for DQN and Double DQN."""
+"""Uniform transition replay for DQN."""
 
 import numpy as np
 import torch

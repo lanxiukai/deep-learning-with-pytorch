@@ -145,7 +145,7 @@ def compare_mc_control(
         runs = []  # list[dict], runs[r] is the result dict for independent run r
         for index in range(num_runs):
             # Fresh training RNGs with matching seeds across methods at this run index
-            actions, transitions, _ = make_rngs(seed, index, 0)
+            actions, transitions = make_rngs(seed, index, 0)
             runs.append(
                 _run_mc_trial(
                     train,

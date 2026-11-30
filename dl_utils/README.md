@@ -12,4 +12,4 @@
 
 ## Deep reinforcement learning
 
-[Linear value approximation](deep_rl/value_approximation.py) · [DQN/DDQN](deep_rl/dqn.py) · [REINFORCE](deep_rl/reinforce.py) · [Actor–Critic](deep_rl/actor_critic.py) · [GAE](deep_rl/gae.py) · [PPO](deep_rl/ppo.py)
+[DQN](deep_rl/dqn.py) · [REINFORCE](deep_rl/reinforce.py) · [Actor–Critic](deep_rl/actor_critic.py) · [GAE](deep_rl/gae.py) · [PPO](deep_rl/ppo.py)

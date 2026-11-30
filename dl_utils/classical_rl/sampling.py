@@ -63,15 +63,3 @@ def prediction_steps(mdp, policy, action_rng, transition_rng, max_steps=None):
     ):
         # Four scalars (S_t, R_{t+1}, S_{t+1}, terminal flag), with A_t read as _.
         yield state, reward, next_state, terminated
-
-
-def sample_prediction_fragment(mdp, policy, action_rng, transition_rng, max_steps=None):
-    """Return states (including the actual endpoint), rewards and true termination."""
-    states, rewards = [mdp.start_state], []
-    terminated = False
-    for _, reward, next_state, terminated in prediction_steps(
-        mdp, policy, action_rng, transition_rng, max_steps
-    ):
-        states.append(next_state)
-        rewards.append(reward)
-    return states, rewards, terminated

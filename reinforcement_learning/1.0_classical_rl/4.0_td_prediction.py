@@ -140,7 +140,7 @@ def run_td_prediction(
     reference = truth[nonterminal]  # (num_nonterminal_states,)
 
     for run in range(num_runs):
-        action_rng, transition_rng, _ = make_rngs(base_seed, run, algorithm_id)
+        action_rng, transition_rng = make_rngs(base_seed, run, algorithm_id)
         # values[method][parameter] (S,) [fresh V(s) table for this run]
         values = zeros_by_setting(mdp.num_states)
         for episode in range(num_episodes):
