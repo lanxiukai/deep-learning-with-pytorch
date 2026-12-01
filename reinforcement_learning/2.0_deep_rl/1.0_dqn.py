@@ -1,12 +1,17 @@
-"""Train DQN on CartPole-v1 and plot greedy episode returns and batch TD losses."""
+"""Train DQN on CartPole-v1 and visualize returns, TD losses, and a greedy episode."""
 
 from functools import partial
 
+import numpy as np
 import torch
 
 from dl_utils.deep_rl.dqn import train_dqn
 from dl_utils.deep_rl.environments import CartPole
-from dl_utils.deep_rl.experiment_support import evaluate_policy, greedy_discrete
+from dl_utils.deep_rl.experiment_support import (
+    evaluate_policy,
+    greedy_discrete,
+    save_cartpole_trajectory,
+)
 from dl_utils.deep_rl.networks import DiscreteQ
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
@@ -36,7 +41,7 @@ def main():
     torch.manual_seed(SEED)
     online = DiscreteQ(CartPole.observation_dim, CartPole.num_actions, HIDDEN_DIM)
     make_env = partial(CartPole, max_episode_steps=MAX_EPISODE_STEPS)
-    evaluation_steps, scores = [], []
+    evaluation_steps, episode_returns = [], []
 
     def record_score(step):
         if step % EVALUATION_INTERVAL == 0 or step == TRAIN_STEPS:
@@ -44,7 +49,7 @@ def main():
                 make_env, greedy_discrete(online), EVALUATION_SEEDS
             )
             evaluation_steps.append(step)
-            scores.append(float(result["returns"].mean()))
+            episode_returns.append(result["returns"])
             online.train()
 
     record_score(0)
@@ -69,7 +74,7 @@ def main():
     reset_dir(OUTPUT_DIR)
     save_curve(
         evaluation_steps,
-        {"Mean greedy episode return": scores},
+        {"Mean greedy episode return": np.mean(episode_returns, axis=1).tolist()},
         OUTPUT_DIR / "evaluation.png",
         csv_path=OUTPUT_DIR / "evaluation.csv",
         xlabel="Training environment steps",
@@ -86,6 +91,9 @@ def main():
             ylabel="Batch TD loss (half mean squared error)",
             title=f"DQN training loss on {CartPole.env_id}",
         )
+    save_cartpole_trajectory(
+        OUTPUT_DIR, make_env(), online, EVALUATION_SEEDS, episode_returns[-1]
+    )
     print(OUTPUT_DIR)
     return OUTPUT_DIR
 

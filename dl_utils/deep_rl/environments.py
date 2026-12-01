@@ -25,9 +25,9 @@ class CartPole:
     _pole_mass = 0.1
     _half_pole_length = 0.5
     _force_magnitude = 10.0
-    _time_step = 0.02
-    _position_limit = 2.4
-    _angle_limit = pi / 15  # 12 degrees
+    time_step = 0.02
+    position_limit = 2.4
+    angle_limit = pi / 15  # 12 degrees
 
     def __init__(self, max_episode_steps=default_max_episode_steps):
         if not isinstance(max_episode_steps, Integral) or max_episode_steps <= 0:
@@ -70,17 +70,17 @@ class CartPole:
         cart_acceleration = drive_acceleration - reaction_acceleration
 
         # Forward Euler advances positions with the velocities before this step.
-        position += self._time_step * velocity
-        angle += self._time_step * angular_velocity
+        position += self.time_step * velocity
+        angle += self.time_step * angular_velocity
         self._state[:] = (
             position,
-            velocity + self._time_step * cart_acceleration,
+            velocity + self.time_step * cart_acceleration,
             angle,
-            angular_velocity + self._time_step * angular_acceleration,
+            angular_velocity + self.time_step * angular_acceleration,
         )
         self._steps += 1
         terminated = bool(
-            abs(position) > self._position_limit or abs(angle) > self._angle_limit
+            abs(position) > self.position_limit or abs(angle) > self.angle_limit
         )
         truncated = self._steps >= self.max_episode_steps
         return self._state.astype(np.float32), 1.0, terminated, truncated, {}

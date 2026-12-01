@@ -1,5 +1,7 @@
 """Shared checkpoint I/O and independent policy evaluation."""
 
+import csv
+
 import numpy as np
 import torch
 
@@ -95,3 +97,99 @@ def evaluate_policy(env_factory, action_fn, seeds, *, gamma=1.0):
         ):
             records[name].append(value)
     return {name: np.asarray(values) for name, values in records.items()}
+
+
+def save_cartpole_trajectory(output, env, model, seeds, returns):
+    """Plot and export the greedy CartPole episode closest to the median return."""
+    from dl_utils.plot._backend import pyplot as plt
+
+    nearest = int(np.argmin(np.abs(np.asarray(returns) - np.median(returns))))
+    seed = int(seeds[nearest])
+    action_fn = greedy_discrete(model)
+    states = [env.reset(seed)]
+    actions = []
+    while True:
+        action = action_fn(states[-1])
+        successor, _, terminated, truncated, _ = env.step(action)
+        actions.append(action)
+        states.append(successor)
+        if terminated or truncated:
+            break
+
+    # State k is observed before action k; the final state has no outgoing action.
+    time = np.arange(len(states)) * env.time_step
+    observations = np.asarray(states, dtype=float)
+    observations[:, 2:] = np.rad2deg(observations[:, 2:])
+    with (output / "trajectory.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            (
+                "seed",
+                "step",
+                "time_s",
+                "position_m",
+                "velocity_m_s",
+                "angle_deg",
+                "angular_velocity_deg_s",
+                "action",
+                "terminated",
+                "truncated",
+            )
+        )
+        for k, state in enumerate(observations):
+            last = k == len(actions)
+            writer.writerow(
+                (
+                    seed,
+                    k,
+                    time[k],
+                    *state,
+                    None if last else actions[k],
+                    last and terminated,
+                    last and truncated,
+                )
+            )
+
+    fig, axes = plt.subplots(
+        5,
+        sharex=True,
+        figsize=(9, 8),
+        layout="constrained",
+        height_ratios=[1, 1, 1, 1, 0.5],
+    )
+    labels = (
+        "Cart position (m)",
+        "Cart velocity (m/s)",
+        "Pole angle (°)",
+        "Angular velocity (°/s)",
+    )
+    for axis, values, label in zip(axes[:4], observations.T, labels, strict=True):
+        axis.plot(time, values)
+        axis.set_ylabel(label)
+        axis.grid(alpha=0.25)
+    for axis, limit in (
+        (axes[0], env.position_limit),
+        (axes[2], np.rad2deg(env.angle_limit)),
+    ):
+        for boundary in (-limit, limit):
+            axis.axhline(boundary, color="tab:red", linestyle="--", linewidth=0.8)
+    axes[2].axhline(0, color="0.4", linewidth=0.8)
+    axes[4].stairs(actions, time, baseline=None, linewidth=1)
+    axes[4].set(
+        yticks=[0, 1],
+        yticklabels=["Left", "Right"],
+        ylim=(-0.2, 1.2),
+        ylabel="Action",
+        xlabel="Simulation time (s)",
+        xlim=(0, time[-1]),
+    )
+    ending = " + ".join(
+        label
+        for label, flag in (("physical failure", terminated), ("time limit", truncated))
+        if flag
+    )
+    fig.suptitle(
+        f"CartPole-v1 · Final greedy policy\nEvaluation seed {seed} · Return {len(actions)} · {ending}"
+    )
+    fig.savefig(output / "trajectory.png", dpi=160)
+    plt.close(fig)
