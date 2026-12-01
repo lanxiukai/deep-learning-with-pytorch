@@ -1,56 +1,48 @@
-"""Shared checkpoint I/O and independent policy evaluation."""
+"""Evaluation, curves, and CartPole trajectory reporting for deep RL."""
 
 import csv
 
 import numpy as np
 import torch
 
-from dl_utils.training.checkpoints import (
-    atomic_torch_save,
-    load_training_checkpoint,
-    make_training_checkpoint,
-)
+from dl_utils.deep_rl.environments import CartPole
+from dl_utils.filesystem.directories import reset_dir
+from dl_utils.filesystem.project_root import infer_project_root
 
 
-def _checkpoint_metadata(boundary):
-    return {
-        "boundary": boundary,
-        "environment_state_saved": False,
-        "resume_semantics": "Reset a new explicitly seeded episode; no arbitrary-step environment continuation.",
-    }
+def reset_experiment_dir(output):
+    if infer_project_root().is_relative_to(output.resolve()):
+        raise ValueError("The experiment output must not contain the project root.")
+    reset_dir(output)
 
 
-def save_checkpoint(
-    path, *, models, optimizers, counters, boundary, rngs=None, extra=None
-):
-    """Save training state at an explicit episode or update boundary."""
-    training_state = {
-        "counters": dict(counters),
-        "rngs": {name: rng.bit_generator.state for name, rng in (rngs or {}).items()},
-        "extra": extra or {},
-    }
-    payload = make_training_checkpoint(
-        epoch=max(1, counters.get("updates", counters.get("episodes", 1))),
-        models=models,
-        optimizers=optimizers,
-        training_state=training_state,
-        metadata=_checkpoint_metadata(boundary),
+def save_experiment_curve(output, name, steps, curves, *, xlabel, ylabel, title):
+    from dl_utils.plot.curves import save_curve
+
+    save_curve(
+        steps,
+        curves,
+        output / f"{name}.png",
+        csv_path=output / f"{name}.csv",
+        xlabel=xlabel,
+        ylabel=ylabel,
+        title=title,
     )
-    return atomic_torch_save(payload, path)
 
 
-def load_checkpoint(path, *, models, optimizers, boundary, rngs=None):
-    """Restore models, optimizers, counters, and optional sampling state."""
-    checkpoint = load_training_checkpoint(
-        path,
-        models=models,
-        optimizers=optimizers,
-        expected_metadata=_checkpoint_metadata(boundary),
-    )
-    state = checkpoint["training_state"]
-    for name, rng in (rngs or {}).items():
-        rng.bit_generator.state = state["rngs"][name]
-    return state
+def save_policy_losses(output, actor_losses, value_losses, *, title):
+    for name, losses in (("actor", actor_losses), ("value", value_losses)):
+        if losses:
+            label = f"{name.capitalize()} loss"
+            save_experiment_curve(
+                output,
+                f"{name}_loss",
+                range(1, len(losses) + 1),
+                {label: losses},
+                xlabel="Optimizer update",
+                ylabel=label,
+                title=f"{title} · {label}",
+            )
 
 
 def greedy_discrete(model):
@@ -99,12 +91,89 @@ def evaluate_policy(env_factory, action_fn, seeds, *, gamma=1.0):
     return {name: np.asarray(values) for name, values in records.items()}
 
 
+def evaluate_greedy_returns(factory, model, seeds):
+    """Evaluate on independent starts and restore the model's training mode."""
+    training = model.training
+    try:
+        return evaluate_policy(factory, greedy_discrete(model), seeds)["returns"]
+    finally:
+        model.train(training)
+
+
+def save_cartpole_gif(trajectory_csv, gif_path):
+    """Animate one trajectory CSV with a 2 s opening hold and 10 s of playback."""
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    with Path(trajectory_csv).open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if len(rows) < 2:
+        raise ValueError(
+            "A CartPole animation needs an initial state and at least one step."
+        )
+
+    width, height = 660, 246
+    center, pivot_y = width // 2, 168
+    scale = (center - 44) / CartPole.position_limit  # pixels per meter
+    ink, pole, track = "#24384a", "#cf6a26", "#8998a3"
+    background = Image.new("RGB", (width, height), "#faf9f6")
+    draw = ImageDraw.Draw(background)
+    title_font = ImageFont.load_default(size=19)
+    font = ImageFont.load_default(size=15)
+    draw.text(
+        (18, 12), "CartPole-v1  |  Final greedy policy", font=title_font, fill=ink
+    )
+    draw.line((18, 197, width - 18, 197), fill=track, width=2)
+    for x_m in (-CartPole.position_limit, 0, CartPole.position_limit):
+        x = round(center + scale * x_m)
+        draw.line((x, 197, x, 204), fill=track, width=2)
+        draw.text((x, 209), f"{x_m:g} m", anchor="mt", font=font, fill=ink)
+
+    # Select recorded states uniformly, keeping both endpoints at up to 25 fps.
+    steps = len(rows) - 1
+    count = min(steps, 250)
+    indices = np.linspace(0, steps, count + 1).round().astype(int)
+    frames = []
+    for index in indices:
+        row = rows[index]
+        x = round(center + scale * float(row["position_m"]))
+        angle = np.deg2rad(float(row["angle_deg"]))
+        tip = (round(x + scale * np.sin(angle)), round(pivot_y - scale * np.cos(angle)))
+        frame = background.copy()
+        draw = ImageDraw.Draw(frame)
+        draw.text(
+            (width - 18, 16),
+            f"Step {index}/{steps}   |   t = {float(row['time_s']):.2f} s",
+            font=font,
+            fill=ink,
+            anchor="rt",
+        )
+        for wheel in (x - 15, x + 15):
+            draw.ellipse((wheel - 6, 184, wheel + 6, 196), fill=ink)
+        draw.rounded_rectangle((x - 25, pivot_y - 4, x + 25, 186), radius=4, fill=ink)
+        draw.line(((x, pivot_y), tip), fill=pole, width=7)
+        draw.ellipse((x - 4, pivot_y - 4, x + 4, pivot_y + 4), fill="#fac781")
+        frames.append(frame.convert("P", palette=Image.Palette.ADAPTIVE))
+
+    # GIF delays use 10 ms ticks. Their sum must stay exact after rounding.
+    ticks = np.linspace(0, 1000, count + 1, dtype=int)
+    durations = [2000, *(10 * np.diff(ticks)).tolist()]
+    frames[0].save(
+        gif_path,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+    )
+
+
 def save_cartpole_trajectory(output, env, model, seeds, returns):
-    """Plot and export the greedy CartPole episode closest to the median return."""
+    """Plot and export the first greedy evaluation episode with the highest return."""
     from dl_utils.plot._backend import pyplot as plt
 
-    nearest = int(np.argmin(np.abs(np.asarray(returns) - np.median(returns))))
-    seed = int(seeds[nearest])
+    seed = int(seeds[int(np.argmax(returns))])
     action_fn = greedy_discrete(model)
     states = [env.reset(seed)]
     actions = []
@@ -189,7 +258,8 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
         if flag
     )
     fig.suptitle(
-        f"CartPole-v1 · Final greedy policy\nEvaluation seed {seed} · Return {len(actions)} · {ending}"
+        f"CartPole-v1 · Best of {len(seeds)} final greedy episodes\nEvaluation seed {seed} · Return {len(actions)} · {ending}"
     )
     fig.savefig(output / "trajectory.png", dpi=160)
     plt.close(fig)
+    save_cartpole_gif(output / "trajectory.csv", output / "trajectory.gif")

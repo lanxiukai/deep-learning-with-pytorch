@@ -57,7 +57,7 @@ def update_ppo_rollout(
 ):
     """Compute GAE once, then reuse the fixed weights and critic targets across epochs."""
     rollout_steps = len(batch["actions"])
-    metrics = []
+    actor_losses, value_losses = [], []
     raw_advantage, returns = gae(
         batch["rewards"][:, None],
         batch["old_value"][:, None],
@@ -101,39 +101,6 @@ def update_ppo_rollout(
             value_loss.backward()
             torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
             optimizers["value"].step()
-            with torch.no_grad():
-                ratio = (log_prob - old_log_prob[indices]).exp()
-                active_clip = (
-                    ((advantage[indices] > 0) & (ratio > 1 + clip_ratio))
-                    | ((advantage[indices] < 0) & (ratio < 1 - clip_ratio))
-                ) & (variant == "ppo_clip")
-                metrics.append(
-                    [
-                        float(actor_loss.detach()),
-                        float(value_loss.detach()),
-                        float((old_log_prob[indices] - log_prob).mean()),
-                        float(((ratio - 1).abs() > clip_ratio).float().mean()),
-                        float(entropy),
-                        float(active_clip.float().mean()),
-                    ]
-                )
-    # Compare both surrogates on the same actions after the last epoch.
-    with torch.no_grad():
-        final_log_prob = actor.distribution(batch["obs"]).log_prob(batch["actions"])[
-            :, None
-        ]
-        unclipped = ppo_unclipped_objective(final_log_prob, old_log_prob, advantage)
-        clipped = ppo_clipped_objective(
-            final_log_prob, old_log_prob, advantage, clip_ratio
-        )
-    records = {
-        **{k: v.numpy() for k, v in batch.items()},
-        "raw_advantage": raw_advantage.numpy(),
-        "actor_advantage": advantage.numpy(),
-        "returns": returns.numpy(),
-        "old_log_prob_snapshot": old_log_prob.numpy(),
-        "post_update_log_prob": final_log_prob.numpy(),
-        "post_update_unclipped_surrogate": unclipped.numpy(),
-        "post_update_clipped_surrogate": clipped.numpy(),
-    }
-    return records, metrics
+            actor_losses.append(actor_loss.item())
+            value_losses.append(value_loss.item())
+    return actor_losses, value_losses

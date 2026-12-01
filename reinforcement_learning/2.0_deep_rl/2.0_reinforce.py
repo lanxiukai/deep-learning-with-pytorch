@@ -25,13 +25,6 @@ def main():
             "reinforce_baseline": PolicyMethod(train),
         },
         title="REINFORCE with and without a learned baseline",
-        options={
-            "value_fit_steps": VALUE_FIT_STEPS,
-            "actor_weights": (
-                "Weight each return-to-go from the capped episode by gamma^t after subtracting "
-                "the optional pre-update baseline."
-            ),
-        },
     )
 
 

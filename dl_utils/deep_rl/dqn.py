@@ -4,6 +4,7 @@ import copy
 
 import numpy as np
 import torch
+from tqdm import trange
 
 from dl_utils.deep_rl.sampling import ReplayBuffer
 
@@ -81,7 +82,7 @@ def train_dqn(
     updates = 0
     losses = []
 
-    for step in range(1, steps + 1):
+    for step in trange(1, steps + 1, desc="DQN training", unit="step"):
         # Epsilon starts at 1 on the first interaction and decays to a 0.05 floor.
         epsilon = max(0.05, 1 - (step - 1) / epsilon_decay_steps)
         action = _sample_epsilon_greedy_action(

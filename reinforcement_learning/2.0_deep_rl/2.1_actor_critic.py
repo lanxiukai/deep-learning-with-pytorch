@@ -28,10 +28,6 @@ def main():
             ),
         },
         title="One-step and multistep actor–critic",
-        options={
-            "ac_fragment_steps": ROLLOUT_STEPS,
-            "actor_weights": "Weight each fragment advantage by gamma^t from the start of the episode.",
-        },
     )
 
 

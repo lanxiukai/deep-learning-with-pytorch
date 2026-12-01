@@ -31,7 +31,7 @@ UPDATE_EVERY = 2
 TARGET_INTERVAL = 100  # Learner updates.
 EPSILON_DECAY_STEPS = 3600
 EVALUATION_INTERVAL = 1000  # Training environment steps.
-EVALUATION_SEEDS = range(900_000, 900_010)  # Same held-out starts for every evaluation.
+EVALUATION_SEEDS = range(900_000, 900_100)  # Same held-out starts for every evaluation.
 
 
 def main():
