@@ -17,11 +17,6 @@ def make_target(model):
     return copy.deepcopy(model).requires_grad_(False).eval()
 
 
-@torch.no_grad()
-def hard_update(target, source):
-    target.load_state_dict(source.state_dict())
-
-
 def train_dqn_phase(
     factory,
     online,
@@ -70,7 +65,7 @@ def train_dqn_phase(
             losses.append(loss.detach().item())
             counters["updates"] += 1
             if counters["updates"] % target_interval == 0:
-                hard_update(target, online)
+                target.load_state_dict(online.state_dict())
                 counters["target_copies"] += 1
         observation = successor
         if terminated or truncated:

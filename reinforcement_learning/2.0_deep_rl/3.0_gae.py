@@ -2,7 +2,7 @@
 
 import torch
 
-from dl_utils.deep_rl.gae import gae
+from dl_utils.deep_rl.ppo import gae
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, write_json
 

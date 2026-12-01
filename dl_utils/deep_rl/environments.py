@@ -10,7 +10,6 @@ class DiscreteBalance:
     task horizon truly terminates. Optional cutoff is an earlier external cap.
     """
 
-    discrete = True
     observation_dim = 3
     num_actions = 3
 

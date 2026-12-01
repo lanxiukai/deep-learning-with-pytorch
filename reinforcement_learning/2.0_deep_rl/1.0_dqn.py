@@ -4,12 +4,16 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.dqn import make_target, train_dqn_phase
 from dl_utils.deep_rl.environments import DiscreteBalance
-from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
+from dl_utils.deep_rl.experiment_support import (
+    evaluate_policy,
+    greedy_discrete,
+    load_checkpoint,
+    save_checkpoint,
+)
 from dl_utils.deep_rl.networks import DiscreteQ
-from dl_utils.deep_rl.replay import ReplayBuffer
+from dl_utils.deep_rl.sampling import ReplayBuffer
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json
 
@@ -32,7 +36,9 @@ EVALUATION_EPISODES = 10
 
 
 def new_objects():
-    online = DiscreteQ(3, 3, HIDDEN_DIM)
+    online = DiscreteQ(
+        DiscreteBalance.observation_dim, DiscreteBalance.num_actions, HIDDEN_DIM
+    )
     models = {"online": online, "target": make_target(online)}
     optimizers = {"q": torch.optim.Adam(online.parameters(), lr=LEARNING_RATE)}
     replay = ReplayBuffer(REPLAY_CAPACITY, DiscreteBalance.observation_dim)

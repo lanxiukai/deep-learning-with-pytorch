@@ -10,9 +10,13 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
-from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
+from dl_utils.deep_rl.experiment_support import (
+    evaluate_policy,
+    greedy_discrete,
+    load_checkpoint,
+    save_checkpoint,
+)
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.training.experiment_reporting import create_run, save_report, write_json

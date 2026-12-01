@@ -15,9 +15,13 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from dl_utils.deep_rl.checkpointing import load_checkpoint, save_checkpoint
 from dl_utils.deep_rl.environments import DiscreteBalance
-from dl_utils.deep_rl.evaluation import evaluate_policy, greedy_discrete
+from dl_utils.deep_rl.experiment_support import (
+    evaluate_policy,
+    greedy_discrete,
+    load_checkpoint,
+    save_checkpoint,
+)
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
 from dl_utils.deep_rl.ppo import update_ppo_rollout
 from dl_utils.deep_rl.sampling import collect_ppo_rollout
@@ -53,7 +57,10 @@ OPTIMIZATION_METRICS = {
 
 
 def new_objects():
-    actor, value = CategoricalActor(3, 3, HIDDEN_DIM), ValueNetwork(3, HIDDEN_DIM)
+    actor = CategoricalActor(
+        DiscreteBalance.observation_dim, DiscreteBalance.num_actions, HIDDEN_DIM
+    )
+    value = ValueNetwork(DiscreteBalance.observation_dim, HIDDEN_DIM)
     models = {"actor": actor, "value": value}
     optimizers = {
         "actor": torch.optim.Adam(actor.parameters(), lr=ACTOR_LR),

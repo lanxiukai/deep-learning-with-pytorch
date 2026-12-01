@@ -2,12 +2,12 @@
 
 from functools import partial
 
-from dl_utils.deep_rl.actor_critic import train_actor_critic_episode
 from dl_utils.deep_rl.policy_experiment import (
     PolicyExperiment,
     PolicyMethod,
     run_policy_experiment,
 )
+from dl_utils.deep_rl.policy_gradient import train_actor_critic_episode
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/actor_critic"
