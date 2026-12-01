@@ -19,13 +19,12 @@ def _checkpoint_metadata(boundary):
 
 
 def save_checkpoint(
-    path, *, models, optimizers, counters, boundary, rngs=None, replay=None, extra=None
+    path, *, models, optimizers, counters, boundary, rngs=None, extra=None
 ):
     """Save training state at an explicit episode or update boundary."""
     training_state = {
         "counters": dict(counters),
         "rngs": {name: rng.bit_generator.state for name, rng in (rngs or {}).items()},
-        "replay": None if replay is None else replay.state_dict(),
         "extra": extra or {},
     }
     payload = make_training_checkpoint(
@@ -38,7 +37,7 @@ def save_checkpoint(
     return atomic_torch_save(payload, path)
 
 
-def load_checkpoint(path, *, models, optimizers, boundary, rngs=None, replay=None):
+def load_checkpoint(path, *, models, optimizers, boundary, rngs=None):
     """Restore models, optimizers, counters, and optional sampling state."""
     checkpoint = load_training_checkpoint(
         path,
@@ -49,8 +48,6 @@ def load_checkpoint(path, *, models, optimizers, boundary, rngs=None, replay=Non
     state = checkpoint["training_state"]
     for name, rng in (rngs or {}).items():
         rng.bit_generator.state = state["rngs"][name]
-    if replay is not None:
-        replay.load_state_dict(state["replay"])
     return state
 
 

@@ -5,6 +5,8 @@ import copy
 import numpy as np
 import torch
 
+from dl_utils.deep_rl.sampling import ReplayBuffer
+
 
 @torch.no_grad()
 def dqn_targets(target, batch, gamma):
@@ -34,7 +36,7 @@ def _sample_epsilon_greedy_action(online, obs, num_actions, epsilon, rng):
 
 
 def _update_online(online, target, optimizer, batch, gamma):
-    """Update the online Q network from one replay batch and return the loss."""
+    """Update the online Q network and return the batch loss used for that update."""
     # B = batch size. One TD target per transition (B, 1).
     label = dqn_targets(target, batch, gamma)
 
@@ -48,85 +50,59 @@ def _update_online(online, target, optimizer, batch, gamma):
     loss.backward()
     torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
     optimizer.step()
-    return loss.detach().item()
+    return loss.item()
 
 
-def train_dqn_phase(
-    factory,
+def train_dqn(
+    env,
     online,
-    target,
-    optimizer,
-    replay,
-    rngs,
-    counters,
     *,
     seed,
     steps,
+    learning_rate,
+    replay_capacity,
     batch_size,
     gamma,
     warmup,
     update_every,
     target_interval,
     epsilon_decay_steps,
+    on_step=None,
 ):
-    """Train for an exact step budget and record completed environment episodes."""
-    env = factory()
-    # Continue the reset seed sequence across completed episodes and phase cutoffs.
-    episode_seed = seed * 10000 + counters["episodes"] + counters["collector_cutoffs"]
+    """Train the online Q network in place and return one TD loss per optimizer update."""
+    online.train()
+    target = make_target(online)
+    optimizer = torch.optim.Adam(online.parameters(), lr=learning_rate)
+    replay = ReplayBuffer(replay_capacity, env.observation_dim)
+    action_rng = np.random.default_rng(seed + 1000)
+    replay_rng = np.random.default_rng(seed + 2000)
+    episode_seed = seed * 10000
     obs = env.reset(episode_seed)  # (D,)
+    updates = 0
+    losses = []
 
-    episode_return = 0.0  # Running, undiscounted sum of rewards.
-    # One undiscounted return per completed episode and one scalar loss per update.
-    episode_returns, losses = [], []
-
-    for step in range(steps):
-        # Linear epsilon decay by cumulative environment steps, with a 0.05 floor.
-        epsilon = max(0.05, 1 - counters["environment_steps"] / epsilon_decay_steps)
+    for step in range(1, steps + 1):
+        # Epsilon starts at 1 on the first interaction and decays to a 0.05 floor.
+        epsilon = max(0.05, 1 - (step - 1) / epsilon_decay_steps)
         action = _sample_epsilon_greedy_action(
-            online, obs, env.num_actions, epsilon, rngs["actions"]
+            online, obs, env.num_actions, epsilon, action_rng
         )
-
-        # next_obs (D,), reward and ending flags scalar.
         next_obs, reward, terminated, truncated, _ = env.step(action)
-        episode_ended = terminated or truncated
-        phase_ended = step + 1 == steps
-        # The phase budget can cut off an episode that is still running.
-        collector_cutoff = phase_ended and not episode_ended
+        # Keep the actual successor for bootstrapping at a time limit.
+        replay.add(obs, action, reward, next_obs, terminated)
 
-        # Store next_obs before any reset and mark collector cutoffs as truncations.
-        replay.add(
-            obs,
-            action,
-            reward,
-            next_obs,
-            terminated,
-            truncated or collector_cutoff,
-        )
-        episode_return += reward
-        counters["environment_steps"] += 1
-
-        # Require warmup stored transitions and a multiple of update_every env steps.
-        if len(replay) >= warmup and counters["environment_steps"] % update_every == 0:
-            batch = replay.sample(batch_size, rngs["replay"])  # B = batch_size.
-            loss = _update_online(online, target, optimizer, batch, gamma)
-            losses.append(loss)
-            counters["updates"] += 1
-
-            # Synchronize target every target_interval optimizer updates.
-            if counters["updates"] % target_interval == 0:
+        if len(replay) >= warmup and step % update_every == 0:
+            batch = replay.sample(batch_size, replay_rng)
+            losses.append(_update_online(online, target, optimizer, batch, gamma))
+            updates += 1
+            if updates % target_interval == 0:
                 target.load_state_dict(online.state_dict())
-                counters["target_copies"] += 1
 
         obs = next_obs
-        if episode_ended:
-            episode_returns.append(episode_return)
-            counters["episodes"] += 1
-            if not phase_ended:  # More environment steps in this phase.
-                episode_seed += 1
-                obs = env.reset(episode_seed)
-                episode_return = 0.0
-        elif collector_cutoff:
-            # Count this partial episode for the next phase's reset seed.
-            counters["collector_cutoffs"] += 1
+        if (terminated or truncated) and step < steps:
+            episode_seed += 1
+            obs = env.reset(episode_seed)
+        if on_step is not None:
+            on_step(step)
 
-    return episode_returns, losses
+    return losses

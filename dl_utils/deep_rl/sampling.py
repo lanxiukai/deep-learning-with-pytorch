@@ -19,10 +19,8 @@ class ReplayBuffer:
             "rewards": np.zeros((capacity, 1), dtype=np.float32),
             # Observation after the action, before any reset (C, D)
             "next_obs": np.zeros((capacity, observation_dim), dtype=np.float32),
-            # 0/1 MDP termination flag (C, 1)
+            # Only MDP termination masks the bootstrap (C, 1).
             "terminated": np.zeros((capacity, 1), dtype=np.float32),
-            # 0/1 time-limit or collection cutoff flag (C, 1)
-            "truncated": np.zeros((capacity, 1), dtype=np.float32),
         }
         # cursor = next write slot across episodes.
         # size = number of currently stored transitions available to sample.
@@ -31,10 +29,10 @@ class ReplayBuffer:
     def __len__(self):
         return self.size
 
-    def add(self, obs, action, reward, next_obs, terminated, truncated):
+    def add(self, obs, action, reward, next_obs, terminated):
         # Pair the arguments with field names in dictionary insertion order.
         for name, value in zip(
-            self.data, (obs, action, reward, next_obs, terminated, truncated)
+            self.data, (obs, action, reward, next_obs, terminated), strict=True
         ):
             self.data[name][self.cursor] = value
         # After N writes from empty, cursor = N % C and size = min(N, C).
@@ -47,25 +45,10 @@ class ReplayBuffer:
         # B = batch_size. iid uniform indices from [0, self.size).
         indices = rng.integers(self.size, size=batch_size)  # (B,)
         # Shared indices keep fields aligned. obs/next_obs (B, D), actions (B,),
-        # rewards/terminated/truncated (B, 1).
+        # rewards/terminated (B, 1).
         return {
             name: torch.as_tensor(values[indices]) for name, values in self.data.items()
         }
-
-    def state_dict(self):
-        return {
-            "capacity": self.capacity,
-            "cursor": self.cursor,
-            "size": self.size,
-            "data": {
-                name: values[: self.size].copy() for name, values in self.data.items()
-            },
-        }
-
-    def load_state_dict(self, state):
-        self.cursor, self.size = state["cursor"], state["size"]
-        for name, values in state["data"].items():
-            self.data[name][: self.size] = values
 
 
 @torch.no_grad()
