@@ -21,6 +21,36 @@ def make_target(model):
     return copy.deepcopy(model).requires_grad_(False).eval()
 
 
+def _sample_epsilon_greedy_action(online, obs, num_actions, epsilon, rng):
+    """Sample one action from the online epsilon-greedy policy."""
+    if rng.random() < epsilon:
+        return int(rng.integers(num_actions))  # Uniform exploration.
+
+    with torch.no_grad():
+        # obs (D,) -> (1, D), Q values (1, A) -> (A,).
+        q = online(torch.as_tensor(obs)[None])[0].numpy()
+    # Break ties uniformly among actions with maximal Q.
+    return int(rng.choice(np.flatnonzero(q == q.max())))
+
+
+def _update_online(online, target, optimizer, batch, gamma):
+    """Update the online Q network from one replay batch and return the loss."""
+    # B = batch size. One TD target per transition (B, 1).
+    label = dqn_targets(target, batch, gamma)
+
+    # obs (B, D) -> Q values (B, A). Expand actions (B,) to (B, 1)
+    # to gather the recorded actions' Q values (B, 1).
+    prediction = online(batch["obs"]).gather(1, batch["actions"][:, None])
+    loss = 0.5 * (label - prediction).square().mean()  # Half MSE (scalar).
+
+    # Backpropagate through online and cap its total gradient norm.
+    optimizer.zero_grad()
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
+    optimizer.step()
+    return loss.detach().item()
+
+
 def train_dqn_phase(
     factory,
     online,
@@ -52,14 +82,9 @@ def train_dqn_phase(
     for step in range(steps):
         # Linear epsilon decay by cumulative environment steps, with a 0.05 floor.
         epsilon = max(0.05, 1 - counters["environment_steps"] / epsilon_decay_steps)
-        if rngs["actions"].random() < epsilon:
-            action = int(rngs["actions"].integers(env.num_actions))  # Uniform action.
-        else:
-            with torch.no_grad():
-                # obs (D,) -> (1, D), Q values (1, A) -> (A,).
-                q = online(torch.as_tensor(obs)[None])[0].numpy()
-            # Break ties uniformly among actions with maximal Q.
-            action = int(rngs["actions"].choice(np.flatnonzero(q == q.max())))
+        action = _sample_epsilon_greedy_action(
+            online, obs, env.num_actions, epsilon, rngs["actions"]
+        )
 
         # next_obs (D,), reward and ending flags scalar.
         next_obs, reward, terminated, truncated, _ = env.step(action)
@@ -83,19 +108,8 @@ def train_dqn_phase(
         # Require warmup stored transitions and a multiple of update_every env steps.
         if len(replay) >= warmup and counters["environment_steps"] % update_every == 0:
             batch = replay.sample(batch_size, rngs["replay"])  # B = batch_size.
-            label = dqn_targets(target, batch, gamma)  # TD targets (B, 1).
-
-            # obs (B, D) -> Q values (B, A). Expand actions (B,) to (B, 1)
-            # to gather the recorded actions' Q values (B, 1).
-            prediction = online(batch["obs"]).gather(1, batch["actions"][:, None])
-            loss = 0.5 * (label - prediction).square().mean()  # Half MSE (scalar).
-
-            # Backpropagate through online and cap its total gradient norm.
-            optimizer.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(online.parameters(), 5.0)
-            optimizer.step()
-            losses.append(loss.detach().item())
+            loss = _update_online(online, target, optimizer, batch, gamma)
+            losses.append(loss)
             counters["updates"] += 1
 
             # Synchronize target every target_interval optimizer updates.
