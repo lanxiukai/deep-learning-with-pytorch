@@ -44,8 +44,7 @@ class ReplayBuffer:
 
     def sample(self, batch_size, rng):
         # Stored terminal and truncated transitions are eligible for sampling.
-        # B = batch_size. Draw B integers uniformly with replacement from
-        # 0 through self.size - 1.
+        # B = batch_size. iid uniform indices from [0, self.size).
         indices = rng.integers(self.size, size=batch_size)  # (B,)
         # Shared indices keep fields aligned. obs/next_obs (B, D), actions (B,),
         # rewards/terminated/truncated (B, 1).
