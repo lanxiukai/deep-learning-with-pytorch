@@ -43,7 +43,7 @@ def train_dqn_phase(
     env = factory()
     # Continue the reset seed sequence across completed episodes and phase cutoffs.
     episode_seed = seed * 10000 + counters["episodes"] + counters["collector_cutoffs"]
-    observation = env.reset(episode_seed)  # (D,)
+    obs = env.reset(episode_seed)  # (D,)
 
     episode_return = 0.0  # Running, undiscounted sum of rewards.
     # One undiscounted return per completed episode and one scalar loss per update.
@@ -56,24 +56,24 @@ def train_dqn_phase(
             action = int(rngs["actions"].integers(env.num_actions))  # Uniform action.
         else:
             with torch.no_grad():
-                # observation (D,) -> (1, D), Q values (1, A) -> (A,).
-                q = online(torch.as_tensor(observation)[None])[0].numpy()
+                # obs (D,) -> (1, D), Q values (1, A) -> (A,).
+                q = online(torch.as_tensor(obs)[None])[0].numpy()
             # Break ties uniformly among actions with maximal Q.
             action = int(rngs["actions"].choice(np.flatnonzero(q == q.max())))
 
-        # successor (D,), reward and ending flags scalar.
-        successor, reward, terminated, truncated, _ = env.step(action)
+        # next_obs (D,), reward and ending flags scalar.
+        next_obs, reward, terminated, truncated, _ = env.step(action)
         episode_ended = terminated or truncated
         phase_ended = step + 1 == steps
         # The phase budget can cut off an episode that is still running.
         collector_cutoff = phase_ended and not episode_ended
 
-        # Store the pre-reset successor and treat a collector cutoff as truncation.
+        # Store next_obs before any reset and mark collector cutoffs as truncations.
         replay.add(
-            observation,
+            obs,
             action,
             reward,
-            successor,
+            next_obs,
             terminated,
             truncated or collector_cutoff,
         )
@@ -103,13 +103,13 @@ def train_dqn_phase(
                 target.load_state_dict(online.state_dict())
                 counters["target_copies"] += 1
 
-        observation = successor
+        obs = next_obs
         if episode_ended:
             episode_returns.append(episode_return)
             counters["episodes"] += 1
             if not phase_ended:  # More environment steps in this phase.
                 episode_seed += 1
-                observation = env.reset(episode_seed)
+                obs = env.reset(episode_seed)
                 episode_return = 0.0
         elif collector_cutoff:
             # Count this partial episode for the next phase's reset seed.
