@@ -9,29 +9,46 @@ class ReplayBuffer:
 
     def __init__(self, capacity, observation_dim):
         self.capacity = capacity
+        # C = capacity, D = observation_dim. One transition per shared slot index.
         self.data = {
+            # Observation before the action (C, D)
             "obs": np.zeros((capacity, observation_dim), dtype=np.float32),
+            # Executed action index (C,)
             "actions": np.zeros(capacity, dtype=np.int64),
+            # Immediate reward R_{t+1} (C, 1)
             "rewards": np.zeros((capacity, 1), dtype=np.float32),
+            # Observation after the action, before any reset (C, D)
             "next_obs": np.zeros((capacity, observation_dim), dtype=np.float32),
+            # 0/1 MDP termination flag (C, 1)
             "terminated": np.zeros((capacity, 1), dtype=np.float32),
+            # 0/1 time-limit or collection cutoff flag (C, 1)
             "truncated": np.zeros((capacity, 1), dtype=np.float32),
         }
+        # cursor = next write slot across episodes.
+        # size = number of currently stored transitions available to sample.
         self.cursor, self.size = 0, 0
 
     def __len__(self):
         return self.size
 
     def add(self, obs, action, reward, next_obs, terminated, truncated):
+        # Pair the arguments with field names in dictionary insertion order.
         for name, value in zip(
             self.data, (obs, action, reward, next_obs, terminated, truncated)
         ):
             self.data[name][self.cursor] = value
+        # After N writes from empty, cursor = N % C and size = min(N, C).
+        # Once full, each write replaces the oldest transition.
         self.cursor = (self.cursor + 1) % self.capacity
         self.size = min(self.capacity, self.size + 1)
 
     def sample(self, batch_size, rng):
-        indices = rng.integers(self.size, size=batch_size)
+        # Stored terminal and truncated transitions are eligible for sampling.
+        # B = batch_size. Draw B integers uniformly with replacement from
+        # 0 through self.size - 1.
+        indices = rng.integers(self.size, size=batch_size)  # (B,)
+        # Shared indices keep fields aligned. obs/next_obs (B, D), actions (B,),
+        # rewards/terminated/truncated (B, 1).
         return {
             name: torch.as_tensor(values[indices]) for name, values in self.data.items()
         }
