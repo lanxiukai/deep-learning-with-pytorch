@@ -19,17 +19,17 @@ from dl_utils.filesystem.project_root import infer_project_root
 PROJECT_ROOT = infer_project_root()
 OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/dqn"
 SEED = 7
-TRAIN_STEPS = 6000
+TRAIN_STEPS = 40000
 MAX_EPISODE_STEPS = CartPole.default_max_episode_steps
 HIDDEN_DIM = 64
-GAMMA = 0.98
+GAMMA = 0.99
 LEARNING_RATE = 1e-3
 BATCH_SIZE = 64
-REPLAY_CAPACITY = 10000
+REPLAY_CAPACITY = 50000
 WARMUP = 256
 UPDATE_EVERY = 2
 TARGET_INTERVAL = 100  # Learner updates.
-EPSILON_DECAY_STEPS = 3600
+EPSILON_DECAY_STEPS = 15000
 EVALUATION_INTERVAL = 1000  # Training environment steps.
 EVALUATION_SEEDS = range(900_000, 900_100)  # Same held-out starts for every evaluation.
 
@@ -91,8 +91,14 @@ def main():
             ylabel="Batch TD loss (half mean squared error)",
             title=f"DQN training loss on {CartPole.env_id}",
         )
+    final_returns = episode_returns[-1]
     save_cartpole_trajectory(
-        OUTPUT_DIR, make_env(), online, EVALUATION_SEEDS, episode_returns[-1]
+        OUTPUT_DIR, make_env(), online, EVALUATION_SEEDS, final_returns
+    )
+    full_scores = np.count_nonzero(final_returns == MAX_EPISODE_STEPS)
+    print(
+        f"Final greedy mean {final_returns.mean():.2f}, "
+        f"{full_scores}/{len(final_returns)} episodes scored {MAX_EPISODE_STEPS}."
     )
     print(OUTPUT_DIR)
     return OUTPUT_DIR
