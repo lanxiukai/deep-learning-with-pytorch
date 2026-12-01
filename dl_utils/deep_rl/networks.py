@@ -17,17 +17,16 @@ def mlp(input_dim, output_dim, hidden_dim=64):
 class DiscreteQ(nn.Module):
     def __init__(self, observation_dim, num_actions, hidden_dim=64):
         super().__init__()
-        self.features = nn.Sequential(
+        self.net = nn.Sequential(
             nn.Linear(observation_dim, hidden_dim),
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
             nn.ReLU(),
+            nn.Linear(hidden_dim, num_actions),
         )
-        # Saved DQN checkpoints call this action-value head "advantage".
-        self.advantage = nn.Linear(hidden_dim, num_actions)
 
     def forward(self, observations):
-        return self.advantage(self.features(observations))
+        return self.net(observations)
 
 
 class CategoricalActor(nn.Module):

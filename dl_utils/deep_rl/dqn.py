@@ -35,10 +35,12 @@ def train_dqn_phase(
     target_interval,
     epsilon_decay_steps,
 ):
-    """Train for an exact interaction budget and reset at the phase boundary."""
+    """Train for an exact step budget and record completed environment episodes."""
     env = factory()
-    observation = env.reset(seed * 10000 + counters["episodes"])
-    rewards, losses = [], []
+    episode_seed = seed * 10000 + counters["episodes"] + counters["collector_cutoffs"]
+    observation = env.reset(episode_seed)
+    episode_return = 0.0
+    episode_returns, losses = [], []
     for step in range(steps):
         epsilon = max(0.05, 1 - counters["environment_steps"] / epsilon_decay_steps)
         if rngs["actions"].random() < epsilon:
@@ -48,10 +50,18 @@ def train_dqn_phase(
                 q = online(torch.as_tensor(observation)[None])[0].numpy()
             action = int(rngs["actions"].choice(np.flatnonzero(q == q.max())))
         successor, reward, terminated, truncated, _ = env.step(action)
-        if step + 1 == steps and not terminated:
-            truncated = True
-        replay.add(observation, action, reward, successor, terminated, truncated)
-        rewards.append(reward)
+        episode_ended = terminated or truncated
+        phase_ended = step + 1 == steps
+        collector_cutoff = phase_ended and not episode_ended
+        replay.add(
+            observation,
+            action,
+            reward,
+            successor,
+            terminated,
+            truncated or collector_cutoff,
+        )
+        episode_return += reward
         counters["environment_steps"] += 1
         if len(replay) >= warmup and counters["environment_steps"] % update_every == 0:
             batch = replay.sample(batch_size, rngs["replay"])
@@ -68,8 +78,13 @@ def train_dqn_phase(
                 target.load_state_dict(online.state_dict())
                 counters["target_copies"] += 1
         observation = successor
-        if terminated or truncated:
+        if episode_ended:
+            episode_returns.append(episode_return)
             counters["episodes"] += 1
-            if step + 1 < steps:
-                observation = env.reset(seed * 10000 + counters["episodes"])
-    return rewards, losses
+            if not phase_ended:
+                episode_seed += 1
+                observation = env.reset(episode_seed)
+                episode_return = 0.0
+        elif collector_cutoff:
+            counters["collector_cutoffs"] += 1
+    return episode_returns, losses

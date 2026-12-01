@@ -1,21 +1,22 @@
-"""Compare clipped and ordinary probability-ratio updates with frozen GAE.
+"""Compare clipped and ordinary probability-ratio updates on CartPole-v1.
 
-Real balance rollouts retain endpoint observations and both end masks. Save/load
-at learner-update boundaries, resume after an explicit new reset, then evaluate
-in independent environments. CPU; no pretrained models or external dataset.
+Rollouts retain real successors and both end masks for GAE. The training curve
+counts physical failures per 1,000 sampled steps. Save and load at update
+boundaries, resume from a fresh reset, then evaluate in independent environments.
 Each method starts from matched networks and collects its own fresh on-policy
 rollouts. The only update difference is clipping the probability-ratio surrogate.
 After each rollout update, score the same sampled actions with both surrogates.
 """
 
 import time
+from functools import partial
 from itertools import product
 
 import numpy as np
 import torch
 from tqdm import tqdm
 
-from dl_utils.deep_rl.environments import DiscreteBalance
+from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
     greedy_discrete,
@@ -36,7 +37,7 @@ RESUME_ROLLOUTS = 2
 ROLLOUT_STEPS = 256
 EPOCHS = 4
 MINIBATCH_SIZE = 64
-HORIZON = 80
+MAX_EPISODE_STEPS = CartPole.default_max_episode_steps
 HIDDEN_DIM = 64
 GAMMA = 0.98
 TRACE_DECAY = 0.95
@@ -46,6 +47,10 @@ VALUE_LR = 1e-3
 ENTROPY_COEFFICIENT = 0.005
 EVALUATION_EPISODES = 10
 VARIANTS = {"ppo_clip": "PPO", "unclipped_ratio": "Unclipped ratio"}
+TRAINING_METRIC = {
+    "name": "failures_per_1000_steps",
+    "definition": "Each rollout counts terminated transitions and scales by 1,000 divided by the number of sampled steps.",
+}
 OPTIMIZATION_METRICS = {
     "actor_loss_with_entropy": "Negative mean surrogate minus entropy coefficient times mean categorical entropy",
     "value_half_mse": "Half mean squared error against frozen raw-GAE-plus-old-value labels",
@@ -57,10 +62,8 @@ OPTIMIZATION_METRICS = {
 
 
 def new_objects():
-    actor = CategoricalActor(
-        DiscreteBalance.observation_dim, DiscreteBalance.num_actions, HIDDEN_DIM
-    )
-    value = ValueNetwork(DiscreteBalance.observation_dim, HIDDEN_DIM)
+    actor = CategoricalActor(CartPole.observation_dim, CartPole.num_actions, HIDDEN_DIM)
+    value = ValueNetwork(CartPole.observation_dim, HIDDEN_DIM)
     models = {"actor": actor, "value": value}
     optimizers = {
         "actor": torch.optim.Adam(actor.parameters(), lr=ACTOR_LR),
@@ -75,6 +78,8 @@ def main():
         OUTPUT_DIR,
         {
             "coverage": "Matched PPO-Clip versus ordinary unclipped probability-ratio surrogate",
+            "environment": CartPole.env_id,
+            "max_episode_steps": MAX_EPISODE_STEPS,
             "variants": VARIANTS,
             "comparison": "Only the ratio surrogate is clipped or left unclipped; matched initialization and fixed hyperparameters, independent fresh on-policy collection after every rollout update",
             "seeds": SEEDS,
@@ -83,7 +88,6 @@ def main():
             "rollout_steps": ROLLOUT_STEPS,
             "epochs": EPOCHS,
             "minibatch_size": MINIBATCH_SIZE,
-            "horizon": HORIZON,
             "hidden_dim": HIDDEN_DIM,
             "gamma": GAMMA,
             "lambda": TRACE_DECAY,
@@ -106,6 +110,7 @@ def main():
             "paired_surrogates": "Post-update clipped and unclipped terms on the same rollout actions, old log probabilities and frozen actor advantages",
             "critic_labels": "Raw frozen GAE + old value before actor-only advantage normalization",
             "advantage_normalization": "Mean and population standard deviation over one complete rollout, fixed for all minibatch epochs",
+            "training_metric": TRAINING_METRIC,
             "optimization_metrics": OPTIMIZATION_METRICS,
             "optimization_metric_timing": "Each row is evaluated before that minibatch's actor/value optimizer steps, in rollout/epoch/minibatch order",
         },
@@ -115,6 +120,7 @@ def main():
     scores = {label: [] for label in VARIANTS.values()}
     discounted_scores = {label: [] for label in VARIANTS.values()}
     records = []
+    factory = partial(CartPole, max_episode_steps=MAX_EPISODE_STEPS)
     for variant, seed in product(VARIANTS, SEEDS):
         # Restart both network and sampling RNGs; methods never share later data.
         started = time.perf_counter()
@@ -122,7 +128,6 @@ def main():
         shuffle_rng = np.random.default_rng(seed + 3000)
         rngs = {"minibatches": shuffle_rng}
         actor, value, models, optimizers = new_objects()
-        factory = lambda: DiscreteBalance(HORIZON)
         initial = evaluate_policy(
             factory,
             greedy_discrete(actor),
@@ -143,7 +148,7 @@ def main():
             f"seed{seed}" if variant == "ppo_clip" else f"unclipped_seed{seed}"
         )
         run_dir.mkdir()
-        batches, metrics, reward_curve = [], [], []
+        batches, metrics, failure_curve = [], [], []
         updates_at_restore = 0
         for rollout in tqdm(
             range(NUM_ROLLOUTS + RESUME_ROLLOUTS),
@@ -178,7 +183,8 @@ def main():
             )
             batches.append(rollout_record)
             metrics.extend(update_metrics)
-            reward_curve.append(float(batch["rewards"].mean()))
+            failures = batch["terminated"].sum().item()
+            failure_curve.append(1000 * failures / len(batch["terminated"]))
             counters["updates"] += len(update_metrics)
             counters["rollouts"] += 1
             if counters["rollouts"] == NUM_ROLLOUTS:
@@ -203,9 +209,11 @@ def main():
                 env = factory()
                 observation = env.reset(seed * 100000 + counters["resets"])
                 counters["resets"] += 1
-            tqdm.write(
-                f"{variant} seed{seed}: rollout {rollout + 1}, mean reward {reward_curve[-1]:.3f}",
-            ) if rollout % 10 == 0 else None
+            if rollout % 10 == 0:
+                tqdm.write(
+                    f"{variant} seed{seed}, rollout {rollout + 1}, "
+                    f"{failure_curve[-1]:.1f} failures per 1,000 sampled steps"
+                )
         save_checkpoint(
             run_dir / "final.pth",
             models=models,
@@ -228,7 +236,7 @@ def main():
             np.arange(EVALUATION_EPISODES) + 800000 + seed * 100,
             gamma=GAMMA,
         )
-        curves[VARIANTS[variant]].append(reward_curve)
+        curves[VARIANTS[variant]].append(failure_curve)
         scores[VARIANTS[variant]].append([float(final["returns"].mean())])
         discounted_scores[VARIANTS[variant]].append(
             [float(final["discounted_returns"].mean())]
@@ -271,8 +279,9 @@ def main():
         {label: np.asarray(values) for label, values in curves.items()},
         steps=np.arange(1, NUM_ROLLOUTS + RESUME_ROLLOUTS + 1) * ROLLOUT_STEPS,
         xlabel="Real training transitions",
-        ylabel="Mean collected reward per transition",
-        title="Clipped versus unclipped ratio updates with frozen GAE",
+        ylabel="Failures per 1,000 sampled steps",
+        title="CartPole-v1 training with clipped and unclipped ratio updates",
+        metadata=TRAINING_METRIC,
         name="training",
     )
     save_report(
@@ -304,8 +313,7 @@ def main():
             "comparison": "Identical initialization and budgets; each method collects fresh data from its own latest policy, not a shared reused dataset",
             "evaluation_gamma": GAMMA,
             "evaluation_action_rule": "Independent seeded environments, frozen loaded actor, greedy categorical action",
-            "return_metrics": "initial_mean/loaded_final_mean are legacy aliases of initial_undiscounted_mean/loaded_final_undiscounted_mean; discounted means use the explicit training gamma",
-            "metric_correction": "Earlier PPO runs omitted evaluation gamma and therefore stored gamma=1 discounted_returns equal to undiscounted returns. Earlier artifacts remain unchanged; their undiscounted returns remain valid.",
+            "return_metrics": "initial_mean and loaded_final_mean are aliases of the corresponding undiscounted means. Discounted means use the training gamma.",
             "selection": "Final fixed-budget checkpoint only; no tuning for superiority",
             "optimization_metrics": OPTIMIZATION_METRICS,
             "optimization_metric_timing": "Before each minibatch optimizer step; saved columns follow optimization_metric_names",

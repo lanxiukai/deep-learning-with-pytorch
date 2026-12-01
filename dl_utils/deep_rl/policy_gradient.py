@@ -48,12 +48,12 @@ def update_policy_gradient(
 def train_reinforce_episode(
     env, seed, actor, value, optimizers, *, gamma, value_fit_steps
 ):
-    """Take one policy step per episode using returns and an optional value baseline."""
-    states, actions, rewards, _, terminated, _ = collect_fragment(
+    """Take one policy step using capped episode returns and an optional baseline."""
+    states, actions, rewards, _, _, _ = collect_fragment(
         env, env.reset(seed), actor, max_steps=None
     )
-    if not terminated:
-        raise ValueError("Full-return REINFORCE requires a complete episode.")
+    # A physical failure or the time limit completes the capped score, so the
+    # Monte Carlo return uses only the rewards collected within that episode.
     returns = discounted_returns(rewards, gamma)
     actor_loss, value_losses = update_policy_gradient(
         actor,

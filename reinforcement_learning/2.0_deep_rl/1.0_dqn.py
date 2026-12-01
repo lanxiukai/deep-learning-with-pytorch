@@ -1,11 +1,11 @@
-"""Train and evaluate DQN with uniform replay and a target network."""
+"""Train DQN on CartPole-v1 with uniform replay and a target network."""
 
 import numpy as np
 import torch
 from tqdm import tqdm
 
 from dl_utils.deep_rl.dqn import make_target, train_dqn_phase
-from dl_utils.deep_rl.environments import DiscreteBalance
+from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
     greedy_discrete,
@@ -22,7 +22,7 @@ OUTPUT_DIR = PROJECT_ROOT / "output/rl/deep_rl/dqn"
 SEEDS = (7, 19)
 TRAIN_STEPS = 6000
 RESUME_STEPS = 128
-HORIZON = 80
+MAX_EPISODE_STEPS = CartPole.default_max_episode_steps
 HIDDEN_DIM = 64
 GAMMA = 0.98
 LEARNING_RATE = 1e-3
@@ -36,12 +36,10 @@ EVALUATION_EPISODES = 10
 
 
 def new_objects():
-    online = DiscreteQ(
-        DiscreteBalance.observation_dim, DiscreteBalance.num_actions, HIDDEN_DIM
-    )
+    online = DiscreteQ(CartPole.observation_dim, CartPole.num_actions, HIDDEN_DIM)
     models = {"online": online, "target": make_target(online)}
     optimizers = {"q": torch.optim.Adam(online.parameters(), lr=LEARNING_RATE)}
-    replay = ReplayBuffer(REPLAY_CAPACITY, DiscreteBalance.observation_dim)
+    replay = ReplayBuffer(REPLAY_CAPACITY, CartPole.observation_dim)
     return models, optimizers, replay
 
 
@@ -50,10 +48,11 @@ def main():
     output = create_run(
         OUTPUT_DIR,
         {
+            "environment": CartPole.env_id,
             "seeds": SEEDS,
             "train_steps": TRAIN_STEPS,
             "resume_steps": RESUME_STEPS,
-            "horizon": HORIZON,
+            "max_episode_steps": MAX_EPISODE_STEPS,
             "hidden_dim": HIDDEN_DIM,
             "gamma": GAMMA,
             "lr": LEARNING_RATE,
@@ -69,7 +68,7 @@ def main():
     )
 
     def factory():
-        return DiscreteBalance(HORIZON)
+        return CartPole(max_episode_steps=MAX_EPISODE_STEPS)
 
     records, scores = [], []
     for seed in tqdm(SEEDS, desc="DQN", unit="run"):
@@ -86,12 +85,13 @@ def main():
         counters = {
             "environment_steps": 0,
             "episodes": 0,
+            "collector_cutoffs": 0,
             "updates": 0,
             "target_copies": 1,
         }
         run_dir = output / f"seed{seed}"
         run_dir.mkdir()
-        all_rewards, all_losses = [], []
+        training_returns, all_losses = [], []
         updates_before = 0
         for filename, steps in (
             ("training.pth", TRAIN_STEPS),
@@ -99,7 +99,7 @@ def main():
         ):
             models["online"].train()
             updates_before = counters["updates"]
-            rewards, losses = train_dqn_phase(
+            episode_returns, losses = train_dqn_phase(
                 factory,
                 models["online"],
                 models["target"],
@@ -116,7 +116,7 @@ def main():
                 target_interval=TARGET_INTERVAL,
                 epsilon_decay_steps=EPSILON_DECAY_STEPS,
             )
-            all_rewards.extend(rewards)
+            training_returns.extend(episode_returns)
             all_losses.extend(losses)
             path = run_dir / filename
             save_checkpoint(
@@ -151,7 +151,7 @@ def main():
         np.savez_compressed(
             run_dir / "records.npz",
             allow_pickle=False,
-            rewards=all_rewards,
+            training_returns=training_returns,
             losses=all_losses,
             **{f"initial_{k}": v for k, v in initial.items()},
             **{f"final_{k}": v for k, v in final.items()},

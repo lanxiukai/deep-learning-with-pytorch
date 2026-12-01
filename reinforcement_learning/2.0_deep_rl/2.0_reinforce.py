@@ -1,4 +1,4 @@
-"""Compare full-return REINFORCE with and without a learned state-value baseline."""
+"""Compare REINFORCE with and without a learned baseline on CartPole-v1."""
 
 from functools import partial
 
@@ -27,7 +27,10 @@ def main():
         title="REINFORCE with and without a learned baseline",
         options={
             "value_fit_steps": VALUE_FIT_STEPS,
-            "actor_weights": "Discount each full return by gamma^t after subtracting the optional pre-update baseline.",
+            "actor_weights": (
+                "Weight each return-to-go from the capped episode by gamma^t after subtracting "
+                "the optional pre-update baseline."
+            ),
         },
     )
 

@@ -1,4 +1,4 @@
-"""Compare episodic policy updates on DiscreteBalance with matched training budgets."""
+"""Compare episodic policy updates on CartPole-v1 with matched episode budgets."""
 
 import time
 from collections.abc import Callable
@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from dl_utils.deep_rl.environments import DiscreteBalance
+from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
     greedy_discrete,
@@ -27,7 +27,7 @@ class PolicyExperiment:
     seeds: tuple[int, ...] = (7, 19)
     episodes: int = 150
     resume_episodes: int = 4
-    horizon: int = 80
+    max_episode_steps: int = CartPole.default_max_episode_steps
     hidden_dim: int = 64
     gamma: float = 0.98
     actor_lr: float = 5e-4
@@ -43,12 +43,12 @@ class PolicyMethod:
 
 def _new_objects(settings, use_value):
     actor = CategoricalActor(
-        DiscreteBalance.observation_dim,
-        DiscreteBalance.num_actions,
+        CartPole.observation_dim,
+        CartPole.num_actions,
         settings.hidden_dim,
     )
     value = (
-        ValueNetwork(DiscreteBalance.observation_dim, settings.hidden_dim)
+        ValueNetwork(CartPole.observation_dim, settings.hidden_dim)
         if use_value
         else None
     )
@@ -64,7 +64,7 @@ def _run_seed(output, name, method, seed, settings):
     started = time.perf_counter()
     torch.manual_seed(seed)
     actor, value, models, optimizers = _new_objects(settings, method.use_value)
-    factory = partial(DiscreteBalance, horizon=settings.horizon)
+    factory = partial(CartPole, max_episode_steps=settings.max_episode_steps)
     evaluation_seeds = np.arange(settings.evaluation_episodes) + seed * 100
     initial = evaluate_policy(
         factory, greedy_discrete(actor), evaluation_seeds + 800000, gamma=settings.gamma
@@ -158,7 +158,12 @@ def run_policy_experiment(
     torch.set_num_threads(1)
     output = create_run(
         output_dir,
-        {**asdict(settings), "methods": list(methods), **options},
+        {
+            **asdict(settings),
+            "environment": CartPole.env_id,
+            "methods": list(methods),
+            **options,
+        },
         project_root=infer_project_root(),
     )
     histories, scores = {k: [] for k in methods}, {k: [] for k in methods}
