@@ -11,7 +11,16 @@ from dl_utils.deep_rl.policy_gradient import train_reinforce_episode
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/reinforce"
-EXPERIMENT = PolicyExperiment()
+EXPERIMENT = PolicyExperiment(
+    seed=7,
+    episodes=150,
+    max_episode_steps=CartPole.default_max_episode_steps,
+    hidden_dim=64,
+    gamma=0.98,
+    actor_lr=5e-4,
+    evaluation_interval=25,  # Completed training episodes.
+    evaluation_seeds=range(900_000, 900_100),
+)
 
 
 def make_trainer(settings):

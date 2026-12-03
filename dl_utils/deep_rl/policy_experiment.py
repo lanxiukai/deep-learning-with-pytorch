@@ -20,15 +20,14 @@ from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
 
 @dataclass(frozen=True)
 class PolicyExperiment:
-    seed: int = 7
-    episodes: int = 150
-    evaluation_interval: int = 25  # Complete training episodes.
-    evaluation_seeds: range = range(900_000, 900_100)
-    max_episode_steps: int = CartPole.default_max_episode_steps
-    hidden_dim: int = 64
-    gamma: float = 0.98
-    actor_lr: float = 5e-4
-    value_lr: float = 1e-3
+    seed: int
+    episodes: int
+    evaluation_interval: int
+    evaluation_seeds: range
+    max_episode_steps: int
+    hidden_dim: int
+    gamma: float
+    actor_lr: float
 
 
 def make_policy_networks(hidden_dim, actor_lr, value_lr):
