@@ -62,32 +62,35 @@ def greedy_discrete(model):
 @torch.no_grad()
 def evaluate_policy(env_factory, action_fn, seeds, *, gamma=1.0):
     """Evaluate complete seeded episodes in independent environments."""
+    # One scalar per episode in each list.
     records = {
         name: []
         for name in (
-            "returns",
-            "discounted_returns",
-            "lengths",
-            "terminated",
-            "truncated",
+            "returns",  # Undiscounted reward sum.
+            "discounted_returns",  # Discounted return from the episode start.
+            "lengths",  # Number of environment steps.
+            "terminated",  # Termination flag at the last step.
+            "truncated",  # Truncation flag at the last step.
         )
     }
     for seed in seeds:
         env = env_factory()
-        observation = env.reset(int(seed))
+        observation = env.reset(int(seed))  # CartPole observation (4,).
         total, discounted, length = 0.0, 0.0, 0
         while True:
             action = action_fn(observation)
             observation, reward, terminated, truncated, _ = env.step(action)
             total += reward
-            discounted += gamma**length * reward
+            discounted += gamma**length * reward  # length = t, reward = R_{t+1}.
             length += 1
             if terminated or truncated:
                 break
+        # Match the episode statistics to the keys in insertion order.
         for name, value in zip(
             records, (total, discounted, length, terminated, truncated)
         ):
             records[name].append(value)
+    # Arrays (E,) in seed order, E = number of evaluation episodes.
     return {name: np.asarray(values) for name, values in records.items()}
 
 
