@@ -204,3 +204,25 @@ def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     transitions, terminal = _move_transitions(next_states, [goal])
     move_rewards = np.where(falls, -100.0, -1.0)
     return _from_expected_rewards(transitions, move_rewards, terminal, start)
+
+
+def dyna_maze() -> TabularMDP:
+    """Fixed-start maze. Walls block movement and entering the goal pays +1."""
+    layout = (
+        ".......#G",
+        "..#....#.",
+        "S.#....#.",
+        "..#......",
+        ".....#...",
+        ".........",
+    )
+    board = "".join(layout)
+    walls = np.array(list(board)) == "#"
+    states = np.arange(len(board))[:, None]
+    targets = _grid_successors(len(layout), len(layout[0]))
+    successors = np.where(walls[states] | walls[targets], states, targets)
+    goal = board.index("G")
+    transitions, terminal = _move_transitions(successors, [goal])
+    return _from_expected_rewards(
+        transitions, successors == goal, terminal, board.index("S")
+    )

@@ -24,6 +24,7 @@ Archived `a2c` denotes one-step AC. Archived `a2c_sync` denotes synchronous mult
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/3.0_mc_control.py
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.0_td_prediction.py
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_tabular_control.py
+uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.2_dyna_q.py
 uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/1.0_dqn.py
 uv run --locked --no-sync python reinforcement_learning/3.0_search_and_self_play/3.0_alphago_zero.py --size 5
 ```
