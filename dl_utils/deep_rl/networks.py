@@ -4,13 +4,13 @@ import torch
 from torch import nn
 
 
-def mlp(input_dim, output_dim, hidden_dim=64):
+def mlp(input_dim, output_dim, hidden_dim=64, *, bias=True):
     return nn.Sequential(
-        nn.Linear(input_dim, hidden_dim),
+        nn.Linear(input_dim, hidden_dim, bias=bias),
         nn.Tanh(),
-        nn.Linear(hidden_dim, hidden_dim),
+        nn.Linear(hidden_dim, hidden_dim, bias=bias),
         nn.Tanh(),
-        nn.Linear(hidden_dim, output_dim),
+        nn.Linear(hidden_dim, output_dim, bias=bias),
     )
 
 
@@ -35,11 +35,24 @@ class DiscreteQ(nn.Module):
 
 
 class CategoricalActor(nn.Module):
-    def __init__(self, observation_dim, num_actions, hidden_dim=64):
+    def __init__(
+        self,
+        observation_dim,
+        num_actions,
+        hidden_dim=64,
+        *,
+        bias=True,
+        input_scale=None,
+    ):
         super().__init__()
-        self.net = mlp(observation_dim, num_actions, hidden_dim)
+        self.net = mlp(observation_dim, num_actions, hidden_dim, bias=bias)
+        if input_scale is not None:
+            input_scale = torch.as_tensor(input_scale, dtype=torch.float32)
+        self.register_buffer("input_scale", input_scale)
 
     def forward(self, observations):
+        if self.input_scale is not None:
+            observations = observations * self.input_scale
         return self.net(observations)
 
     def distribution(self, observations):

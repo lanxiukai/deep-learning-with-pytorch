@@ -68,6 +68,11 @@ def run_policy_experiment(
         folder.mkdir()
         save_policy_losses(folder, actor_losses, value_losses, title=name)
         save_cartpole_trajectory(folder, factory(), actor, evaluation_seeds, returns)
+        full_scores = (returns == max_episode_steps).sum()
+        print(
+            f"{name}: final greedy mean return {returns.mean():.2f}, "
+            f"{full_scores}/{len(returns)} episodes scored {max_episode_steps}."
+        )
     save_experiment_curve(
         output,
         "evaluation",
