@@ -52,7 +52,8 @@ def greedy_discrete(model):
     @torch.no_grad()
     def action(observation):
         # D = observation_dim, A = num_actions.
-        # observation (D,) -> model input (1, D) -> action scores (1, A).
+        # observation (D,) -> model input (1, D) -> per-action scores (1, A).
+        # DiscreteQ outputs action values, and CategoricalActor outputs policy logits.
         # Argmax over actions gives an index (1,), extracted as a Python int.
         return int(model(torch.as_tensor(observation)[None]).argmax(dim=-1).item())
 
