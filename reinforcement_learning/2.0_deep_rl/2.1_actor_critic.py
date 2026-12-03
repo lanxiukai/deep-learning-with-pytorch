@@ -4,7 +4,6 @@ from functools import partial
 
 from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.policy_experiment import (
-    PolicyExperiment,
     make_policy_networks,
     run_policy_experiment,
 )
@@ -12,24 +11,20 @@ from dl_utils.deep_rl.policy_gradient import train_actor_critic_episode
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/actor_critic"
-EXPERIMENT = PolicyExperiment(
-    seed=7,
-    episodes=150,
-    max_episode_steps=CartPole.default_max_episode_steps,
-    hidden_dim=64,
-    gamma=0.98,
-    actor_lr=5e-4,
-    evaluation_interval=25,  # Completed training episodes.
-    evaluation_seeds=range(900_000, 900_100),
-)
+SEED = 7
+TRAIN_EPISODES = 150
+MAX_EPISODE_STEPS = CartPole.default_max_episode_steps
+HIDDEN_DIM = 64
+GAMMA = 0.98
+ACTOR_LR = 5e-4
 VALUE_LR = 1e-3
 ROLLOUT_STEPS = 5
+EVALUATION_INTERVAL = 25  # Completed training episodes.
+EVALUATION_SEEDS = range(900_000, 900_100)
 
 
-def make_trainer(settings, *, rollout_steps):
-    actor, value, optimizers = make_policy_networks(
-        settings.hidden_dim, settings.actor_lr, VALUE_LR
-    )
+def make_trainer(*, rollout_steps):
+    actor, value, optimizers = make_policy_networks(HIDDEN_DIM, ACTOR_LR, VALUE_LR)
     return actor, partial(
         train_actor_critic_episode,
         actor=actor,
@@ -42,11 +37,16 @@ def make_trainer(settings, *, rollout_steps):
 def main():
     return run_policy_experiment(
         OUTPUT_DIR,
-        EXPERIMENT,
         {
             "ac_one_step": partial(make_trainer, rollout_steps=1),
             "ac_multistep": partial(make_trainer, rollout_steps=ROLLOUT_STEPS),
         },
+        seed=SEED,
+        episodes=TRAIN_EPISODES,
+        max_episode_steps=MAX_EPISODE_STEPS,
+        gamma=GAMMA,
+        evaluation_interval=EVALUATION_INTERVAL,
+        evaluation_seeds=EVALUATION_SEEDS,
         title="One-step and multistep actor–critic",
     )
 

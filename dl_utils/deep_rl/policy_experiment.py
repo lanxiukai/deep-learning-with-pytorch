@@ -1,7 +1,6 @@
 """Compare episodic policy updates on CartPole-v1 with matched episode budgets."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import partial
 
 import torch
@@ -18,18 +17,6 @@ from dl_utils.deep_rl.experiment_support import (
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
 
 
-@dataclass(frozen=True)
-class PolicyExperiment:
-    seed: int
-    episodes: int
-    evaluation_interval: int
-    evaluation_seeds: range
-    max_episode_steps: int
-    hidden_dim: int
-    gamma: float
-    actor_lr: float
-
-
 def make_policy_networks(hidden_dim, actor_lr, value_lr):
     actor = CategoricalActor(CartPole.observation_dim, CartPole.num_actions, hidden_dim)
     value = ValueNetwork(CartPole.observation_dim, hidden_dim)
@@ -41,44 +28,46 @@ def make_policy_networks(hidden_dim, actor_lr, value_lr):
 
 
 def run_policy_experiment(
-    output, settings: PolicyExperiment, methods: dict[str, Callable], *, title
+    output,
+    methods: dict[str, Callable],
+    *,
+    seed,
+    episodes,
+    max_episode_steps,
+    gamma,
+    evaluation_interval,
+    evaluation_seeds,
+    title,
 ):
     torch.set_num_threads(1)
-    factory = partial(CartPole, max_episode_steps=settings.max_episode_steps)
+    factory = partial(CartPole, max_episode_steps=max_episode_steps)
     reset_experiment_dir(output)
-    milestones = [
-        *range(0, settings.episodes, settings.evaluation_interval),
-        settings.episodes,
-    ]
+    milestones = [*range(0, episodes, evaluation_interval), episodes]
     scores, training_returns = {}, {}
     for name, make_trainer in methods.items():
-        torch.manual_seed(settings.seed)
-        actor, train_episode = make_trainer(settings)
-        returns = evaluate_greedy_returns(factory, actor, settings.evaluation_seeds)
+        torch.manual_seed(seed)
+        actor, train_episode = make_trainer()
+        returns = evaluate_greedy_returns(factory, actor, evaluation_seeds)
         scores[name] = [float(returns.mean())]
         training_returns[name] = []
         actor_losses, value_losses = [], []
         env = factory()
-        for episode in trange(1, settings.episodes + 1, desc=name, unit="episode"):
+        for episode in trange(1, episodes + 1, desc=name, unit="episode"):
             score, _, actor_batch, value_batch = train_episode(
                 env,
-                settings.seed * 10000 + episode - 1,
-                gamma=settings.gamma,
+                seed * 10000 + episode - 1,
+                gamma=gamma,
             )
             training_returns[name].append(score)
             actor_losses.extend(actor_batch)
             value_losses.extend(value_batch)
             if episode in milestones:
-                returns = evaluate_greedy_returns(
-                    factory, actor, settings.evaluation_seeds
-                )
+                returns = evaluate_greedy_returns(factory, actor, evaluation_seeds)
                 scores[name].append(float(returns.mean()))
         folder = output / name
         folder.mkdir()
         save_policy_losses(folder, actor_losses, value_losses, title=name)
-        save_cartpole_trajectory(
-            folder, factory(), actor, settings.evaluation_seeds, returns
-        )
+        save_cartpole_trajectory(folder, factory(), actor, evaluation_seeds, returns)
     save_experiment_curve(
         output,
         "evaluation",
@@ -91,7 +80,7 @@ def run_policy_experiment(
     save_experiment_curve(
         output,
         "training",
-        range(1, settings.episodes + 1),
+        range(1, episodes + 1),
         training_returns,
         xlabel="Training episode",
         ylabel="Sampled episode return",
