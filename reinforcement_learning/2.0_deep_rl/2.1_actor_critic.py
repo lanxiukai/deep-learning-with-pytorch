@@ -47,7 +47,7 @@ def main():
         gamma=GAMMA,
         evaluation_interval=EVALUATION_INTERVAL,
         evaluation_seeds=EVALUATION_SEEDS,
-        title="One-step and multistep actor–critic",
+        title="One-step and multistep actor-critic",
     )
 
 

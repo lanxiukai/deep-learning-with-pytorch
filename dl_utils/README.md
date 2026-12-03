@@ -12,7 +12,7 @@
 
 ## Deep reinforcement learning
 
-[DQN](deep_rl/dqn.py) · [REINFORCE and Actor–Critic](deep_rl/policy_gradient.py) · [GAE and PPO](deep_rl/ppo.py)
+[DQN](deep_rl/dqn.py) · [REINFORCE and Actor-Critic](deep_rl/policy_gradient.py) · [GAE and PPO](deep_rl/ppo.py)
 
 [CartPole-v1](deep_rl/environments.py) · [Networks](deep_rl/networks.py) · [Replay and trajectory sampling](deep_rl/sampling.py) · [Evaluation and trajectories](deep_rl/experiment_support.py) · [Episodic policy experiments](deep_rl/policy_experiment.py)
 
