@@ -4,7 +4,7 @@ from functools import partial
 
 from dl_utils.deep_rl.policy_experiment import (
     PolicyExperiment,
-    PolicyMethod,
+    make_policy_networks,
     run_policy_experiment,
 )
 from dl_utils.deep_rl.policy_gradient import train_actor_critic_episode
@@ -15,17 +15,26 @@ EXPERIMENT = PolicyExperiment()
 ROLLOUT_STEPS = 5
 
 
+def make_trainer(settings, *, rollout_steps):
+    actor, value, optimizers = make_policy_networks(
+        settings.hidden_dim, settings.actor_lr, settings.value_lr
+    )
+    return actor, partial(
+        train_actor_critic_episode,
+        actor=actor,
+        value=value,
+        optimizers=optimizers,
+        rollout_steps=rollout_steps,
+    )
+
+
 def main():
     return run_policy_experiment(
         OUTPUT_DIR,
         EXPERIMENT,
         {
-            "ac_one_step": PolicyMethod(
-                partial(train_actor_critic_episode, rollout_steps=1)
-            ),
-            "ac_multistep": PolicyMethod(
-                partial(train_actor_critic_episode, rollout_steps=ROLLOUT_STEPS)
-            ),
+            "ac_one_step": partial(make_trainer, rollout_steps=1),
+            "ac_multistep": partial(make_trainer, rollout_steps=ROLLOUT_STEPS),
         },
         title="One-step and multistep actor–critic",
     )

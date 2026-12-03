@@ -1,30 +1,33 @@
-"""Compare REINFORCE with and without a learned baseline on CartPole-v1."""
+"""Train a CartPole-v1 policy with Monte Carlo returns and per-step SGD."""
 
 from functools import partial
 
-from dl_utils.deep_rl.policy_experiment import (
-    PolicyExperiment,
-    PolicyMethod,
-    run_policy_experiment,
-)
+import torch
+
+from dl_utils.deep_rl.environments import CartPole
+from dl_utils.deep_rl.networks import CategoricalActor
+from dl_utils.deep_rl.policy_experiment import PolicyExperiment, run_policy_experiment
 from dl_utils.deep_rl.policy_gradient import train_reinforce_episode
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/reinforce"
 EXPERIMENT = PolicyExperiment()
-VALUE_FIT_STEPS = 5
+
+
+def make_trainer(settings):
+    actor = CategoricalActor(
+        CartPole.observation_dim, CartPole.num_actions, settings.hidden_dim
+    )
+    optimizer = torch.optim.SGD(actor.parameters(), lr=settings.actor_lr)
+    return actor, partial(train_reinforce_episode, actor=actor, optimizer=optimizer)
 
 
 def main():
-    train = partial(train_reinforce_episode, value_fit_steps=VALUE_FIT_STEPS)
     return run_policy_experiment(
         OUTPUT_DIR,
         EXPERIMENT,
-        {
-            "reinforce": PolicyMethod(train, use_value=False),
-            "reinforce_baseline": PolicyMethod(train),
-        },
-        title="REINFORCE with and without a learned baseline",
+        {"reinforce": make_trainer},
+        title="REINFORCE on CartPole-v1",
     )
 
 
