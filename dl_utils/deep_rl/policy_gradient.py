@@ -1,4 +1,4 @@
-"""Monte Carlo REINFORCE and one-step or multistep actor–critic."""
+"""Monte Carlo REINFORCE and one-step or multistep actor-critic."""
 
 import numpy as np
 import torch

@@ -1,4 +1,4 @@
-"""Compare one-step and multistep actor–critic updates on CartPole-v1."""
+"""Compare one-step and multistep actor-critic updates on CartPole-v1."""
 
 from functools import partial
 
