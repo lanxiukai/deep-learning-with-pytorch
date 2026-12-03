@@ -38,6 +38,6 @@ The [DQN](reinforcement_learning/2.0_deep_rl/1.0_dqn.py), [REINFORCE](reinforcem
 
 ## Modern visual generation
 
-Prepare the [AFHQv2 cache](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation). Each [training script](visual_generation/4.0_modern_visual_generation/) lists its required weights. FID/KID requires `uv sync --locked --extra diffusion`. Class accuracy requires the [category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py).
+Prepare the [AFHQv2 cache](tool_scripts/README.md#afhqv2-for-diffusion-and-modern-generation) and train the [KL autoencoder](visual_generation/4.0_modern_visual_generation/1.0_kl_autoencoder.py). [LDM](visual_generation/4.0_modern_visual_generation/1.2_latent_diffusion.py), [DiT](visual_generation/4.0_modern_visual_generation/3.0_dit.py) and [SiT](visual_generation/4.0_modern_visual_generation/4.0_sit.py) use its frozen latents. FID/KID requires `uv sync --locked --extra diffusion`. Class accuracy requires the [category evaluator](visual_generation/3.0_diffusion_model/4.1_class_evaluator.py).
 
-Use `latest.pth` for inference. Resume with `RESUME_FROM` set to `training.pth` and `EPOCHS` set to the total. Keep paired codecs or teachers with the run.
+Use `latest.pth` for inference and keep each generator's paired `codec.pth`. Resume with `RESUME_FROM` set to `training.pth` and `EPOCHS` set to the total.

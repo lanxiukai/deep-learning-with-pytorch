@@ -30,7 +30,6 @@ from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 # Paths and data
-CLASS_CONDITIONAL = True
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/dit"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
@@ -52,9 +51,6 @@ NUM_DIFFUSION_STEPS = 1000
 BETA_START = 1e-4
 BETA_END = 0.02
 VARIANCE_WEIGHT = 0.001
-# Retrain each position/normalization variant in a separate OUTPUT_DIR.
-USE_ROPE = False
-QK_NORM = False
 
 
 def main():
@@ -68,9 +64,7 @@ def main():
         image_size=codec.latent_size,
         in_channels=codec.latent_channels,
         out_channels=2 * codec.latent_channels,
-        num_classes=NUM_CLASSES if CLASS_CONDITIONAL else None,
-        use_rope=USE_ROPE,
-        qk_norm=QK_NORM,
+        num_classes=NUM_CLASSES,
     ).to(device)
     validate_latent_codec(model, codec)
     diffusion = LearnedVarianceDiffusion(
@@ -90,7 +84,7 @@ def main():
         "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
         "num_workers": NUM_WORKERS,
         "task": "dit",
-        "conditional": CLASS_CONDITIONAL,
+        "conditional": True,
         "seed": SEED,
         "batch_size": BATCH_SIZE,
         "model": model.config(),
@@ -101,7 +95,7 @@ def main():
         },
         "ema_decay": EMA_DECAY,
         "horizontal_flip": HORIZONTAL_FLIP,
-        "label_dropout": LABEL_DROPOUT if CLASS_CONDITIONAL else 0.0,
+        "label_dropout": LABEL_DROPOUT,
         "objective": "epsilon_mse+learned_range_variational",
         "time_condition": "integer diffusion index",
         "diffusion": {
@@ -146,12 +140,8 @@ def main():
                 images, labels = images.to(device), labels.to(device)
                 with torch.no_grad():
                     clean = codec.encode_latent(images, latent_scale=scale)
-                labels = (
-                    drop_class_labels(
-                        labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
-                    )
-                    if CLASS_CONDITIONAL
-                    else None
+                labels = drop_class_labels(
+                    labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
                 time = torch.randint(diffusion.num_steps, (len(clean),), device=device)
                 losses = diffusion.training_losses(

@@ -17,7 +17,6 @@ from dl_utils.diffusion import checkpoints as checkpoint_io
 from dl_utils.diffusion.checkpoints import load_codec, save_model, snapshot_checkpoint
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.ddpm import drop_class_labels
-from dl_utils.diffusion.flow_matching import sample_flow_times
 from dl_utils.diffusion.reporting import update_time_bins
 from dl_utils.diffusion.training import TrainingRun
 from dl_utils.diffusion.transformer import (
@@ -53,10 +52,6 @@ MODEL_CONFIG: TransformerBackboneConfig = {
 
 # Algorithm configuration
 LABEL_DROPOUT = 0.1
-TIME_DISTRIBUTION = "uniform"  # Or "logit_normal"; changes the objective density.
-TIME_MEAN = 0.0
-TIME_STD = 1.0
-TIME_SHIFT = 1.0  # Rational shift of sampled times, not a path reparameterization.
 TIME_EMBEDDING_SCALE = 1000.0
 
 
@@ -86,10 +81,10 @@ def main():
         "path": "linear_data_to_noise",
         "prediction": "velocity_noise_minus_data",
         "time_sampling": {
-            "distribution": TIME_DISTRIBUTION,
-            "mean": TIME_MEAN,
-            "std": TIME_STD,
-            "shift": TIME_SHIFT,
+            "distribution": "uniform",
+            "mean": 0.0,
+            "std": 1.0,
+            "shift": 1.0,
             "importance_weighting": False,
         },
         "time_embedding_scale": TIME_EMBEDDING_SCALE,
@@ -144,14 +139,7 @@ def main():
                 labels = drop_class_labels(
                     labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
-                time = sample_flow_times(
-                    len(clean),
-                    device=device,
-                    distribution=TIME_DISTRIBUTION,
-                    mean=TIME_MEAN,
-                    std=TIME_STD,
-                    shift=TIME_SHIFT,
-                )
+                time = torch.rand(len(clean), device=device)
                 noise = torch.randn_like(clean)
                 t = time[:, None, None, None]
                 state = (1 - t) * clean + t * noise

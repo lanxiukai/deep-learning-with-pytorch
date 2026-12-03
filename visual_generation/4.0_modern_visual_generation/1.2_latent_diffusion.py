@@ -1,12 +1,10 @@
-"""Train independent unconditional or class-conditional latent diffusion.
+"""Train a class-conditional diffusion U-Net on scaled KL latents.
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 31.801 M total parameters (denoiser only).
 
-Train each CLASS_CONDITIONAL setting in a separate output directory. A CFG null
-branch does not replace the independently trained unconditional baseline. Keep
-the frozen codec.pth stored with the generator. Select it when resuming if the
-original CODEC_CHECKPOINT has changed; evaluation checks its exact identity.
+Train 1.0_kl_autoencoder.py first. Keep the frozen codec.pth with the generator
+and select it when resuming if the original CODEC_CHECKPOINT has changed.
 """
 
 import copy
@@ -33,13 +31,8 @@ from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
 
 # Paths and data
-CLASS_CONDITIONAL = True
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
-OUTPUT_DIR = infer_project_root() / (
-    "output/diffusion/ldm"
-    if CLASS_CONDITIONAL
-    else "output/diffusion/ldm_unconditional"
-)
+OUTPUT_DIR = infer_project_root() / "output/diffusion/ldm"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
 BATCH_SIZE = 16
 NUM_WORKERS = 4
@@ -70,7 +63,7 @@ def main():
     model = TimeConditionedUNet(
         image_size=codec.latent_size,
         in_channels=codec.latent_channels,
-        num_classes=NUM_CLASSES if CLASS_CONDITIONAL else None,
+        num_classes=NUM_CLASSES,
         class_conditioning="cross_attention",
     ).to(device)
     validate_latent_codec(model, codec)
@@ -91,7 +84,7 @@ def main():
         "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
         "num_workers": NUM_WORKERS,
         "task": "ldm",
-        "conditional": CLASS_CONDITIONAL,
+        "conditional": True,
         "seed": SEED,
         "batch_size": BATCH_SIZE,
         "model": model.config(),
@@ -102,7 +95,7 @@ def main():
         },
         "ema_decay": EMA_DECAY,
         "horizontal_flip": HORIZONTAL_FLIP,
-        "label_dropout": LABEL_DROPOUT if CLASS_CONDITIONAL else 0.0,
+        "label_dropout": LABEL_DROPOUT,
         "objective": "epsilon_mse",
         "time_condition": "integer diffusion index",
         "diffusion": {
@@ -144,12 +137,8 @@ def main():
                 images, labels = images.to(device), labels.to(device)
                 with torch.no_grad():
                     clean = codec.encode_latent(images, latent_scale=scale)
-                labels = (
-                    drop_class_labels(
-                        labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
-                    )
-                    if CLASS_CONDITIONAL
-                    else None
+                labels = drop_class_labels(
+                    labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
                 time = torch.randint(diffusion.num_steps, (len(clean),), device=device)
                 noise = torch.randn_like(clean)

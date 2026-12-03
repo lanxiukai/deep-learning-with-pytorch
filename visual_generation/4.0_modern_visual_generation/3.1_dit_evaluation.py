@@ -1,9 +1,8 @@
-"""Sample dit in the frozen codec space and evaluate decoded RGB images.
+"""Sample DiT in the frozen codec space and evaluate decoded RGB images.
 
 Run 3.0_dit.py first. The sibling codec.pth is selected automatically;
 an explicit CODEC_CHECKPOINT override must match the training codec exactly.
-Train CLASS_EVALUATOR first with classifiers.train_evaluator(),
-passing the training configuration from the caller.
+Set CLASS_EVALUATOR to a trained classifier to measure class accuracy.
 """
 
 import torch
@@ -47,14 +46,11 @@ def main():
         expected=state["codec_reference"],
     )
     validate_latent_codec(model, codec)
-    conditional = state["algorithm"]["conditional"]
-    if not conditional and GUIDANCE != 1.0:
-        raise ValueError(
-            "An independently trained unconditional model requires GUIDANCE=1."
-        )
+    if not state["algorithm"]["conditional"]:
+        raise ValueError("Expected a class-conditional DiT checkpoint.")
     scale = state["latent_scale"]
     evaluator = None
-    if conditional and CLASS_EVALUATOR is not None:
+    if CLASS_EVALUATOR is not None:
         evaluator, _ = load_model(CLASS_EVALUATOR, device)
     diffusion = LearnedVarianceDiffusion(**state["diffusion"]).to(device)
 
@@ -72,7 +68,7 @@ def main():
             steps=STEPS,
             method=METHOD,
             eta=ETA,
-            labels=labels if conditional else None,
+            labels=labels,
             guidance=GUIDANCE,
             clip_x0=None,
         )
@@ -91,7 +87,7 @@ def main():
         evaluator,
         seed=SEED,
         num_preview=NUM_PREVIEW,
-        conditional=conditional,
+        conditional=True,
         counted_models={"generator": model, "decoder": codec.decoder},
         metadata={
             "split": SPLIT,
@@ -103,7 +99,7 @@ def main():
                 "eta": ETA,
                 "guidance": GUIDANCE,
                 "latent_clip": None,
-                "variance_head_used": METHOD == "ddpm" and state["kind"] == "dit",
+                "variance_head_used": METHOD == "ddpm",
             },
             "training_algorithm": state["algorithm"],
         },

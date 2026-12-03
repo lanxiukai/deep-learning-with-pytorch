@@ -315,22 +315,17 @@ class GaussianDiffusion(nn.Module):
 # Optional CFG: drop training labels and combine predictions during sampling.
 
 
-def drop_class_labels(labels, *, num_classes, probability, return_mask=False):
+def drop_class_labels(labels, *, num_classes, probability):
     """Randomly replace class labels with the CFG null label during training.
 
     Input and output labels have shape (B,). The extra embedding at index
     num_classes represents the null condition; the input labels are unchanged.
     Each sample drops its label independently with the given probability.
-    With return_mask=True, return (condition_labels, drop_mask), where drop_mask
-    is a Boolean (B,) tensor identifying the labels selected by this call.
     """
     if not 0 <= probability <= 1:
         raise ValueError("Label-drop probability must be between 0 and 1.")
     drop_mask = torch.rand(len(labels), device=labels.device) < probability
-    condition_labels = labels.masked_fill(drop_mask, num_classes)
-    if return_mask:
-        return condition_labels, drop_mask
-    return condition_labels
+    return labels.masked_fill(drop_mask, num_classes)
 
 
 def guided_prediction(model, state, time_steps, labels, guidance):

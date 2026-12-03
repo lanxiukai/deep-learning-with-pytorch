@@ -1,9 +1,8 @@
-"""Sample sit in the frozen codec space and evaluate decoded RGB images.
+"""Generate SiT latents with Heun or Euler and evaluate decoded RGB images.
 
 Run 4.0_sit.py first. Evaluation defaults to its bundled codec.pth.
 An explicit CODEC_CHECKPOINT must match that snapshot; scale comes from CHECKPOINT.
-Train CLASS_EVALUATOR first with classifiers.train_evaluator(),
-passing the training configuration from the caller.
+Set CLASS_EVALUATOR to a trained classifier to measure class accuracy.
 """
 
 import torch
@@ -28,8 +27,6 @@ SPLIT = "validation"
 STEPS = 50
 SOLVER = "heun"
 GUIDANCE = 1.0
-SDE_DIFFUSION = 0.2
-SDE_ENDPOINT = 1e-3
 
 
 def main():
@@ -44,7 +41,9 @@ def main():
     scale = state["latent_scale"]
     recipe = state["algorithm"]
     time_scale = recipe["time_embedding_scale"]
-    evaluator, _ = load_model(CLASS_EVALUATOR, device)
+    evaluator = None
+    if CLASS_EVALUATOR is not None:
+        evaluator, _ = load_model(CLASS_EVALUATOR, device)
 
     def sample(count, labels):
         noise = torch.randn(
@@ -61,8 +60,6 @@ def main():
             steps=STEPS,
             solver=SOLVER,
             guidance=GUIDANCE,
-            sde_diffusion=SDE_DIFFUSION,
-            sde_endpoint=SDE_ENDPOINT,
             time_embedding_scale=time_scale,
         )
         return codec.decode_latent(latents, latent_scale=scale)
@@ -87,9 +84,6 @@ def main():
                 "solver": SOLVER,
                 "steps": STEPS,
                 "guidance": GUIDANCE,
-                "sde_diffusion": SDE_DIFFUSION,
-                "sde_endpoint": SDE_ENDPOINT,
-                "sde_final_step": "clean_prediction",
                 "time_embedding_scale": time_scale,
             },
             "codec_reference": state["codec_reference"],

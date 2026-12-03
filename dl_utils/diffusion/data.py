@@ -121,9 +121,3 @@ def low_resolution(images):
     return F.interpolate(
         images, scale_factor=0.5, mode="bicubic", align_corners=False, antialias=True
     )
-
-
-def upsample(low, size):
-    return F.interpolate(
-        low, size=size, mode="bicubic", align_corners=False, antialias=True
-    )

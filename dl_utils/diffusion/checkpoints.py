@@ -18,12 +18,8 @@ if TYPE_CHECKING:
 _CONSTRUCTORS = {
     "unet": ("unet", "TimeConditionedUNet"),
     "classifier": ("classifiers", "ImageClassifier"),
-    "edm": ("edm", "EDMPreconditioner"),
     "dit": ("transformer", "DiffusionTransformer"),
-    "imf": ("flow_matching", "ImprovedMeanFlow"),
     "autoencoder": ("kl_autoencoder", "KLPerceptualAutoencoder"),
-    "consistency": ("edm", "ConsistencyModel"),
-    "sr3": ("sr3", "SR3"),
 }
 
 
@@ -31,13 +27,6 @@ def build_model(kind, config):
     """Import only the model family needed by the checkpoint."""
     module, name = _CONSTRUCTORS[kind]
     constructor = getattr(import_module(f"dl_utils.diffusion.{module}"), name)
-    if kind == "edm":
-        from dl_utils.diffusion.unet import TimeConditionedUNet
-
-        return constructor(
-            TimeConditionedUNet(**config["network_config"]),
-            sigma_data=config["sigma_data"],
-        )
     return constructor(**config)
 
 
