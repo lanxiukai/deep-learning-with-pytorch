@@ -28,8 +28,6 @@ def train_actor_critic_episode(
     env, seed, actor, value, optimizers, *, gamma, rollout_steps
 ):
     """Update after each fragment, bootstrapping at nonterminal endpoints."""
-    if rollout_steps < 1:
-        raise ValueError("Each AC fragment needs at least one transition.")
     observation = env.reset(seed)
     length, score = 0, 0.0
     actor_losses, value_losses = [], []
@@ -46,8 +44,7 @@ def train_actor_critic_episode(
         targets = torch.as_tensor(returns, dtype=torch.float32)
         advantage = targets - value(batch).squeeze(-1)
         log_prob = actor.distribution(batch).log_prob(torch.as_tensor(actions))
-        times = torch.arange(length, length + len(actions))
-        actor_loss = (-(gamma**times) * advantage.detach() * log_prob).mean()
+        actor_loss = -(advantage.detach() * log_prob).mean()
         value_loss = 0.5 * advantage.square().mean()
 
         optimizers["actor"].zero_grad()

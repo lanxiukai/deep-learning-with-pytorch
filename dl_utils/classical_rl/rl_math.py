@@ -46,19 +46,19 @@ def epsilon_greedy_probabilities(values: NDArray, epsilon: float) -> NDArray:
 def discounted_returns(
     rewards: ArrayLike, gamma: float, *, tail_value: float = 0.0
 ) -> NDArray:
-    """Return every discounted suffix, with an explicit continuation boundary.
+    """Compute one discounted return per reward in the supplied segment.
 
-    Full-return Monte Carlo uses tail_value=0 only after true termination.
-    A finite nonterminal fragment may instead bootstrap a supplied tail value.
+    tail_value supplies G_T at s_T, the state reached after receiving R_T.
+    Use 0 when the return ends at s_T, or a value estimate V(s_T) to bootstrap.
     """
-    # T rewards, rewards[t] = R_{t+1} with t relative to the supplied window
+    # T = number of rewards. For local time t, rewards[t] = R_{t+1}.
     reward_array = np.asarray(rewards, dtype=float)  # (T,)
     targets = np.empty(len(reward_array))  # (T,), targets[t] = G_t
-    value = float(tail_value)  # G_T at the end of the input sequence
+    value = float(tail_value)  # First update uses G_{T-1} = R_T + gamma * G_T.
     for t in range(len(reward_array) - 1, -1, -1):  # t = T - 1, ..., 0
         value = reward_array[t] + gamma * value  # G_t = R_{t+1} + gamma * G_{t+1}
         targets[t] = value
-    return targets
+    return targets  # (T,)
 
 
 def max_value_difference(values: NDArray, other_values: NDArray) -> np.number | NDArray:
