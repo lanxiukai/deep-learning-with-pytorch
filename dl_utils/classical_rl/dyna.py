@@ -23,8 +23,9 @@ def train_dyna_q(
 ) -> NDArray:
     """Update Q in place and return the rewards from real environment steps.
 
-    Each run starts with an empty model. It retains the latest observed outcome
-    for each state-action pair across episodes. Planning samples pairs uniformly.
+    Each run starts with an unobserved model table shaped like Q. It retains the
+    latest outcome for each observed pair across episodes. Planning samples
+    observed pairs uniformly.
     """
 
     # Shared update for real and model transitions. q (S, A) [state, action].
@@ -37,9 +38,13 @@ def train_dyna_q(
         )
         q[pair] += alpha * (target - q[pair])  # Scalar Q(s, a).
 
-    # Latest real (next_state, reward, terminated) for each observed (s, a).
-    model: dict[tuple[int, int], tuple[int, float, bool]] = {}
-    seen_pairs = []  # One (s, a) per model key, in first-visit order.
+    num_states, num_actions = q.shape
+    unobserved = (None, None, None)
+    # model[s][a] stores the latest (next_state, reward, terminated).
+    model: list[list[tuple[int, float, bool] | tuple[None, None, None]]] = [
+        [unobserved] * num_actions for _ in range(num_states)
+    ]
+    seen_pairs = []  # Unique (s, a) pairs in first-visit order.
     rewards = np.empty(real_steps)  # (real_steps,), one reward per real step.
     state = mdp.start_state
     for step in range(real_steps):
@@ -49,13 +54,14 @@ def train_dyna_q(
         transition = mdp.sample(state, action, transition_rng)
         update_q(pair, transition)
 
-        if pair not in model:
+        if model[state][action] is unobserved:
             seen_pairs.append(pair)
-        model[pair] = transition
+        model[state][action] = transition
         # Sample seen pairs uniformly with replacement, using stored outcomes.
         for _ in range(planning_steps):
             sampled_pair = seen_pairs[planning_rng.integers(len(seen_pairs))]
-            update_q(sampled_pair, model[sampled_pair])
+            sampled_state, sampled_action = sampled_pair
+            update_q(sampled_pair, model[sampled_state][sampled_action])
 
         # Record the real reward and restart at mdp.start_state on termination.
         next_state, reward, terminated = transition
