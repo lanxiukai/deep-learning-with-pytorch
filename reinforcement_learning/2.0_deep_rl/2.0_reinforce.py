@@ -5,8 +5,10 @@ from functools import partial
 import torch
 
 from dl_utils.deep_rl.environments import CartPole
-from dl_utils.deep_rl.networks import CategoricalActor
-from dl_utils.deep_rl.policy_experiment import run_policy_experiment
+from dl_utils.deep_rl.policy_experiment import (
+    make_symmetric_cartpole_actor,
+    run_policy_experiment,
+)
 from dl_utils.deep_rl.policy_gradient import train_reinforce_episode
 from dl_utils.filesystem.project_root import infer_project_root
 
@@ -22,14 +24,7 @@ EVALUATION_SEEDS = range(900_000, 900_100)
 
 
 def make_trainer():
-    # A bias-free tanh policy swaps left and right probabilities for mirrored states.
-    actor = CategoricalActor(
-        CartPole.observation_dim,
-        CartPole.num_actions,
-        HIDDEN_DIM,
-        bias=False,
-        input_scale=(1 / CartPole.position_limit, 1.0, 1 / CartPole.angle_limit, 1.0),
-    )
+    actor = make_symmetric_cartpole_actor(HIDDEN_DIM)
     optimizer = torch.optim.SGD(actor.parameters(), lr=ACTOR_LR)
     return actor, partial(train_reinforce_episode, actor=actor, optimizer=optimizer)
 

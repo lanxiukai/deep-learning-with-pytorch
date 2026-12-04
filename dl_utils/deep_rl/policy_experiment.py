@@ -17,8 +17,24 @@ from dl_utils.deep_rl.experiment_support import (
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
 
 
-def make_policy_networks(hidden_dim, actor_lr, value_lr):
-    actor = CategoricalActor(CartPole.observation_dim, CartPole.num_actions, hidden_dim)
+def make_symmetric_cartpole_actor(hidden_dim):
+    """Scale position and pole angle and swap action probabilities for mirrored states."""
+    return CategoricalActor(
+        CartPole.observation_dim,
+        CartPole.num_actions,
+        hidden_dim,
+        bias=False,
+        input_scale=(1 / CartPole.position_limit, 1.0, 1 / CartPole.angle_limit, 1.0),
+    )
+
+
+def make_policy_networks(hidden_dim, actor_lr, value_lr, *, symmetric_actor=False):
+    if symmetric_actor:
+        actor = make_symmetric_cartpole_actor(hidden_dim)
+    else:
+        actor = CategoricalActor(
+            CartPole.observation_dim, CartPole.num_actions, hidden_dim
+        )
     value = ValueNetwork(CartPole.observation_dim, hidden_dim)
     optimizers = {
         "actor": torch.optim.Adam(actor.parameters(), lr=actor_lr),

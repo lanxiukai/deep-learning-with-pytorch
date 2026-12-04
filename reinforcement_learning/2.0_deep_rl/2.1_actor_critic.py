@@ -12,19 +12,21 @@ from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/actor_critic"
 SEED = 7
-TRAIN_EPISODES = 150
+TRAIN_EPISODES = 300
 MAX_EPISODE_STEPS = CartPole.default_max_episode_steps
-HIDDEN_DIM = 64
-GAMMA = 0.98
+HIDDEN_DIM = 16
+GAMMA = 0.99
 ACTOR_LR = 5e-4
-VALUE_LR = 1e-3
+VALUE_LR = 1e-2
 ROLLOUT_STEPS = 5
 EVALUATION_INTERVAL = 25  # Completed training episodes.
 EVALUATION_SEEDS = range(900_000, 900_100)
 
 
 def make_trainer(*, rollout_steps):
-    actor, value, optimizers = make_policy_networks(HIDDEN_DIM, ACTOR_LR, VALUE_LR)
+    actor, value, optimizers = make_policy_networks(
+        HIDDEN_DIM, ACTOR_LR, VALUE_LR, symmetric_actor=True
+    )
     return actor, partial(
         train_actor_critic_episode,
         actor=actor,
