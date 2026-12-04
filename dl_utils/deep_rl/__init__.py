@@ -1,1 +1,1 @@
-"""Deep reinforcement learning for discrete actions."""
+"""Deep reinforcement learning for discrete and continuous actions."""

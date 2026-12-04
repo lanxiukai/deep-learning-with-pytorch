@@ -1,4 +1,4 @@
-"""Cart-pole dynamics for deep reinforcement learning experiments."""
+"""Cart-pole dynamics with discrete or continuously adjustable horizontal force."""
 
 from math import pi
 from numbers import Integral
@@ -6,19 +6,11 @@ from numbers import Integral
 import numpy as np
 
 
-class CartPole:
-    """Balance a pole with the standard CartPole-v1 dynamics.
+class _CartPoleDynamics:
+    """Integrate a cart and pole given a horizontal force in newtons."""
 
-    Observations contain cart position, cart velocity, pole angle in radians,
-    and pole angular velocity. Actions 0 and 1 push left and right. Each step
-    earns 1, including a physical failure. The time limit is a truncation.
-    Call reset after either episode-ending flag.
-    """
-
-    env_id = "CartPole-v1"
     default_max_episode_steps = 500
     observation_dim = 4
-    num_actions = 2
 
     _gravity = 9.8
     _cart_mass = 1.0
@@ -28,6 +20,8 @@ class CartPole:
     time_step = 0.02
     position_limit = 2.4
     angle_limit = pi / 15  # 12 degrees
+    # Network input multipliers for position, velocity, angle and angular velocity.
+    observation_scale = (1 / position_limit, 1.0, 1 / angle_limit, 1.0)
 
     def __init__(self, max_episode_steps=default_max_episode_steps):
         if not isinstance(max_episode_steps, Integral) or max_episode_steps <= 0:
@@ -44,14 +38,11 @@ class CartPole:
         self._steps = 0
         return self._state.astype(np.float32)
 
-    def step(self, action):
-        if not isinstance(action, Integral) or action not in (0, 1):
-            raise ValueError("action must be 0 or 1")
+    def _step_force(self, force):
         if self._state is None:
             raise RuntimeError("call reset before stepping the environment")
 
         position, velocity, angle, angular_velocity = self._state
-        force = self._force_magnitude if action == 1 else -self._force_magnitude
         total_mass = self._cart_mass + self._pole_mass
         mass_length = self._pole_mass * self._half_pole_length
         sine, cosine = np.sin(angle), np.cos(angle)
@@ -84,3 +75,36 @@ class CartPole:
         )
         truncated = self._steps >= self.max_episode_steps
         return self._state.astype(np.float32), 1.0, terminated, truncated, {}
+
+
+class CartPole(_CartPoleDynamics):
+    """Balance a pole with the standard CartPole-v1 dynamics.
+
+    Observations contain cart position, cart velocity, pole angle in radians,
+    and pole angular velocity. Actions 0 and 1 push left and right. Each step
+    earns 1, including a physical failure. The time limit is a truncation.
+    Call reset after either episode-ending flag.
+    """
+
+    env_id = "CartPole-v1"
+    num_actions = 2
+
+    def step(self, action):
+        if not isinstance(action, Integral) or action not in (0, 1):
+            raise ValueError("action must be 0 or 1")
+        force = self._force_magnitude if action == 1 else -self._force_magnitude
+        return self._step_force(force)
+
+
+class ContinuousCartPole(_CartPoleDynamics):
+    """Balance the same pole with a continuous action u applying 10u newtons."""
+
+    env_id = "Continuous CartPole"
+    action_low = (-1.0,)
+    action_high = (1.0,)
+
+    def step(self, action):
+        action = np.asarray(action)
+        if action.shape != (1,) or not -1 <= action[0] <= 1:
+            raise ValueError("expected one normalized force in [-1, 1]")
+        return self._step_force(float(action[0]) * self._force_magnitude)

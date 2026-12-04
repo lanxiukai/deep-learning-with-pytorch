@@ -2,19 +2,24 @@
 
 import numpy as np
 import torch
+from tqdm import trange
 
 
 class ReplayBuffer:
     """Uniformly sample transitions from a fixed-capacity circular buffer."""
 
-    def __init__(self, capacity, observation_dim):
+    def __init__(self, capacity, observation_dim, *, action_dim=None):
         self.capacity = capacity
+        # Discrete action indices (C,) or continuous action vectors (C, A).
+        if action_dim is None:
+            actions = np.zeros(capacity, dtype=np.int64)
+        else:
+            actions = np.zeros((capacity, action_dim), dtype=np.float32)
         # C = capacity, D = observation_dim. One transition per shared slot index.
         self.data = {
             # Observation before the action (C, D)
             "obs": np.zeros((capacity, observation_dim), dtype=np.float32),
-            # Executed action index (C,)
-            "actions": np.zeros(capacity, dtype=np.int64),
+            "actions": actions,
             # Immediate reward R_{t+1} (C, 1)
             "rewards": np.zeros((capacity, 1), dtype=np.float32),
             # Observation after the action, before any reset (C, D)
@@ -44,11 +49,38 @@ class ReplayBuffer:
         # Stored terminal and truncated transitions are eligible for sampling.
         # B = batch_size. iid uniform indices from [0, self.size).
         indices = rng.integers(self.size, size=batch_size)  # (B,)
-        # Shared indices keep fields aligned. obs/next_obs (B, D), actions (B,),
+        # Shared indices keep fields aligned. obs/next_obs (B, D), actions (B,) or (B, A),
         # rewards/terminated (B, 1).
         return {
             name: torch.as_tensor(values[indices]) for name, values in self.data.items()
         }
+
+
+def train_with_replay(
+    env, agent, *, seed, steps, batch_size, replay_capacity, action_fn, on_step=None
+):
+    """Train a continuous-action agent on a fresh buffer of executed transitions."""
+    if not 0 < batch_size <= replay_capacity:
+        raise ValueError("the replay buffer must fit at least one positive-sized batch")
+    replay = ReplayBuffer(
+        replay_capacity, env.observation_dim, action_dim=len(env.action_low)
+    )
+    replay_rng = np.random.default_rng(seed + 2000)
+    episode_seed = seed * 10000
+    obs = env.reset(episode_seed)
+    for step in trange(1, steps + 1, desc=type(agent).__name__, unit="step"):
+        action = action_fn(obs)
+        next_obs, reward, terminated, truncated, _ = env.step(action)
+        replay.add(obs, action, reward, next_obs, terminated)
+        if len(replay) >= batch_size:
+            agent.update(replay.sample(batch_size, replay_rng))
+        obs = next_obs
+        if (terminated or truncated) and step < steps:
+            episode_seed += 1
+            obs = env.reset(episode_seed)
+        if on_step is not None:
+            on_step(step)
+    return agent.actor
 
 
 @torch.no_grad()

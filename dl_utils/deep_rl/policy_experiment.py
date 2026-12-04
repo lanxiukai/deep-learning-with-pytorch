@@ -24,7 +24,7 @@ def make_symmetric_cartpole_actor(hidden_dim):
         CartPole.num_actions,
         hidden_dim,
         bias=False,
-        input_scale=(1 / CartPole.position_limit, 1.0, 1 / CartPole.angle_limit, 1.0),
+        input_scale=CartPole.observation_scale,
     )
 
 

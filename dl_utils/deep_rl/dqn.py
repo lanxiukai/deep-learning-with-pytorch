@@ -1,11 +1,10 @@
 """Collect real transitions and train DQN from uniform replay."""
 
-import copy
-
 import numpy as np
 import torch
 from tqdm import trange
 
+from dl_utils.deep_rl.networks import make_target
 from dl_utils.deep_rl.sampling import ReplayBuffer
 
 
@@ -18,10 +17,6 @@ def dqn_targets(target, batch, gamma):
     # rewards and terminated (B, 1), gamma scalar.
     # Bootstrap when terminated = 0, including truncation alone.
     return batch["rewards"] + gamma * (1 - batch["terminated"]) * next_value  # (B, 1)
-
-
-def make_target(model):
-    return copy.deepcopy(model).requires_grad_(False).eval()
 
 
 def _sample_epsilon_greedy_action(online, obs, num_actions, epsilon, rng):

@@ -5,7 +5,7 @@ import csv
 import numpy as np
 import torch
 
-from dl_utils.deep_rl.environments import CartPole
+from dl_utils.deep_rl.environments import CartPole, ContinuousCartPole
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 
@@ -76,7 +76,7 @@ def evaluate_policy(env_factory, action_fn, seeds, *, gamma=1.0):
     }
     for seed in seeds:
         env = env_factory()
-        observation = env.reset(int(seed))  # CartPole observation (4,).
+        observation = env.reset(int(seed))
         total, discounted, length = 0.0, 0.0, 0
         while True:
             action = action_fn(observation)
@@ -104,7 +104,9 @@ def evaluate_greedy_returns(factory, model, seeds):
         model.train(training)
 
 
-def save_cartpole_gif(trajectory_csv, gif_path):
+def save_cartpole_gif(
+    trajectory_csv, gif_path, *, title="CartPole-v1  |  Final greedy policy"
+):
     """Animate one trajectory CSV with a 2 s opening hold and 10 s of playback."""
     from pathlib import Path
 
@@ -125,9 +127,7 @@ def save_cartpole_gif(trajectory_csv, gif_path):
     draw = ImageDraw.Draw(background)
     title_font = ImageFont.load_default(size=19)
     font = ImageFont.load_default(size=15)
-    draw.text(
-        (18, 12), "CartPole-v1  |  Final greedy policy", font=title_font, fill=ink
-    )
+    draw.text((18, 12), title, font=title_font, fill=ink)
     draw.line((18, 197, width - 18, 197), fill=track, width=2)
     for x_m in (-CartPole.position_limit, 0, CartPole.position_limit):
         x = round(center + scale * x_m)
@@ -174,17 +174,18 @@ def save_cartpole_gif(trajectory_csv, gif_path):
 
 
 def save_cartpole_trajectory(output, env, model, seeds, returns):
-    """Plot and export the first greedy evaluation episode with the highest return."""
+    """Plot and export the first evaluation episode with the highest return."""
     from dl_utils.plot._backend import pyplot as plt
 
     seed = int(seeds[int(np.argmax(returns))])
-    action_fn = greedy_discrete(model)
+    continuous = isinstance(env, ContinuousCartPole)
+    action_fn = model.act if continuous else greedy_discrete(model)
     states = [env.reset(seed)]
     actions = []
     while True:
         action = action_fn(states[-1])
         successor, _, terminated, truncated, _ = env.step(action)
-        actions.append(action)
+        actions.append(np.asarray(action).item())
         states.append(successor)
         if terminated or truncated:
             break
@@ -248,22 +249,30 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
             axis.axhline(boundary, color="tab:red", linestyle="--", linewidth=0.8)
     axes[2].axhline(0, color="0.4", linewidth=0.8)
     axes[4].stairs(actions, time, baseline=None, linewidth=1)
-    axes[4].set(
-        yticks=[0, 1],
-        yticklabels=["Left", "Right"],
-        ylim=(-0.2, 1.2),
-        ylabel="Action",
-        xlabel="Simulation time (s)",
-        xlim=(0, time[-1]),
-    )
+    if continuous:
+        axes[4].set(ylim=(-1.05, 1.05), ylabel="Force / max force")
+    else:
+        axes[4].set(
+            yticks=[0, 1],
+            yticklabels=["Left", "Right"],
+            ylim=(-0.2, 1.2),
+            ylabel="Action",
+        )
+    axes[4].set(xlabel="Simulation time (s)", xlim=(0, time[-1]))
     ending = " + ".join(
         label
         for label, flag in (("physical failure", terminated), ("time limit", truncated))
         if flag
     )
+    policy = "deterministic" if continuous else "greedy"
     fig.suptitle(
-        f"CartPole-v1 · Best of {len(seeds)} final greedy episodes\nEvaluation seed {seed} · Return {len(actions)} · {ending}"
+        f"{env.env_id} · Best of {len(seeds)} final {policy} episodes\n"
+        f"Evaluation seed {seed} · Return {len(actions)} · {ending}"
     )
     fig.savefig(output / "trajectory.png", dpi=160)
     plt.close(fig)
-    save_cartpole_gif(output / "trajectory.csv", output / "trajectory.gif")
+    save_cartpole_gif(
+        output / "trajectory.csv",
+        output / "trajectory.gif",
+        title=f"{env.env_id}  |  Final {policy} policy",
+    )
