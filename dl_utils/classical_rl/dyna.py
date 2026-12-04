@@ -26,8 +26,6 @@ def train_dyna_q(
     Each run starts with an empty model. It retains the latest observed outcome
     for each state-action pair across episodes. Planning samples pairs uniformly.
     """
-    if real_steps < 0 or planning_steps < 0:
-        raise ValueError("Real and planning step counts must be nonnegative.")
 
     def update_q(pair, transition):
         next_state, reward, terminated = transition
