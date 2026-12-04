@@ -27,7 +27,12 @@ def train_reinforce_episode(env, seed, actor, optimizer, *, gamma):
 def train_actor_critic_episode(
     env, seed, actor, value, optimizers, *, gamma, rollout_steps
 ):
-    """Update after each fragment, bootstrapping at nonterminal endpoints."""
+    """Update the actor and critic after at most `rollout_steps` transitions.
+
+    All targets end at the same state, so a five-step fragment gives successive
+    states target horizons of 5, 4, 3, 2, and 1 steps. The tail value is zero
+    at termination and the critic's estimate at any other fragment boundary.
+    """
     observation = env.reset(seed)
     length, score = 0, 0.0
     actor_losses, value_losses = [], []
