@@ -31,7 +31,7 @@ TAU = 0.005
 ACTOR_LR = 3e-4
 CRITIC_LR = 1e-3
 EXPLORATION_STD = 0.5  # Standard deviation in normalized force units.
-TARGET_NOISE = 0.2
+TARGET_NOISE_STD = 0.2
 NOISE_CLIP = 0.5
 POLICY_DELAY = 2  # TD3 critic batches per actor and target update.
 EVALUATION_INTERVAL = 2000
@@ -81,7 +81,7 @@ def main():
         "TD3": partial(
             TD3,
             policy_delay=POLICY_DELAY,
-            target_noise=TARGET_NOISE,
+            target_noise_std=TARGET_NOISE_STD,
             noise_clip=NOISE_CLIP,
         ),
     }

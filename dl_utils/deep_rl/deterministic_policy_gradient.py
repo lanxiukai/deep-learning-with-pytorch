@@ -114,7 +114,7 @@ class TD3(DDPG):
         action_high,
         *,
         policy_delay=2,
-        target_noise=0.2,
+        target_noise_std=0.2,
         noise_clip=0.5,
         **ddpg_options,
     ):
@@ -122,18 +122,22 @@ class TD3(DDPG):
             raise ValueError("policy_delay must be a positive number of critic batches")
         super().__init__(observation_dim, action_low, action_high, **ddpg_options)
         self.policy_delay = policy_delay
-        self.target_noise, self.noise_clip = target_noise, noise_clip
+        self.target_noise_std, self.noise_clip = target_noise_std, noise_clip
 
     def _next_q(self, next_obs):
-        actions = self.target_actor(next_obs)
-        noise = (self.target_noise * torch.randn_like(actions)).clamp(
+        # B = number of successor observations, D = observation_dim, A = action_dim.
+        actions = self.target_actor(next_obs)  # (B, D) -> (B, A)
+        # Gaussian noise (B, A) with std target_noise_std before clipping.
+        noise = (self.target_noise_std * torch.randn_like(actions)).clamp(
             -self.noise_clip, self.noise_clip
         )
+        # Clip noisy actions (B, A) to the per-component action bounds (A,).
         actions = (actions + noise).clamp(
             self.target_actor.action_low, self.target_actor.action_high
         )
         q1, q2 = self.target_critics
-        return torch.minimum(q1(next_obs, actions), q2(next_obs, actions))
+        # Both critics evaluate the same actions. Take the minimum per sample.
+        return torch.minimum(q1(next_obs, actions), q2(next_obs, actions))  # (B, 1)
 
 
 def train_with_replay(
