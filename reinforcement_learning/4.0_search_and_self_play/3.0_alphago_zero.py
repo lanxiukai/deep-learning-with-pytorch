@@ -1,7 +1,7 @@
 """Train a small AlphaGo Zero policy-value network on CPU.
 
 Run from the project root with
-    uv run --locked --no-sync python reinforcement_learning/3.0_search_and_self_play/3.0_alphago_zero.py
+    uv run --locked --no-sync python reinforcement_learning/4.0_search_and_self_play/3.0_alphago_zero.py
 
 The initial best network has random weights. Both sides of a self-play game
 search with the frozen best network and add Dirichlet noise at each root. The
