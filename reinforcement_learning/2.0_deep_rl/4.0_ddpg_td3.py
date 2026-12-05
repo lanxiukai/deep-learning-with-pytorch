@@ -2,6 +2,7 @@
 
 Both agents scale position and pole angle by their failure limits. Bias-free
 tanh actors give equal and opposite forces when the state is reflected.
+TD3 lowers its actor learning rate after 4,000 environment steps.
 """
 
 import csv
@@ -28,7 +29,10 @@ BATCH_SIZE = 64
 HIDDEN_DIM = 64
 GAMMA = 0.99
 TAU = 0.005
-ACTOR_LR = 3e-4
+DDPG_ACTOR_LR = 3e-4
+TD3_INITIAL_ACTOR_LR = 1e-4
+TD3_FINAL_ACTOR_LR = 1e-5
+TD3_ACTOR_LR_DECAY_STEP = 4_000
 CRITIC_LR = 1e-3
 EXPLORATION_STD = 0.5  # Standard deviation in normalized force units.
 TARGET_NOISE_STD = 0.2
@@ -41,14 +45,18 @@ EVALUATION_SEEDS = range(900_000, 900_100)
 def run_method(agent, folder):
     returns = []
 
-    def evaluate(step):
+    def on_step(step):
+        if step == TD3_ACTOR_LR_DECAY_STEP and isinstance(agent, TD3):
+            # The training callback runs after this step's optimizer updates.
+            for group in agent.actor_optimizer.param_groups:
+                group["lr"] = TD3_FINAL_ACTOR_LR
         if step % EVALUATION_INTERVAL == 0 or step == TRAIN_STEPS:
             result = evaluate_policy(
                 ContinuousCartPole, agent.actor.act, EVALUATION_SEEDS
             )
             returns.append(result["returns"])
 
-    evaluate(0)
+    on_step(0)
     actor = train_with_replay(
         ContinuousCartPole(),
         agent,
@@ -57,7 +65,7 @@ def run_method(agent, folder):
         batch_size=BATCH_SIZE,
         replay_capacity=REPLAY_CAPACITY,
         exploration_std=EXPLORATION_STD,
-        on_step=evaluate,
+        on_step=on_step,
     )
     folder.mkdir()
     save_cartpole_trajectory(
@@ -77,9 +85,10 @@ def main():
     torch.set_num_threads(1)
     reset_experiment_dir(OUTPUT_DIR)
     methods = {
-        "DDPG": DDPG,
+        "DDPG": partial(DDPG, actor_lr=DDPG_ACTOR_LR),
         "TD3": partial(
             TD3,
+            actor_lr=TD3_INITIAL_ACTOR_LR,
             policy_delay=POLICY_DELAY,
             target_noise_std=TARGET_NOISE_STD,
             noise_clip=NOISE_CLIP,
@@ -93,7 +102,6 @@ def main():
             ContinuousCartPole.action_low,
             ContinuousCartPole.action_high,
             hidden_dim=HIDDEN_DIM,
-            actor_lr=ACTOR_LR,
             critic_lr=CRITIC_LR,
             gamma=GAMMA,
             tau=TAU,
