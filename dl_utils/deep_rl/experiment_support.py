@@ -107,7 +107,7 @@ def evaluate_greedy_returns(factory, model, seeds):
 def save_cartpole_gif(
     trajectory_csv, gif_path, *, title="CartPole-v1  |  Final greedy policy"
 ):
-    """Animate one trajectory CSV with a 2 s opening hold and 10 s of playback."""
+    """Animate one trajectory CSV with a 1 s opening hold and 10 s of playback."""
     from pathlib import Path
 
     from PIL import Image, ImageDraw, ImageFont
@@ -162,7 +162,7 @@ def save_cartpole_gif(
 
     # GIF delays use 10 ms ticks. Their sum must stay exact after rounding.
     ticks = np.linspace(0, 1000, count + 1, dtype=int)
-    durations = [2000, *(10 * np.diff(ticks)).tolist()]
+    durations = [1000, *(10 * np.diff(ticks)).tolist()]
     frames[0].save(
         gif_path,
         format="GIF",
