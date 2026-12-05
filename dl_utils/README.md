@@ -16,6 +16,10 @@
 
 [CartPole environments](deep_rl/environments.py) · [Networks](deep_rl/networks.py) · [Replay and trajectory sampling](deep_rl/sampling.py) · [Evaluation and trajectories](deep_rl/experiment_support.py) · [Episodic policy experiments](deep_rl/policy_experiment.py)
 
+## Model-based reinforcement learning
+
+[MPC and CEM](model_based_rl/planning.py) · [Probabilistic dynamics](model_based_rl/dynamics.py) · [MBPO replay](model_based_rl/mbpo.py)
+
 ## Search and self-play
 
 [Rollout and UCT](tree_search/planning.py) · [Go rules](tree_search/go.py) · [PUCT](tree_search/go_search.py) · [AlphaGo](tree_search/alphago.py) · [AlphaGo Zero](tree_search/alphago_zero.py)

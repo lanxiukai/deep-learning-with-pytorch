@@ -38,41 +38,49 @@ class _CartPoleDynamics:
         self._steps = 0
         return self._state.astype(np.float32)
 
-    def _step_force(self, force):
-        if self._state is None:
-            raise RuntimeError("call reset before stepping the environment")
-
-        position, velocity, angle, angular_velocity = self._state
-        total_mass = self._cart_mass + self._pole_mass
-        mass_length = self._pole_mass * self._half_pole_length
+    @classmethod
+    def _integrate_force(cls, state, force):
+        """Advance four state components, each a scalar or an array of candidates."""
+        position, velocity, angle, angular_velocity = state
+        total_mass = cls._cart_mass + cls._pole_mass
+        mass_length = cls._pole_mass * cls._half_pole_length
         sine, cosine = np.sin(angle), np.cos(angle)
         # Preserve the calculation order to reproduce long CartPole-v1 trajectories.
         radial_force_x = mass_length * np.square(angular_velocity) * sine
         drive_acceleration = (force + radial_force_x) / total_mass
 
         # The factor 4/3 comes from the inertia of a uniform rod about its pivot.
-        effective_length = self._half_pole_length * (
-            4 / 3 - self._pole_mass * np.square(cosine) / total_mass
+        effective_length = cls._half_pole_length * (
+            4 / 3 - cls._pole_mass * np.square(cosine) / total_mass
         )
         angular_acceleration = (
-            self._gravity * sine - drive_acceleration * cosine
+            cls._gravity * sine - drive_acceleration * cosine
         ) / effective_length
         reaction_acceleration = mass_length * angular_acceleration * cosine / total_mass
         cart_acceleration = drive_acceleration - reaction_acceleration
 
         # Forward Euler advances positions with the velocities before this step.
-        position += self.time_step * velocity
-        angle += self.time_step * angular_velocity
-        self._state[:] = (
-            position,
-            velocity + self.time_step * cart_acceleration,
-            angle,
-            angular_velocity + self.time_step * angular_acceleration,
+        return (
+            position + cls.time_step * velocity,
+            velocity + cls.time_step * cart_acceleration,
+            angle + cls.time_step * angular_velocity,
+            angular_velocity + cls.time_step * angular_acceleration,
         )
+
+    @classmethod
+    def terminated(cls, states):
+        """Check the track and pole limits for one state or a batch of states."""
+        states = np.asarray(states)
+        return (np.abs(states[..., 0]) > cls.position_limit) | (
+            np.abs(states[..., 2]) > cls.angle_limit
+        )
+
+    def _step_force(self, force):
+        if self._state is None:
+            raise RuntimeError("call reset before stepping the environment")
+        self._state[:] = self._integrate_force(self._state, force)
         self._steps += 1
-        terminated = bool(
-            abs(position) > self.position_limit or abs(angle) > self.angle_limit
-        )
+        terminated = bool(self.terminated(self._state))
         truncated = self._steps >= self.max_episode_steps
         return self._state.astype(np.float32), 1.0, terminated, truncated, {}
 
@@ -102,6 +110,23 @@ class ContinuousCartPole(_CartPoleDynamics):
     env_id = "Continuous CartPole"
     action_low = (-1.0,)
     action_high = (1.0,)
+
+    @classmethod
+    def predict_next(cls, states, actions):
+        """Predict one step from each state and bounded action without advancing an episode."""
+        states = np.asarray(states, dtype=np.float64)
+        actions = np.asarray(actions, dtype=np.float64)
+        if states.shape[-1:] != (cls.observation_dim,) or actions.shape != (
+            *states.shape[:-1],
+            1,
+        ):
+            raise ValueError("expected a four-component state and one force per sample")
+        if not np.all((actions >= -1) & (actions <= 1)):
+            raise ValueError("expected normalized forces in [-1, 1]")
+        force = actions[..., 0] * cls._force_magnitude
+        return np.stack(
+            cls._integrate_force(np.moveaxis(states, -1, 0), force), axis=-1
+        )
 
     def step(self, action):
         action = np.asarray(action)
