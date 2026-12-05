@@ -60,8 +60,6 @@ def train_with_replay(
     env, agent, *, seed, steps, batch_size, replay_capacity, action_fn, on_step=None
 ):
     """Train a continuous-action agent on a fresh buffer of executed transitions."""
-    if not 0 < batch_size <= replay_capacity:
-        raise ValueError("the replay buffer must fit at least one positive-sized batch")
     replay = ReplayBuffer(
         replay_capacity, env.observation_dim, action_dim=len(env.action_low)
     )

@@ -42,8 +42,9 @@ def make_target(model):
 @torch.no_grad()
 def polyak_update(online, target, tau):
     """Move each target parameter a fraction tau toward its online counterpart."""
+    # Pair parameter tensors in order. strict=True requires equal counts.
     for source, dest in zip(online.parameters(), target.parameters(), strict=True):
-        dest.lerp_(source, tau)
+        dest.lerp_(source, tau)  # In-place dest <- (1 - tau) * dest + tau * source.
 
 
 class DiscreteQ(nn.Module):
