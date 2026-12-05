@@ -17,7 +17,7 @@ from dl_utils.deep_rl.experiment_support import (
 )
 from dl_utils.deep_rl.policy_experiment import make_policy_networks
 from dl_utils.deep_rl.ppo import update_ppo_rollout
-from dl_utils.deep_rl.sampling import collect_ppo_rollout
+from dl_utils.deep_rl.sampling import collect_policy_rollout
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/ppo"
@@ -58,7 +58,7 @@ def main():
         failures[label] = []
         actor_losses, value_losses = [], []
         for rollout in trange(1, NUM_ROLLOUTS + 1, desc=label, unit="rollout"):
-            obs, batch = collect_ppo_rollout(
+            obs, batch = collect_policy_rollout(
                 env, obs, actor, value, reset_seeds, ROLLOUT_STEPS
             )
             actor_batch, value_batch = update_ppo_rollout(

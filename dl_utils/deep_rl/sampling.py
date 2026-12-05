@@ -97,7 +97,7 @@ def collect_fragment(env, observation, actor, max_steps):
 
 
 @torch.no_grad()
-def collect_ppo_rollout(env, observation, actor, value, reset_seeds, rollout_steps):
+def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_steps):
     """Keep the environment across rollouts, resetting only at episode boundaries."""
     transitions = []
     for _ in range(rollout_steps):
@@ -129,3 +129,6 @@ def collect_ppo_rollout(env, observation, actor, value, reset_seeds, rollout_ste
         for key in transitions[0]
     }
     return observation, batch
+
+
+collect_ppo_rollout = collect_policy_rollout

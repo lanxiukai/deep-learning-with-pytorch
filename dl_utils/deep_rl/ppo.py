@@ -1,24 +1,10 @@
-"""Generalized advantages and clipped or ordinary policy-ratio updates on rollouts."""
+"""Clipped or ordinary policy-ratio updates on rollouts."""
 
 import torch
 
+from dl_utils.deep_rl import policy_gradient
 
-@torch.no_grad()
-def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay):
-    """Return advantages and critic targets along the leading time dimension.
-
-    Only termination masks the successor value. Both termination and truncation
-    stop the backward trace at an episode boundary.
-    """
-    bootstrap = (~terminated.bool()).to(values.dtype)
-    continuation = (~(terminated.bool() | truncated.bool())).to(values.dtype)
-    delta = rewards + gamma * bootstrap * next_values - values
-    advantage = torch.zeros_like(delta)
-    tail = torch.zeros_like(delta[0])
-    for time in range(len(rewards) - 1, -1, -1):
-        tail = delta[time] + gamma * trace_decay * continuation[time] * tail
-        advantage[time] = tail
-    return advantage, advantage + values
+gae = policy_gradient.gae
 
 
 def _policy_ratio(log_prob, old_log_prob, advantage):
@@ -58,18 +44,7 @@ def update_ppo_rollout(
     """Compute GAE once, then reuse the fixed weights and critic targets across epochs."""
     rollout_steps = len(batch["actions"])
     actor_losses, value_losses = [], []
-    raw_advantage, returns = gae(
-        batch["rewards"][:, None],
-        batch["old_value"][:, None],
-        batch["next_value"][:, None],
-        batch["terminated"][:, None],
-        batch["truncated"][:, None],
-        gamma,
-        trace_decay,
-    )
-    advantage = (raw_advantage - raw_advantage.mean()) / (
-        raw_advantage.std(unbiased=False) + 1e-8
-    )
+    advantage, returns = policy_gradient.rollout_advantages(batch, gamma, trace_decay)
     old_log_prob = batch["old_log_prob"][:, None].detach()
     for _ in range(epochs):
         order = shuffle_rng.permutation(rollout_steps)
@@ -81,18 +56,17 @@ def update_ppo_rollout(
                 surrogate = ppo_clipped_objective(
                     log_prob,
                     old_log_prob[indices],
-                    advantage[indices],
+                    advantage[indices, None],
                     clip_ratio,
                 )
             else:
                 surrogate = ppo_unclipped_objective(
-                    log_prob, old_log_prob[indices], advantage[indices]
+                    log_prob, old_log_prob[indices], advantage[indices, None]
                 )
             entropy = distribution.entropy().mean()
             actor_loss = -surrogate.mean() - entropy_coefficient * entropy
-            value_loss = (
-                0.5 * (value(batch["obs"][indices]) - returns[indices]).square().mean()
-            )
+            value_error = value(batch["obs"][indices]) - returns[indices, None]
+            value_loss = 0.5 * value_error.square().mean()
             optimizers["actor"].zero_grad()
             actor_loss.backward()
             torch.nn.utils.clip_grad_norm_(actor.parameters(), 0.5)

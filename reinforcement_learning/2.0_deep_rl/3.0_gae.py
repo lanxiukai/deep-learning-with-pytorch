@@ -7,7 +7,7 @@ import torch
 
 from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import reset_experiment_dir
-from dl_utils.deep_rl.ppo import gae
+from dl_utils.deep_rl.policy_gradient import gae
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/gae"
