@@ -18,8 +18,8 @@ from dl_utils.deep_rl.sampling import train_with_replay as _train_with_replay
 class DDPG:
     """Fit Q on executed actions, then ascend Q(s, actor(s)) on the same states."""
 
-    critic_count = 1
-    policy_delay = 1
+    critic_count = 1  # Number of online critics, each with a target copy.
+    policy_delay = 1  # Critic batches per actor and target network update.
 
     def __init__(
         self,
@@ -46,15 +46,21 @@ class DDPG:
         )
         self.critics = nn.ModuleList(
             ContinuousQ(
-                observation_dim, len(action_low), hidden_dim, input_scale=input_scale
+                observation_dim,
+                len(action_low),
+                hidden_dim,
+                input_scale=input_scale,
             )
             for _ in range(self.critic_count)
         )
+        # Copy online networks for TD targets in eval mode with gradients disabled.
         self.target_actor = make_target(self.actor)
-        self.target_critics = make_target(self.critics)
-        self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=actor_lr)
+        self.target_critics = make_target(self.critics)  # One target per online critic.
+        self.actor_optimizer = torch.optim.Adam(
+            self.actor.parameters(), lr=actor_lr,
+        )
         self.critic_optimizer = torch.optim.Adam(
-            self.critics.parameters(), lr=critic_lr
+            self.critics.parameters(), lr=critic_lr,
         )
         self.critic_batches = 0
         self.actor_updates = 0
