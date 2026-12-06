@@ -101,6 +101,27 @@ class ValueNetwork(nn.Module):
         return self.net(observations)
 
 
+class ContinuousQ(nn.Module):
+    """Estimate one Q(s, a) per state-action pair, with batch shape (B, 1)."""
+
+    def __init__(
+        self,
+        observation_dim,
+        action_dim,
+        hidden_dim=64,
+        *,
+        input_scale: ObservationScale = 1.0,
+    ):
+        super().__init__()
+        self.register_buffer(
+            "input_scale", torch.as_tensor(input_scale, dtype=torch.float32)
+        )
+        self.net = mlp(observation_dim + action_dim, 1, hidden_dim, activation=nn.ReLU)
+
+    def forward(self, observations, actions):
+        return self.net(torch.cat((observations * self.input_scale, actions), dim=-1))
+
+
 def _action_bounds(action_low, action_high):
     low = torch.as_tensor(action_low, dtype=torch.float32)
     high = torch.as_tensor(action_high, dtype=torch.float32)
@@ -234,24 +255,3 @@ class SquashedGaussianActor(nn.Module):
         """Draw one policy action for environment interaction."""
         latent, _, _ = self._sample_latent(self._observation_tensor(observation))
         return self._squash(latent).cpu().numpy()
-
-
-class ContinuousQ(nn.Module):
-    """Estimate one Q(s, a) per state-action pair, with batch shape (B, 1)."""
-
-    def __init__(
-        self,
-        observation_dim,
-        action_dim,
-        hidden_dim=64,
-        *,
-        input_scale: ObservationScale = 1.0,
-    ):
-        super().__init__()
-        self.register_buffer(
-            "input_scale", torch.as_tensor(input_scale, dtype=torch.float32)
-        )
-        self.net = mlp(observation_dim + action_dim, 1, hidden_dim, activation=nn.ReLU)
-
-    def forward(self, observations, actions):
-        return self.net(torch.cat((observations * self.input_scale, actions), dim=-1))
