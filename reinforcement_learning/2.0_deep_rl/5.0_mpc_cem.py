@@ -12,14 +12,14 @@ import numpy as np
 
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import reset_experiment_dir
-from dl_utils.filesystem import infer_project_root
-from dl_utils.model_based_rl.planning import (
+from dl_utils.deep_rl.planning import (
     CEMConfig,
     KnownCartPoleDynamics,
     PlanResult,
     cem_plan,
     evaluate_planner,
 )
+from dl_utils.filesystem import infer_project_root
 from dl_utils.plot.curves import save_metric_comparison
 
 OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/mpc_cem"

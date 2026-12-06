@@ -14,11 +14,9 @@
 
 [DQN](deep_rl/dqn.py) · [REINFORCE and Actor-Critic](deep_rl/policy_gradient.py) · [GAE and PPO](deep_rl/ppo.py) · [DDPG and TD3](deep_rl/deterministic_policy_gradient.py) · [SAC](deep_rl/soft_actor_critic.py)
 
+[MPC and CEM](deep_rl/planning.py) · [Probabilistic dynamics](deep_rl/dynamics.py) · [MBPO replay](deep_rl/mbpo.py)
+
 [CartPole environments](deep_rl/environments.py) · [Networks](deep_rl/networks.py) · [Replay and trajectory sampling](deep_rl/sampling.py) · [Evaluation and trajectories](deep_rl/experiment_support.py) · [Episodic policy experiments](deep_rl/policy_experiment.py)
-
-## Model-based reinforcement learning
-
-[MPC and CEM](model_based_rl/planning.py) · [Probabilistic dynamics](model_based_rl/dynamics.py) · [MBPO replay](model_based_rl/mbpo.py)
 
 ## Search and self-play
 

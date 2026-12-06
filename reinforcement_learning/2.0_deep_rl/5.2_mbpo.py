@@ -14,16 +14,16 @@ import csv
 
 import torch
 
+from dl_utils.deep_rl.dynamics import DynamicsEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
     reset_experiment_dir,
     save_experiment_curve,
 )
+from dl_utils.deep_rl.mbpo import ModelReplayConfig, train_sac
 from dl_utils.deep_rl.soft_actor_critic import SAC
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.model_based_rl.dynamics import DynamicsEnsemble
-from dl_utils.model_based_rl.mbpo import ModelReplayConfig, train_sac
 
 OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/mbpo"
 SEED = 7

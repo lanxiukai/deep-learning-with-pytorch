@@ -18,12 +18,12 @@ from time import perf_counter
 import numpy as np
 import torch
 
+from dl_utils.deep_rl.dynamics import DynamicsEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import reset_experiment_dir
+from dl_utils.deep_rl.planning import CEMConfig, cem_plan, evaluate_planner
 from dl_utils.deep_rl.sampling import ReplayBuffer, collect_real_steps
 from dl_utils.filesystem.project_root import infer_project_root
-from dl_utils.model_based_rl.dynamics import DynamicsEnsemble
-from dl_utils.model_based_rl.planning import CEMConfig, cem_plan, evaluate_planner
 
 OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/pets"
 SEED = 7
