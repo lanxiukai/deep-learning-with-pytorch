@@ -91,7 +91,9 @@ def main():
         means = {}
 
         def evaluate(step, actor, means=means):
-            result = evaluate_policy(ContinuousCartPole, actor.act, EVALUATION_SEEDS)
+            result = evaluate_policy(
+                ContinuousCartPole, actor.deterministic_action, EVALUATION_SEEDS
+            )
             means[step] = result["returns"].mean()
 
         budget = train_sac(

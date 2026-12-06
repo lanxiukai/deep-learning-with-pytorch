@@ -1,7 +1,5 @@
 """Replay-based soft actor-critic with twin target critics."""
 
-import math
-
 import torch
 from torch import nn
 
@@ -34,13 +32,6 @@ class SAC:
         actor_bias=True,
         input_scale: ObservationScale = 1.0,
     ):
-        if not math.isfinite(temperature) or temperature < 0:
-            raise ValueError("temperature must be finite and nonnegative")
-        if target_entropy is not None:
-            if not math.isfinite(target_entropy):
-                raise ValueError("target_entropy must be finite")
-            if not math.isfinite(temperature_lr) or temperature_lr <= 0:
-                raise ValueError("temperature_lr must be finite and positive")
         self.gamma, self.tau = gamma, tau
         self.temperature = float(temperature)
         self.target_entropy, self.temperature_lr = target_entropy, temperature_lr

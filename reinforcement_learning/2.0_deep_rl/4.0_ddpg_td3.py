@@ -52,7 +52,7 @@ def run_method(agent, folder):
                 group["lr"] = TD3_FINAL_ACTOR_LR
         if step % EVALUATION_INTERVAL == 0 or step == TRAIN_STEPS:
             result = evaluate_policy(
-                ContinuousCartPole, agent.actor.act, EVALUATION_SEEDS
+                ContinuousCartPole, agent.actor.deterministic_action, EVALUATION_SEEDS
             )
             returns.append(result["returns"])
 

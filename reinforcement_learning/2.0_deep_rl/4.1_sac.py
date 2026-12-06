@@ -63,7 +63,7 @@ def main():
     def evaluate(step):
         if step in evaluation_steps:
             result = evaluate_policy(
-                ContinuousCartPole, agent.actor.act, EVALUATION_SEEDS
+                ContinuousCartPole, agent.actor.deterministic_action, EVALUATION_SEEDS
             )
             returns.append(result["returns"])
 

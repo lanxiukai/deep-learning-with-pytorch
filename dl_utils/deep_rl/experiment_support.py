@@ -195,7 +195,7 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
 
     seed = int(seeds[int(np.argmax(returns))])
     continuous = isinstance(env, ContinuousCartPole)
-    action_fn = model.act if continuous else greedy_discrete(model)
+    action_fn = model.deterministic_action if continuous else greedy_discrete(model)
     states = [env.reset(seed)]
     actions = []
     while True:

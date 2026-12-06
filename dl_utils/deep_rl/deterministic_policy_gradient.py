@@ -155,7 +155,7 @@ def train_with_replay(
     exploration_rng = np.random.default_rng(seed + 1000)
 
     def explore(obs):
-        policy_action = agent.actor.act(obs)
+        policy_action = agent.actor.deterministic_action(obs)
         noise = exploration_rng.normal(0, exploration_std, size=policy_action.shape)
         return np.clip(policy_action + noise, env.action_low, env.action_high).astype(
             np.float32
