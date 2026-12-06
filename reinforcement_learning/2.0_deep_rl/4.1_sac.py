@@ -5,13 +5,12 @@ for evaluation. Set TARGET_ENTROPY to a value such as -1.0 to learn the
 temperature.
 """
 
-import csv
-
 import numpy as np
 import torch
 
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
+    append_update_counts,
     evaluate_policy,
     reset_experiment_dir,
     save_cartpole_trajectory,
@@ -88,17 +87,7 @@ def main():
         ylabel="Mean deterministic episode return",
         title="SAC on continuous CartPole",
     )
-    counts = {
-        "method": "SAC",
-        "environment_steps": TRAIN_STEPS,
-        "critic_batches": agent.critic_batches,
-        "critic_network_updates": agent.critic_batches * len(agent.critics),
-        "actor_updates": agent.actor_updates,
-    }
-    with (OUTPUT_DIR / "updates.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(counts))
-        writer.writeheader()
-        writer.writerow(counts)
+    append_update_counts(OUTPUT_DIR, "SAC", TRAIN_STEPS, agent)
 
     final_returns = returns[-1]
     save_cartpole_trajectory(OUTPUT_DIR, env, actor, EVALUATION_SEEDS, final_returns)

@@ -5,7 +5,6 @@ tanh actors give equal and opposite forces when the state is reflected.
 TD3 lowers its actor learning rate after 4,000 environment steps.
 """
 
-import csv
 from functools import partial
 
 import numpy as np
@@ -14,6 +13,7 @@ import torch
 from dl_utils.deep_rl.deterministic_policy_gradient import DDPG, TD3, train_with_replay
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
+    append_update_counts,
     evaluate_policy,
     reset_experiment_dir,
     save_cartpole_trajectory,
@@ -94,7 +94,7 @@ def main():
             noise_clip=NOISE_CLIP,
         ),
     }
-    scores, budgets = {}, []
+    scores = {}
     for name, make_agent in methods.items():
         torch.manual_seed(SEED)
         agent = make_agent(
@@ -109,28 +109,8 @@ def main():
             input_scale=ContinuousCartPole.observation_scale,
         )
         scores[name] = run_method(agent, OUTPUT_DIR / name.lower())
-        budgets.append(
-            (
-                name,
-                TRAIN_STEPS,
-                agent.critic_batches,
-                agent.critic_batches * len(agent.critics),
-                agent.actor_updates,
-            )
-        )
+        append_update_counts(OUTPUT_DIR, name, TRAIN_STEPS, agent)
 
-    with (OUTPUT_DIR / "updates.csv").open("w", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(
-            (
-                "method",
-                "environment_steps",
-                "critic_batches",
-                "critic_network_updates",
-                "actor_updates",
-            )
-        )
-        writer.writerows(budgets)
     milestones = [*range(0, TRAIN_STEPS, EVALUATION_INTERVAL), TRAIN_STEPS]
     save_experiment_curve(
         OUTPUT_DIR,

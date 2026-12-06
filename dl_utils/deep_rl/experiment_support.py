@@ -30,6 +30,22 @@ def save_experiment_curve(output, name, steps, curves, *, xlabel, ylabel, title)
     )
 
 
+def append_update_counts(output, method, environment_steps, agent):
+    """Append optimizer update counts for one trained agent."""
+    counts = {
+        "method": method,
+        "environment_steps": environment_steps,
+        "critic_batches": agent.critic_batches,
+        "critic_network_updates": agent.critic_batches * len(agent.critics),
+        "actor_updates": agent.actor_updates,
+    }
+    with (output / "updates.csv").open("a", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(counts))
+        if stream.tell() == 0:
+            writer.writeheader()
+        writer.writerow(counts)
+
+
 def save_policy_losses(output, actor_losses, value_losses, *, title):
     for name, losses in (("actor", actor_losses), ("value", value_losses)):
         if losses:
