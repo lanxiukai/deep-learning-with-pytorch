@@ -1,8 +1,7 @@
 """Train Soft Actor-Critic on CartPole with a continuously adjustable force.
 
 Sample the bounded Gaussian actor in training and execute its squashed mean
-for evaluation. Set TARGET_ENTROPY to a value such as -1.0 to learn the
-temperature.
+for evaluation. Use a fixed temperature to weight the entropy term.
 """
 
 import numpy as np
@@ -31,8 +30,6 @@ TAU = 0.005
 ACTOR_LR = 3e-4
 CRITIC_LR = 1e-3
 TEMPERATURE = 0.5
-TARGET_ENTROPY: float | None = None
-TEMPERATURE_LR = 3e-4
 EVALUATION_INTERVAL = 2000
 EVALUATION_SEEDS = range(900_000, 900_100)
 
@@ -52,8 +49,6 @@ def main():
         gamma=GAMMA,
         tau=TAU,
         temperature=TEMPERATURE,
-        target_entropy=TARGET_ENTROPY,
-        temperature_lr=TEMPERATURE_LR,
         actor_bias=False,
         input_scale=env.observation_scale,
     )
@@ -96,8 +91,6 @@ def main():
         f"SAC final mean return {final_returns.mean():.2f}, "
         f"{full_scores}/{len(final_returns)} full-score episodes."
     )
-    if TARGET_ENTROPY is not None:
-        print(f"SAC final temperature {agent.temperature:.4f}.")
     print(OUTPUT_DIR)
     return OUTPUT_DIR
 

@@ -72,39 +72,56 @@ def train_with_replay(
     env, agent, *, seed, steps, batch_size, replay_capacity, action_fn, on_step=None
 ):
     """Train a continuous-action agent on a fresh buffer of executed transitions."""
+    # C = replay_capacity, B = batch_size, D = observation_dim, A = action_dim.
+    # Keep one circular buffer of capacity C across all training episodes.
     replay = ReplayBuffer(
         replay_capacity, env.observation_dim, action_dim=len(env.action_low)
     )
+    # Separate replay RNG and a reproducible reset seed sequence.
     replay_rng = np.random.default_rng(seed + 2000)
     episode_seed = seed * 10000
-    obs = env.reset(episode_seed)
+    obs = env.reset(episode_seed)  # (D,)
+    # steps counts real environment transitions across episodes.
     for step in trange(1, steps + 1, desc=type(agent).__name__, unit="step"):
-        action = action_fn(obs)
+        action = action_fn(obs)  # (A,) continuous action vector
         next_obs, reward, terminated, truncated, _ = env.step(action)
+        # Store the actual successor (D,) before any reset, with the terminal flag.
         replay.add(obs, action, reward, next_obs, terminated)
+        # One update per step once the buffer holds at least B transitions.
         if len(replay) >= batch_size:
+            # obs/next_obs (B, D), actions (B, A), rewards/terminated (B, 1).
             agent.update(replay.sample(batch_size, replay_rng))
         obs = next_obs
+        # Either episode-ending flag starts a new episode if training continues.
         if (terminated or truncated) and step < steps:
             episode_seed += 1
             obs = env.reset(episode_seed)
+        # Run the callback after this step's update and any environment reset.
         if on_step is not None:
             on_step(step)
-    return agent.actor
+    return agent.actor  # Final online policy network.
 
 
 @torch.no_grad()
 def collect_fragment(env, observation, actor, max_steps):
-    """Collect under one actor snapshot and keep the actual pre-reset successor."""
+    """Collect a fragment with the current discrete policy.
+
+    With max_steps=None, collect until the environment ends the episode.
+    """
+    # D = observation_dim. The three lists hold one entry per transition.
     states, actions, rewards = [], [], []
     while True:
+        # Current observation (D,) -> actor input (1, D).
         distribution = actor.distribution(torch.as_tensor(observation)[None])
-        action = int(distribution.sample().item())
-        states.append(observation.copy())
-        actions.append(action)
+        action = int(distribution.sample().item())  # One sampled index as a Python int.
+        # Copy S_t in case the environment reuses the observation array.
+        states.append(observation.copy())  # states[t] = S_t (D,)
+        actions.append(action)  # actions[t] = A_t
         observation, reward, terminated, truncated, _ = env.step(action)
-        rewards.append(reward)
+        rewards.append(reward)  # rewards[t] = R_{t+1}, observation = S_{t+1}
+        # Reaching max_steps can end the fragment before the episode ends.
         if terminated or truncated or len(actions) == max_steps:
+            # T entries per list, final observation S_T (D,) and last-step flags.
             return states, actions, rewards, observation, terminated, truncated
 
 
