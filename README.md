@@ -26,7 +26,7 @@ uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.0_td_
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.1_tabular_control.py
 uv run --locked --no-sync python reinforcement_learning/1.0_classical_rl/4.2_dyna_q.py
 uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/1.0_dqn.py
-uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/5.1_pets.py
+uv run --locked --no-sync python reinforcement_learning/2.0_deep_rl/5.0_pets.py
 uv run --locked --no-sync python reinforcement_learning/3.0_search_and_self_play/3.0_alphago_zero.py --size 5
 ```
 
@@ -35,7 +35,7 @@ TD prediction compares TD(0), n-step TD, forward λ-returns and online TD(λ) wi
 
 [DQN](reinforcement_learning/2.0_deep_rl/1.0_dqn.py), [REINFORCE](reinforcement_learning/2.0_deep_rl/2.0_reinforce.py), [Actor-Critic](reinforcement_learning/2.0_deep_rl/2.1_actor_critic.py), [GAE](reinforcement_learning/2.0_deep_rl/3.0_gae.py), [TRPO](reinforcement_learning/2.0_deep_rl/3.1_trpo.py) and [PPO-Clip](reinforcement_learning/2.0_deep_rl/3.2_ppo_clip.py) use CartPole-v1. [DDPG and TD3](reinforcement_learning/2.0_deep_rl/4.0_ddpg_td3.py) and [SAC](reinforcement_learning/2.0_deep_rl/4.1_sac.py) use continuous force. These experiments write to `output/rl/deep_rl/`.
 
-On continuous-force CartPole, [PETS](reinforcement_learning/2.0_deep_rl/5.1_pets.py) plans with CEM and trajectory sampling from a learned probabilistic dynamics ensemble. [MBPO](reinforcement_learning/2.0_deep_rl/5.2_mbpo.py) uses short model rollouts to train SAC. Results are under `output/rl/model_based_rl/`.
+On continuous-force CartPole, [PETS](reinforcement_learning/2.0_deep_rl/5.0_pets.py) plans with CEM and trajectory sampling from a learned probabilistic dynamics ensemble. [MBPO](reinforcement_learning/2.0_deep_rl/5.1_mbpo.py) uses short model rollouts to train SAC. Results are under `output/rl/model_based_rl/`.
 
 [Rollout and UCT](reinforcement_learning/3.0_search_and_self_play/1.0_mcts.py), [AlphaGo](reinforcement_learning/3.0_search_and_self_play/2.0_alphago.py) and [AlphaGo Zero](reinforcement_learning/3.0_search_and_self_play/3.0_alphago_zero.py) run on CPU and write to `output/rl/search_and_self_play/`. Both Go examples default to 5×5 and accept boards up to 9×9.
 
