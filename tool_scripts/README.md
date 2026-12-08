@@ -1,22 +1,13 @@
 # Tool scripts
 
-Run from the repository root after [setup](../README.md#quick-start).
+Use these tools to prepare datasets and [check the PyTorch GPU runtime](pytorch_test.py). Run them from the repository root after [project setup](../README.md#quick-start). For a cloud training host, follow the [cloud GPU setup guide](cloud_gpu/README.md).
 
-[CUDA and BF16 check](pytorch_test.py) · [Cloud GPU setup](cloud_gpu/README.md)
+## Dataset preparation
 
-## Dataset profiles
-
-[download_dataset.py](download_dataset.py) lists datasets with `--help`. Omitting `--dataset` prepares the full catalog and requires the `examples` extra.
-
-```bash
-uv sync --locked --extra celeba
-uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset celeba glasses
-```
-
-### AFHQv2 for diffusion and modern generation
+Use `--dataset` to select the data an example needs. Run the downloader with `--help` to list supported datasets. Omitting the selection prepares the full catalog and requires `uv sync --locked --extra examples`.
 
 ```bash
 uv run --locked --no-sync python tool_scripts/download_dataset.py --dataset afhqv2
 ```
 
-Copy the entire `data/afhqv2-128/` directory, including `diffusion_manifest.json`, to the training host. [AFHQv2 source and CC BY-NC 4.0 license](https://github.com/clovaai/stargan-v2#animal-faces-hq-dataset-afhq)
+When training on another host, copy the entire prepared cache. For AFHQv2, this is `data/afhqv2-128/`. [AFHQv2 source and CC BY-NC 4.0 license](https://github.com/clovaai/stargan-v2#animal-faces-hq-dataset-afhq)
