@@ -213,7 +213,8 @@ def evaluate_planner(
     seeds: Iterable[int],
     *,
     seed: int,
-    max_episode_steps: int = ContinuousCartPole.default_max_episode_steps,
+    env_factory: Callable[..., ContinuousCartPole] = ContinuousCartPole,
+    max_episode_steps: int | None = None,
     gamma: float = 1.0,
 ) -> list[dict]:
     """Measure returns and planning costs on independently seeded real episodes.
@@ -223,7 +224,8 @@ def evaluate_planner(
     from dl_utils.deep_rl.experiment_support import evaluate_policy
 
     records = []
-    env_factory = partial(ContinuousCartPole, max_episode_steps=max_episode_steps)
+    if max_episode_steps is not None:
+        env_factory = partial(env_factory, max_episode_steps=max_episode_steps)
     for episode_seed in seeds:
         episode_seed = int(episode_seed)
         rng = np.random.default_rng([seed, episode_seed])

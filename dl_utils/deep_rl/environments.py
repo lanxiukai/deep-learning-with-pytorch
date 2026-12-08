@@ -1,7 +1,7 @@
 """Cart-pole dynamics with discrete or continuously adjustable horizontal force."""
 
-from math import pi
-from numbers import Integral
+from math import isfinite, pi
+from numbers import Integral, Real
 
 import numpy as np
 
@@ -39,7 +39,7 @@ class _CartPoleDynamics:
         return self._state.astype(np.float32)
 
     @classmethod
-    def _integrate_force(cls, state, force):
+    def _integrate_force(cls, state, force, *, pole_accel_noise=0.0):
         """Advance the four state components by one time step."""
         position, velocity, angle, angular_velocity = state
         total_mass = cls._cart_mass + cls._pole_mass
@@ -56,6 +56,8 @@ class _CartPoleDynamics:
         angular_acceleration = (
             cls._gravity * sine - drive_acceleration * cosine
         ) / effective_length
+        if pole_accel_noise:
+            angular_acceleration += pole_accel_noise
         reaction_acceleration = mass_length * angular_acceleration * cosine / total_mass
         cart_acceleration = drive_acceleration - reaction_acceleration
 
@@ -75,10 +77,15 @@ class _CartPoleDynamics:
             np.abs(states[..., 2]) > cls.angle_limit
         )
 
-    def _step_force(self, force):
+    def _step_force(self, force, *, pole_accel_noise_std=0.0):
         if self._state is None:
             raise RuntimeError("call reset before stepping the environment")
-        self._state[:] = self._integrate_force(self._state, force)
+        pole_accel_noise = (
+            self._rng.normal(0.0, pole_accel_noise_std) if pole_accel_noise_std else 0.0
+        )
+        self._state[:] = self._integrate_force(
+            self._state, force, pole_accel_noise=pole_accel_noise
+        )
         self._steps += 1
         terminated = bool(self.terminated(self._state))
         truncated = self._steps >= self.max_episode_steps
@@ -105,14 +112,37 @@ class CartPole(_CartPoleDynamics):
 
 
 class ContinuousCartPole(_CartPoleDynamics):
-    """Balance the same pole with a continuous action u applying 10u newtons."""
+    """Balance the same pole with a continuous action u applying 10u newtons.
+
+    A positive pole_accel_noise_std adds independent zero-mean Gaussian noise
+    to the pole angular acceleration each step, in radians per second squared.
+    The perturbed acceleration also enters the cart's reaction force.
+    """
 
     env_id = "Continuous CartPole"
     action_low = (-1.0,)
     action_high = (1.0,)
 
+    def __init__(
+        self,
+        max_episode_steps=_CartPoleDynamics.default_max_episode_steps,
+        *,
+        pole_accel_noise_std=0.0,
+    ):
+        super().__init__(max_episode_steps)
+        if (
+            not isinstance(pole_accel_noise_std, Real)
+            or not isfinite(pole_accel_noise_std)
+            or pole_accel_noise_std < 0
+        ):
+            raise ValueError("pole_accel_noise_std must be finite and nonnegative")
+        self.pole_accel_noise_std = float(pole_accel_noise_std)
+
     def step(self, action):
         action = np.asarray(action)
         if action.shape != (1,) or not -1 <= action[0] <= 1:
             raise ValueError("expected one normalized force in [-1, 1]")
-        return self._step_force(float(action[0]) * self._force_magnitude)
+        return self._step_force(
+            float(action[0]) * self._force_magnitude,
+            pole_accel_noise_std=self.pole_accel_noise_std,
+        )
