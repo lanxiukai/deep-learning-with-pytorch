@@ -1,5 +1,10 @@
-"""Compare clipped and ordinary policy-ratio updates on fresh CartPole-v1 rollouts."""
+"""Compare clipped and ordinary policy-ratio updates on fresh CartPole-v1 rollouts.
 
+The matched initialization and seeds give both methods the same first rollout
+and minibatch order. Measure policy drift on that rollout after each epoch.
+"""
+
+import csv
 from functools import partial
 from itertools import count
 
@@ -39,12 +44,44 @@ EVALUATION_SEEDS = range(900_000, 900_100)
 VARIANTS = {"ppo_clip": "PPO-Clip", "unclipped_ratio": "Unclipped ratio"}
 
 
+def save_update_diagnostics(histories):
+    from dl_utils.plot._backend import pyplot as plt
+
+    fig, (ratio_ax, kl_ax) = plt.subplots(1, 2, figsize=(9, 3.5), layout="constrained")
+    with (OUTPUT_DIR / "update_diagnostics.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            ("method", "epoch", "ratio_outside_fraction", "mean_kl_old_new")
+        )
+        for label, history in histories.items():
+            epochs = range(len(history))
+            fractions, divergences = zip(*history, strict=True)
+            style = "o-" if label == VARIANTS["ppo_clip"] else "x--"
+            ratio_ax.plot(epochs, fractions, style, label=label)
+            kl_ax.plot(epochs, divergences, style, label=label)
+            writer.writerows(
+                (label, i, fraction, kl) for i, (fraction, kl) in enumerate(history)
+            )
+    ratio_ax.set_ylabel(f"Fraction outside [{1 - CLIP_RATIO:g}, {1 + CLIP_RATIO:g}]")
+    kl_ax.set_ylabel("Mean KL(old || new) [nats]")
+    for ax in (ratio_ax, kl_ax):
+        ax.set(
+            xlabel="Completed update epochs", xticks=range(EPOCHS + 1), ylim=(0, None)
+        )
+        ax.grid(axis="y", alpha=0.3)
+    kl_ax.legend()
+    fig.suptitle("Policy updates on the first CartPole rollout")
+    fig.savefig(OUTPUT_DIR / "update_diagnostics.png", dpi=160)
+    plt.close(fig)
+
+
 def main():
     torch.set_num_threads(1)
     factory = partial(CartPole, max_episode_steps=MAX_EPISODE_STEPS)
     reset_experiment_dir(OUTPUT_DIR)
     milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
     scores, failures = {}, {}
+    diagnostics = {}
     for variant, label in VARIANTS.items():
         # Both methods start from the same networks and collect their own rollouts.
         torch.manual_seed(SEED)
@@ -57,6 +94,7 @@ def main():
         scores[label] = [float(returns.mean())]
         failures[label] = []
         actor_losses, value_losses = [], []
+        diagnostics[label] = [(0.0, 0.0)]
         for rollout in trange(1, NUM_ROLLOUTS + 1, desc=label, unit="rollout"):
             obs, batch = collect_policy_rollout(
                 env, obs, actor, value, reset_seeds, ROLLOUT_STEPS
@@ -74,6 +112,7 @@ def main():
                 gamma=GAMMA,
                 minibatch_size=MINIBATCH_SIZE,
                 trace_decay=TRACE_DECAY,
+                epoch_diagnostics=diagnostics[label] if rollout == 1 else None,
             )
             actor_losses.extend(actor_batch)
             value_losses.extend(value_batch)
@@ -86,6 +125,7 @@ def main():
         save_policy_losses(folder, actor_losses, value_losses, title=label)
         save_cartpole_trajectory(folder, factory(), actor, EVALUATION_SEEDS, returns)
     title = "CartPole-v1 · Clipped and unclipped policy updates"
+    save_update_diagnostics(diagnostics)
     save_experiment_curve(
         OUTPUT_DIR,
         "evaluation",
