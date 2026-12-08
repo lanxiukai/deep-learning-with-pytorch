@@ -1,10 +1,14 @@
-"""Learn CartPole dynamics and plan with PETS (Chua et al., 2018).
+"""Learn continuous CartPole dynamics and plan with PETS (Chua et al., 2018).
 
-Start with uniformly random actions, then alternate model fitting and real
-interaction under CEM. Each planning particle keeps one ensemble member for
-its entire trajectory (TS-infinity). The score sums undiscounted rewards
-until failure or the planning horizon, with zero tail value. Execute the
-first action of the final mean sequence.
+Fit the probabilistic dynamics ensemble on real transitions from uniformly
+random actions. Collect subsequent batches under MPC and refit the ensemble
+on accumulated real transitions after each batch.
+
+At each real step, CEM compares action sequences by the mean undiscounted
+return of their particles through termination or the horizon, with zero tail
+value. Each particle draws one ensemble member for its whole trajectory
+(TS_infinite) and samples a successor at every simulated step. Execute the
+first action of the final mean sequence and replan from the observed state.
 
 Evaluate the frozen controller on independent episodes. Measure prediction
 RMSE on separate real trajectories using the same starting windows at every
@@ -118,15 +122,8 @@ def _save_prediction_plot(rows):
     plt.close(figure)
 
 
-def main():
-    torch.set_num_threads(1)
-    torch.manual_seed(SEED)
-    reset_experiment_dir(OUTPUT_DIR)
-    exploration_rng, fit_rng, planning_rng, prediction_rng = np.random.default_rng(
-        SEED
-    ).spawn(4)
-    reset_seeds = count(SEED * 10_000)
-    env = ContinuousCartPole()
+def train_pets(env, reset_seeds, *, exploration_rng, fit_rng, planning_rng):
+    """Fit the dynamics ensemble and return it with the planner and training metrics."""
     action_dim = len(env.action_low)
     replay = ReplayBuffer(
         INITIAL_REAL_STEPS + COLLECTION_ROUNDS * STEPS_PER_ROUND,
@@ -159,7 +156,9 @@ def main():
     )
     training_rows = []
     fit_seconds = 0.0
-    for round_index in range(COLLECTION_ROUNDS + 1):
+
+    def fit_model():
+        nonlocal fit_seconds
         fit_start = perf_counter()
         model.fit(replay, fit_rng, epochs=MODEL_EPOCHS, batch_size=MODEL_BATCH_SIZE)
         fit_seconds += perf_counter() - fit_start
@@ -171,10 +170,32 @@ def main():
                 "training_seconds": perf_counter() - training_start,
             }
         )
-        if round_index < COLLECTION_ROUNDS:
-            observation = collect_real_steps(
-                env, observation, training_action, replay, STEPS_PER_ROUND, reset_seeds
-            )
+
+    fit_model()
+    for _ in range(COLLECTION_ROUNDS):
+        observation = collect_real_steps(
+            env, observation, training_action, replay, STEPS_PER_ROUND, reset_seeds
+        )
+        fit_model()
+    return model, plan, training_rows
+
+
+def main():
+    torch.set_num_threads(1)
+    torch.manual_seed(SEED)
+    reset_experiment_dir(OUTPUT_DIR)
+    exploration_rng, fit_rng, planning_rng, prediction_rng = np.random.default_rng(
+        SEED
+    ).spawn(4)
+    reset_seeds = count(SEED * 10_000)
+    env = ContinuousCartPole()
+    model, plan, training_rows = train_pets(
+        env,
+        reset_seeds,
+        exploration_rng=exploration_rng,
+        fit_rng=fit_rng,
+        planning_rng=planning_rng,
+    )
     _write_csv("training", training_rows)
     prediction_rows = _prediction_errors(model, prediction_rng)
     _write_csv("prediction", prediction_rows)
@@ -187,8 +208,9 @@ def main():
     decisions = sum(episode["steps"] for episode in evaluation)
     milliseconds = 1000 * sum(row["decision_seconds"] for row in evaluation) / decisions
     model_steps = sum(row["model_steps"] for row in evaluation) / decisions
+    real_steps = training_rows[-1]["real_steps"]
     print(
-        f"PETS used {len(replay):,} real training steps. Mean evaluation return "
+        f"PETS used {real_steps:,} real training steps. Mean evaluation return "
         f"{np.mean(returns):.2f} ({full_scores}/{len(returns)} full-score episodes)."
     )
     print(

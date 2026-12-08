@@ -29,16 +29,6 @@ class BatchDynamics(Protocol):
     ) -> NDArray: ...
 
 
-class KnownCartPoleDynamics:
-    """Use the physical transition as a single deterministic model member."""
-
-    num_members = 1
-
-    @staticmethod
-    def sample(states, actions, _member_indices, _rng):
-        return ContinuousCartPole.predict_next(states, actions)
-
-
 @dataclass(frozen=True)
 class CEMConfig:
     """Search settings with an exploration floor in normalized action units."""
@@ -48,7 +38,6 @@ class CEMConfig:
     elites: int
     iterations: int
     particles: int = 1
-    gamma: float = 1.0
     min_std: float = 0.05
 
     def __post_init__(self):
@@ -58,14 +47,8 @@ class CEMConfig:
                 raise ValueError(f"{name} must be a positive integer")
         if self.elites > self.candidates:
             raise ValueError("elites must not exceed candidates")
-        if not 0.0 <= self.gamma <= 1.0:
-            raise ValueError("gamma must be between 0 and 1")
         if not np.isfinite(self.min_std) or self.min_std <= 0:
             raise ValueError("min_std must be finite and positive")
-
-    @property
-    def max_model_steps(self) -> int:
-        return self.iterations * self.candidates * self.horizon * self.particles
 
 
 @dataclass(frozen=True)
@@ -78,17 +61,16 @@ class PlanResult:
         return self.sequence[0]
 
 
-def _score_sequences(state, sequences, dynamics, rng, particles, discounts):
-    """Average particle returns for each candidate, with zero tail value."""
-    # Flat particle i belongs to candidate i // particles. Keep the original
-    # indices when removing terminated particles so member identities stay fixed.
+def _score_sequences(state, sequences, dynamics, rng, particles):
+    """Score each candidate by its mean undiscounted return over TS∞ particles."""
     count = len(sequences) * particles
     active = np.arange(count)
+    # TS_infinite: draw one model per particle. Index by the original particle
+    # IDs so survivors keep their model when other particles terminate.
     members = rng.integers(dynamics.num_members, size=count)
     states = np.broadcast_to(state, (count, state.size)).copy()
-    returns = np.zeros(count)
-    model_steps = 0
-    for actions, discount in zip(sequences.swapaxes(0, 1), discounts, strict=True):
+    steps = np.zeros(count, dtype=np.int64)
+    for actions in sequences.swapaxes(0, 1):
         if not active.size:
             break
         states = dynamics.sample(
@@ -96,14 +78,13 @@ def _score_sequences(state, sequences, dynamics, rng, particles, discounts):
         )
         if not np.isfinite(states).all():
             raise FloatingPointError("the dynamics model produced nonfinite successors")
-        # Count +1 for every advance, including the transition into failure.
-        returns[active] += discount
-        model_steps += active.size
+        # CartPole awards +1 for every transition, including the step into failure.
+        steps[active] += 1
         alive = ~ContinuousCartPole.terminated(states)
         active = active[alive]
         states = states[alive]
 
-    return returns.reshape(len(sequences), particles).mean(axis=1), model_steps
+    return steps.reshape(len(sequences), particles).mean(axis=1), int(steps.sum())
 
 
 def cem_plan(
@@ -137,13 +118,12 @@ def cem_plan(
     std = (high - low) / 2
     mean = np.broadcast_to((low + high) / 2, shape)
 
-    discounts = config.gamma ** np.arange(config.horizon)
     model_steps = 0
     for _ in range(config.iterations):
         sequences = rng.normal(mean, std, size=(config.candidates, *shape))
         np.clip(sequences, low, high, out=sequences)
         scores, steps = _score_sequences(
-            state, sequences, dynamics, rng, config.particles, discounts
+            state, sequences, dynamics, rng, config.particles
         )
         model_steps += steps
         elite_indices = np.argsort(-scores, kind="stable")[: config.elites]

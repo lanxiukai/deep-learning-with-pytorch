@@ -40,7 +40,7 @@ class _CartPoleDynamics:
 
     @classmethod
     def _integrate_force(cls, state, force):
-        """Advance four state components, each a scalar or an array of candidates."""
+        """Advance the four state components by one time step."""
         position, velocity, angle, angular_velocity = state
         total_mass = cls._cart_mass + cls._pole_mass
         mass_length = cls._pole_mass * cls._half_pole_length
@@ -110,23 +110,6 @@ class ContinuousCartPole(_CartPoleDynamics):
     env_id = "Continuous CartPole"
     action_low = (-1.0,)
     action_high = (1.0,)
-
-    @classmethod
-    def predict_next(cls, states, actions):
-        """Predict one step from each state and bounded action without advancing an episode."""
-        states = np.asarray(states, dtype=np.float64)
-        actions = np.asarray(actions, dtype=np.float64)
-        if states.shape[-1:] != (cls.observation_dim,) or actions.shape != (
-            *states.shape[:-1],
-            1,
-        ):
-            raise ValueError("expected a four-component state and one force per sample")
-        if not np.all((actions >= -1) & (actions <= 1)):
-            raise ValueError("expected normalized forces in [-1, 1]")
-        force = actions[..., 0] * cls._force_magnitude
-        return np.stack(
-            cls._integrate_force(np.moveaxis(states, -1, 0), force), axis=-1
-        )
 
     def step(self, action):
         action = np.asarray(action)
