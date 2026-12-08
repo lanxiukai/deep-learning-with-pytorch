@@ -15,8 +15,8 @@ from dl_utils.deep_rl.experiment_support import (
     save_cartpole_trajectory,
     save_experiment_curve,
 )
+from dl_utils.deep_rl.sac import SAC
 from dl_utils.deep_rl.sampling import train_with_replay
-from dl_utils.deep_rl.soft_actor_critic import SAC
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/sac"

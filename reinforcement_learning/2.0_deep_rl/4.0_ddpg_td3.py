@@ -10,7 +10,7 @@ from functools import partial
 import numpy as np
 import torch
 
-from dl_utils.deep_rl.deterministic_policy_gradient import DDPG, TD3, train_with_replay
+from dl_utils.deep_rl.dpg import DDPG, TD3, train_with_replay
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
     append_update_counts,
