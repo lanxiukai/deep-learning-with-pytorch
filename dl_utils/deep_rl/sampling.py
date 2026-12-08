@@ -56,6 +56,10 @@ class ReplayBuffer:
         }
 
 
+def sample_uniform_action(env, rng):
+    return rng.uniform(env.action_low, env.action_high).astype(np.float32)
+
+
 def collect_real_steps(env, observation, action_fn, replay, steps, reset_seeds):
     """Append actual transitions and return the observation for the next decision."""
     for _ in range(steps):
@@ -158,6 +162,3 @@ def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_
         for key in transitions[0]
     }
     return observation, batch
-
-
-collect_ppo_rollout = collect_policy_rollout

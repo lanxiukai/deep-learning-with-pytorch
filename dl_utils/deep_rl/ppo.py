@@ -2,9 +2,7 @@
 
 import torch
 
-from dl_utils.deep_rl import policy_gradient
-
-gae = policy_gradient.gae
+from dl_utils.deep_rl.gae import rollout_advantages
 
 
 def _policy_ratio(log_prob, old_log_prob, advantage):
@@ -44,7 +42,7 @@ def update_ppo_rollout(
     """Compute GAE once, then reuse the fixed weights and critic targets across epochs."""
     rollout_steps = len(batch["actions"])
     actor_losses, value_losses = [], []
-    advantage, returns = policy_gradient.rollout_advantages(batch, gamma, trace_decay)
+    advantage, returns = rollout_advantages(batch, gamma, trace_decay)
     old_log_prob = batch["old_log_prob"][:, None].detach()
     for _ in range(epochs):
         order = shuffle_rng.permutation(rollout_steps)

@@ -1,4 +1,4 @@
-"""Cross-entropy search for finite-horizon CartPole control."""
+"""PETS training and receding-horizon CEM planning on continuous CartPole."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -11,6 +11,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from dl_utils.deep_rl.environments import ContinuousCartPole
+from dl_utils.deep_rl.sampling import (
+    ReplayBuffer,
+    collect_real_steps,
+    sample_uniform_action,
+)
 
 
 class BatchDynamics(Protocol):
@@ -132,6 +137,75 @@ def cem_plan(
         std = np.maximum(np.sqrt(elites.var(axis=0)), config.min_std)
 
     return PlanResult(mean, model_steps)
+
+
+def train_pets(
+    env,
+    model,
+    reset_seeds,
+    *,
+    cem,
+    initial_steps,
+    collection_rounds,
+    steps_per_round,
+    fit_epochs,
+    batch_size,
+    exploration_rng,
+    fit_rng,
+    planning_rng,
+):
+    """Fit the ensemble on real data and return its MPC planner and training metrics."""
+    action_dim = len(env.action_low)
+    replay = ReplayBuffer(
+        initial_steps + collection_rounds * steps_per_round,
+        env.observation_dim,
+        action_dim=action_dim,
+    )
+
+    def plan(state, rng):
+        return cem_plan(state, model, rng, config=cem)
+
+    training_model_steps = 0
+
+    def training_action(state):
+        nonlocal training_model_steps
+        result = plan(state, planning_rng)
+        training_model_steps += result.model_steps
+        return result.action
+
+    training_start = perf_counter()
+    observation = collect_real_steps(
+        env,
+        env.reset(next(reset_seeds)),
+        lambda _: sample_uniform_action(env, exploration_rng),
+        replay,
+        initial_steps,
+        reset_seeds,
+    )
+    training_rows = []
+    fit_seconds = 0.0
+
+    def fit_model():
+        nonlocal fit_seconds
+        fit_start = perf_counter()
+        model.fit(replay, fit_rng, epochs=fit_epochs, batch_size=batch_size)
+        fit_seconds += perf_counter() - fit_start
+        training_rows.append(
+            {
+                "real_steps": len(replay),
+                "planning_model_steps": training_model_steps,
+                "fit_seconds": fit_seconds,
+                "training_seconds": perf_counter() - training_start,
+            }
+        )
+
+    fit_model()
+    for _ in range(collection_rounds):
+        observation = collect_real_steps(
+            env, observation, training_action, replay, steps_per_round, reset_seeds
+        )
+        fit_model()
+    return plan, training_rows
 
 
 def evaluate_planner(

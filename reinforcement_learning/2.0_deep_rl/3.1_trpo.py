@@ -18,8 +18,8 @@ from dl_utils.deep_rl.experiment_support import (
     save_cartpole_trajectory,
     save_experiment_curve,
 )
+from dl_utils.deep_rl.gae import rollout_advantages
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
-from dl_utils.deep_rl.policy_gradient import rollout_advantages
 from dl_utils.deep_rl.sampling import collect_policy_rollout
 from dl_utils.deep_rl.trpo import update_trpo_policy
 from dl_utils.filesystem.project_root import infer_project_root

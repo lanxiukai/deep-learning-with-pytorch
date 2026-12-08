@@ -17,7 +17,6 @@ horizon and averaging the members' open-loop conditional-mean rollouts.
 
 import csv
 from itertools import count
-from time import perf_counter
 
 import numpy as np
 import torch
@@ -25,8 +24,8 @@ import torch
 from dl_utils.deep_rl.dynamics import DynamicsEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import reset_experiment_dir
-from dl_utils.deep_rl.planning import CEMConfig, cem_plan, evaluate_planner
-from dl_utils.deep_rl.sampling import ReplayBuffer, collect_real_steps
+from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner, train_pets
+from dl_utils.deep_rl.sampling import sample_uniform_action
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/pets"
@@ -44,10 +43,6 @@ PREDICTION_SEEDS = range(910_000, 910_012)
 PREDICTION_HORIZONS = (1, 5, 15)
 
 
-def _random_action(env, rng):
-    return rng.uniform(env.action_low, env.action_high).astype(np.float32)
-
-
 def _prediction_errors(model, rng):
     horizon = max(PREDICTION_HORIZONS)
     starts, action_windows, successors = [], [], []
@@ -55,7 +50,7 @@ def _prediction_errors(model, rng):
         env = ContinuousCartPole()
         observations, actions = [env.reset(seed)], []
         while True:
-            action = _random_action(env, rng)
+            action = sample_uniform_action(env, rng)
             successor, _, terminated, truncated, _ = env.step(action)
             actions.append(action)
             observations.append(successor)
@@ -122,64 +117,6 @@ def _save_prediction_plot(rows):
     plt.close(figure)
 
 
-def train_pets(env, reset_seeds, *, exploration_rng, fit_rng, planning_rng):
-    """Fit the dynamics ensemble and return it with the planner and training metrics."""
-    action_dim = len(env.action_low)
-    replay = ReplayBuffer(
-        INITIAL_REAL_STEPS + COLLECTION_ROUNDS * STEPS_PER_ROUND,
-        env.observation_dim,
-        action_dim=action_dim,
-    )
-    model = DynamicsEnsemble(
-        env.observation_dim, action_dim, num_members=NUM_MEMBERS, hidden_dim=HIDDEN_DIM
-    )
-
-    def plan(state, rng):
-        return cem_plan(state, model, rng, config=CEM)
-
-    training_model_steps = 0
-
-    def training_action(state):
-        nonlocal training_model_steps
-        result = plan(state, planning_rng)
-        training_model_steps += result.model_steps
-        return result.action
-
-    training_start = perf_counter()
-    observation = collect_real_steps(
-        env,
-        env.reset(next(reset_seeds)),
-        lambda _: _random_action(env, exploration_rng),
-        replay,
-        INITIAL_REAL_STEPS,
-        reset_seeds,
-    )
-    training_rows = []
-    fit_seconds = 0.0
-
-    def fit_model():
-        nonlocal fit_seconds
-        fit_start = perf_counter()
-        model.fit(replay, fit_rng, epochs=MODEL_EPOCHS, batch_size=MODEL_BATCH_SIZE)
-        fit_seconds += perf_counter() - fit_start
-        training_rows.append(
-            {
-                "real_steps": len(replay),
-                "planning_model_steps": training_model_steps,
-                "fit_seconds": fit_seconds,
-                "training_seconds": perf_counter() - training_start,
-            }
-        )
-
-    fit_model()
-    for _ in range(COLLECTION_ROUNDS):
-        observation = collect_real_steps(
-            env, observation, training_action, replay, STEPS_PER_ROUND, reset_seeds
-        )
-        fit_model()
-    return model, plan, training_rows
-
-
 def main():
     torch.set_num_threads(1)
     torch.manual_seed(SEED)
@@ -189,9 +126,23 @@ def main():
     ).spawn(4)
     reset_seeds = count(SEED * 10_000)
     env = ContinuousCartPole()
-    model, plan, training_rows = train_pets(
+    model = DynamicsEnsemble(
+        env.observation_dim,
+        len(env.action_low),
+        num_members=NUM_MEMBERS,
+        hidden_dim=HIDDEN_DIM,
+    )
+
+    plan, training_rows = train_pets(
         env,
+        model,
         reset_seeds,
+        cem=CEM,
+        initial_steps=INITIAL_REAL_STEPS,
+        collection_rounds=COLLECTION_ROUNDS,
+        steps_per_round=STEPS_PER_ROUND,
+        fit_epochs=MODEL_EPOCHS,
+        batch_size=MODEL_BATCH_SIZE,
         exploration_rng=exploration_rng,
         fit_rng=fit_rng,
         planning_rng=planning_rng,

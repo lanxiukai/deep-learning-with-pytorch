@@ -9,7 +9,11 @@ import numpy as np
 import torch
 
 from dl_utils.deep_rl.environments import ContinuousCartPole
-from dl_utils.deep_rl.sampling import ReplayBuffer, collect_real_steps
+from dl_utils.deep_rl.sampling import (
+    ReplayBuffer,
+    collect_real_steps,
+    sample_uniform_action,
+)
 
 
 @dataclass(frozen=True)
@@ -140,7 +144,7 @@ def train_sac(
     observation = env.reset(next(reset_seeds))
 
     def explore(_):
-        return warmup_rng.uniform(env.action_low, env.action_high).astype(np.float32)
+        return sample_uniform_action(env, warmup_rng)
 
     observation = collect_real_steps(
         env, observation, explore, real_replay, warmup_steps, reset_seeds
