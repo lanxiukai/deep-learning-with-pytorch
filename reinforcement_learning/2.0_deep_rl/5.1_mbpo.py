@@ -14,6 +14,7 @@ Based on Janner et al. (2019), When to Trust Your Model.
 import csv
 
 import torch
+from tqdm import tqdm
 
 from dl_utils.deep_rl.dynamics import DynamicsModelEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
@@ -55,6 +56,7 @@ def main():
     torch.set_num_threads(1)
     reset_experiment_dir(OUTPUT_DIR)
     curves, budgets = {}, []
+    total_rounds = len(range(WARMUP_STEPS, REAL_STEPS, STEPS_PER_ROUND))
     for method in ("SAC", "MBPO"):
         env = ContinuousCartPole()
         with torch.random.fork_rng(devices=[]):
@@ -94,36 +96,48 @@ def main():
 
         means = {}
 
-        def evaluate(step, actor, means=means, method=method):
-            result = evaluate_policy(
-                ContinuousCartPole, actor.deterministic_action, EVALUATION_SEEDS
-            )
-            means[step] = result["returns"].mean()
-            if step == REAL_STEPS:
-                folder = OUTPUT_DIR / method.lower()
-                folder.mkdir()
-                save_cartpole_trajectory(
-                    folder,
-                    ContinuousCartPole(),
-                    actor,
-                    EVALUATION_SEEDS,
-                    result["returns"],
-                    policy_label=method,
-                )
+        with tqdm(
+            total=total_rounds, desc=f"{method} training", unit="round"
+        ) as progress:
 
-        budget = train_sac(
-            env,
-            agent,
-            seed=SEED,
-            real_steps=REAL_STEPS,
-            warmup_steps=WARMUP_STEPS,
-            steps_per_round=STEPS_PER_ROUND,
-            updates_per_real_step=UPDATES_PER_REAL_STEP,
-            batch_size=BATCH_SIZE,
-            dynamics=dynamics,
-            model_config=model_config,
-            on_step=evaluate,
-        )
+            def evaluate(step, actor, means=means, method=method):
+                if step:
+                    progress.update(1)
+                with tqdm(
+                    EVALUATION_SEEDS,
+                    desc=f"{method} evaluation at {step} steps",
+                    unit="episode",
+                    leave=False,
+                ) as seeds:
+                    result = evaluate_policy(
+                        ContinuousCartPole, actor.deterministic_action, seeds
+                    )
+                means[step] = result["returns"].mean()
+                if step == REAL_STEPS:
+                    folder = OUTPUT_DIR / method.lower()
+                    folder.mkdir()
+                    save_cartpole_trajectory(
+                        folder,
+                        ContinuousCartPole(),
+                        actor,
+                        EVALUATION_SEEDS,
+                        result["returns"],
+                        policy_label=method,
+                    )
+
+            budget = train_sac(
+                env,
+                agent,
+                seed=SEED,
+                real_steps=REAL_STEPS,
+                warmup_steps=WARMUP_STEPS,
+                steps_per_round=STEPS_PER_ROUND,
+                updates_per_real_step=UPDATES_PER_REAL_STEP,
+                batch_size=BATCH_SIZE,
+                dynamics=dynamics,
+                model_config=model_config,
+                on_step=evaluate,
+            )
         budgets.append({"method": method, **budget})
         curves[method] = means
         print(
