@@ -122,8 +122,9 @@ def train_pets(
     fit_rng,
     planning_rng,
     on_fit=None,
+    on_evaluate=None,
 ):
-    """Fit the ensemble on real data and return its MPC planner."""
+    """Fit the ensemble and optionally evaluate the planner after each fit."""
     # C = total real steps. Keep warmup and planned transitions in one buffer.
     # obs/next_obs (C, D), actions (C, A), rewards/terminated (C, 1).
     action_dim = len(env.action_low)  # A
@@ -152,20 +153,22 @@ def train_pets(
         warmup_steps,
         reset_seeds,
     )  # (D,) observation for the next decision
-    # Fit on the warmup data before the first model-based collection round.
-    model.fit(replay, fit_rng, epochs=fit_epochs, batch_size=batch_size)
-    if on_fit is not None:
-        on_fit()
 
+    def fit_model():
+        model.fit(replay, fit_rng, epochs=fit_epochs, batch_size=batch_size)
+        if on_evaluate is not None:
+            on_evaluate(len(replay), plan)
+        if on_fit is not None:
+            on_fit()
+
+    fit_model()
     # Each round collects steps_per_round real transitions, replanning with the
     # current model at each step, then refits on the full accumulated replay.
     for _ in range(num_rounds):
         observation = collect_real_steps(
             env, observation, training_action, replay, steps_per_round, reset_seeds
         )
-        model.fit(replay, fit_rng, epochs=fit_epochs, batch_size=batch_size)
-        if on_fit is not None:
-            on_fit()
+        fit_model()
     return plan
 
 

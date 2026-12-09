@@ -12,8 +12,8 @@ value. Each particle draws one ensemble member for its whole trajectory
 (TS_infinite) and samples a next observation at each simulated step. Execute
 the first action of the final mean sequence and replan from the observed state.
 
-Evaluate the frozen controller on independent real episodes and export the
-trajectory of the highest-return episode. On separate real transitions, report
+Evaluate each fitted planner on the same independent real episodes and export
+the best trajectory from the final fit. On separate real transitions, report
 the ensemble's one-step pole angular velocity RMSE and estimate its process
 noise from the members' predictive variances.
 """
@@ -30,6 +30,7 @@ from dl_utils.deep_rl.dynamics import DynamicsModelEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
     reset_experiment_dir,
+    save_experiment_curve,
     save_recorded_cartpole_trajectory,
 )
 from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner_trajectories, train_pets
@@ -72,9 +73,33 @@ def main():
         lr=MODEL_LR,
     )
 
-    # One fit after warmup, then one after each collection round.
-    with tqdm(total=1 + NUM_ROUNDS, desc="PETS training", unit="fit") as progress:
-        plan = train_pets(
+    evaluation_steps, mean_returns = [], []
+    final_step = WARMUP_STEPS + NUM_ROUNDS * STEPS_PER_ROUND
+
+    def evaluate(real_steps, plan):
+        with tqdm(
+            EVALUATION_SEEDS,
+            desc=f"PETS evaluation at {real_steps} steps",
+            unit="episode",
+            leave=False,
+        ) as seeds:
+            trajectories = list(
+                evaluate_planner_trajectories(
+                    plan, seeds, seed=SEED, env_factory=env_factory
+                )
+            )
+        evaluation_steps.append(real_steps)
+        mean_returns.append(np.mean([episode.total_return for episode in trajectories]))
+        if real_steps == final_step:
+            best = max(trajectories, key=lambda episode: episode.total_return)
+            save_recorded_cartpole_trajectory(
+                OUTPUT_DIR, env, best, len(trajectories), policy_label="PETS planner"
+            )
+
+    with tqdm(
+        total=1 + NUM_ROUNDS, desc="PETS training and evaluation", unit="fit"
+    ) as progress:
+        train_pets(
             env,
             model,
             reset_seeds,
@@ -88,17 +113,20 @@ def main():
             fit_rng=fit_rng,
             planning_rng=planning_rng,
             on_fit=progress.update,
+            on_evaluate=evaluate,
         )
     rmse, noise_std = _one_step_metrics(model, prediction_rng, env_factory)
-    with tqdm(EVALUATION_SEEDS, desc="PETS evaluation", unit="episode") as seeds:
-        trajectories = list(
-            evaluate_planner_trajectories(
-                plan, seeds, seed=SEED, env_factory=env_factory
-            )
-        )
-
-    mean_return = np.mean([trajectory.total_return for trajectory in trajectories])
-    with (OUTPUT_DIR / "evaluation.csv").open("w", newline="") as stream:
+    save_experiment_curve(
+        OUTPUT_DIR,
+        "evaluation",
+        evaluation_steps,
+        {"PETS": mean_returns},
+        xlabel="Real training environment steps",
+        ylabel="Mean real episode return",
+        title="PETS on continuous CartPole",
+    )
+    mean_return = mean_returns[-1]
+    with (OUTPUT_DIR / "summary.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(
             (
@@ -108,13 +136,6 @@ def main():
             )
         )
         writer.writerow((mean_return, noise_std, rmse))
-    save_recorded_cartpole_trajectory(
-        OUTPUT_DIR,
-        env,
-        max(trajectories, key=lambda trajectory: trajectory.total_return),
-        len(trajectories),
-        policy_label="PETS planner",
-    )
     print(f"PETS mean real episode return {mean_return:.2f}.")
     print(
         f"Held-out one-step pole angular velocity noise std {noise_std:.4f} rad/s "
