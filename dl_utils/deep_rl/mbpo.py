@@ -74,11 +74,16 @@ def generate_model_replay(real_replay, actor, dynamics, rng, *, branches, horizo
 def _sample_batch(
     real_replay, model_replay, real_count, model_count, real_rng, model_rng
 ):
+    """Draw one SAC batch with the requested counts from each replay."""
+    # B_real = real_count, B_model = model_count, B = B_real + B_model.
+    # obs/next_obs (B, D), actions (B, A), rewards/terminated (B, 1).
     if not real_count:
         return model_replay.sample(model_count, model_rng)
     batch = real_replay.sample(real_count, real_rng)
     if model_count:
         model_batch = model_replay.sample(model_count, model_rng)
+        # torch.cat defaults to dim=0. Each field gets real rows then model rows.
+        # obs (B_real, D) + (B_model, D) -> (B, D).
         batch = {
             key: torch.cat((values, model_batch[key])) for key, values in batch.items()
         }
@@ -104,6 +109,8 @@ def train_sac(
     The callback receives the real step count and current actor at initialization
     and after each round of updates.
     """
+    # B = batch_size, B_real = real_count, B_model = model_count.
+    # Use all real samples for SAC or the configured replay split for MBPO.
     real_count = (
         batch_size
         if model_config is None
@@ -111,35 +118,42 @@ def train_sac(
     )
     model_count = batch_size - real_count
 
+    # Separate NumPy streams for warmup, real batches, model fitting,
+    # short rollouts, and model batches.
     warmup_rng, real_rng, fit_rng, rollout_rng, model_rng = (
         np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(5)
     )
+    # Separate Torch streams for real actions, rollout actions, and SAC updates.
     real_action_rng = torch.Generator().manual_seed(seed + 1)
     rollout_action_rng = torch.Generator().manual_seed(seed + 2)
     update_rng = torch.Generator().manual_seed(seed + 3)
-    reset_seeds = count(seed * 10000)
+    reset_seeds = count(seed * 10000)  # one seed per real environment reset
     initial_critic_batches, initial_actor_updates = (
         agent.critic_batches,
         agent.actor_updates,
     )
-    model_steps = 0
+    model_steps = 0  # simulated transitions accumulated across rounds
 
     if on_step is not None:
         on_step(0, agent.actor)
+    # One replay slot per budgeted real step, including warmup.
     real_replay = ReplayBuffer(
         real_steps, env.observation_dim, action_dim=len(env.action_low)
     )
-    observation = env.reset(next(reset_seeds))
+    observation = env.reset(next(reset_seeds))  # (D,) initial observation
 
     def explore(_):
         return sample_uniform_action(env, warmup_rng)
 
+    # Collect warmup_steps real transitions with uniformly sampled actions.
     observation = collect_real_steps(
         env, observation, explore, real_replay, warmup_steps, reset_seeds
-    )
+    )  # (D,) observation for the next real step
 
+    # step counts real steps already collected. The final round may be shorter.
     for step in range(warmup_steps, real_steps, steps_per_round):
         collected = min(steps_per_round, real_steps - step)
+        # Append this round's real transitions using the current actor.
         with _use_torch_rng(real_action_rng):
             observation = collect_real_steps(
                 env,
@@ -149,6 +163,8 @@ def train_sac(
                 collected,
                 reset_seeds,
             )
+
+        # MBPO refits on the full real replay and builds a fresh model replay.
         model_replay = None
         if dynamics is not None and model_config is not None:
             with _use_torch_rng(rollout_action_rng):
@@ -167,6 +183,9 @@ def train_sac(
                     horizon=model_config.horizon,
                 )
             model_steps += len(model_replay)
+
+        # Scale the number of SAC updates by this round's real interaction count.
+        # Each update draws a fresh batch of B transitions.
         with _use_torch_rng(update_rng):
             for _ in range(collected * updates_per_real_step):
                 batch = _sample_batch(
@@ -181,6 +200,8 @@ def train_sac(
         if on_step is not None:
             on_step(step + collected, agent.actor)
 
+    # Report data and updates from this training call. Each critic batch updates
+    # both online critics.
     return {
         "real_steps": len(real_replay),
         "warmup_steps": warmup_steps,
