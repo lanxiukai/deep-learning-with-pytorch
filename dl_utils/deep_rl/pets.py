@@ -27,32 +27,42 @@ class CEMConfig:
     min_std: float = 0.05
 
 
-def _score_sequences(state, sequences, dynamics, rng, particles):
+def _score_sequences(start_state, action_sequences, dynamics, rng, particles):
     """Score each candidate by its mean undiscounted return over TS∞ particles."""
-    count = len(sequences) * particles
-    active = np.arange(count)
-    # TS_infinite: draw one model per particle. Index by the original particle
-    # IDs so survivors keep their model when other particles terminate.
-    members = rng.integers(dynamics.num_members, size=count)
-    states = np.broadcast_to(state, (count, state.size)).copy()
-    steps = np.zeros(count, dtype=np.int64)
-    for actions in sequences.swapaxes(0, 1):
-        if not active.size:
-            break
-        states = dynamics.sample(
-            states, actions[active // particles], members[active], rng
-        )
-        # CartPole awards +1 for every transition, including the step into failure.
-        steps[active] += 1
-        alive = ~ContinuousCartPole.terminated(states)
-        active = active[alive]
-        states = states[alive]
+    # start_state (D,), action_sequences (N, T, A) [candidate, step, action].
+    # Particle arrays (N, K) [candidate, particle within that candidate].
+    particle_shape = (len(action_sequences), particles)
+    active = np.ones(particle_shape, dtype=bool)
+    # TS_infinite draws one fixed model member for each particle.
+    members = rng.integers(dynamics.num_members, size=particle_shape)
+    steps = np.zeros(particle_shape, dtype=np.int64)
+    # states (N, K, D), with the same starting observation for every particle.
+    states = np.broadcast_to(start_state, (*particle_shape, start_state.size)).copy()
 
-    return steps.reshape(len(sequences), particles).mean(axis=1)
+    for t in range(action_sequences.shape[1]):
+        # B = number of active particles. Select their (candidate, particle) pairs.
+        candidate_indices, particle_indices = np.nonzero(active)  # (B,) each
+        if not candidate_indices.size:
+            break
+        next_obs = dynamics.sample(
+            states[candidate_indices, particle_indices],  # (B, D)
+            action_sequences[candidate_indices, t],  # (B, A)
+            members[candidate_indices, particle_indices],  # (B,)
+            rng,
+        )  # (B, D)
+        # CartPole awards +1 for every transition, including the step into failure.
+        steps[candidate_indices, particle_indices] += 1
+        alive = ~ContinuousCartPole.terminated(next_obs)  # (B,) continuing particles
+        # Write predictions back at the same coordinates using the model's dtype.
+        states = states.astype(next_obs.dtype, copy=False)
+        states[candidate_indices, particle_indices] = next_obs
+        active[candidate_indices, particle_indices] = alive
+
+    return steps.mean(axis=1)  # (N,) mean return per candidate
 
 
 def cem_plan(
-    state: NDArray,
+    start_state: NDArray,
     dynamics,
     rng: np.random.Generator,
     *,
@@ -66,7 +76,7 @@ def cem_plan(
     samples a next observation at each step. Rollouts stop at physical failure
     or the search horizon.
     """
-    state = np.asarray(state)
+    start_state = np.asarray(start_state)
 
     low, high = map(
         np.asarray, (ContinuousCartPole.action_low, ContinuousCartPole.action_high)
@@ -76,11 +86,13 @@ def cem_plan(
     mean = np.broadcast_to((low + high) / 2, shape)
 
     for _ in range(config.iterations):
-        sequences = rng.normal(mean, std, size=(config.candidates, *shape))
-        np.clip(sequences, low, high, out=sequences)
-        scores = _score_sequences(state, sequences, dynamics, rng, config.particles)
+        action_sequences = rng.normal(mean, std, size=(config.candidates, *shape))
+        np.clip(action_sequences, low, high, out=action_sequences)
+        scores = _score_sequences(
+            start_state, action_sequences, dynamics, rng, config.particles
+        )
         elite_indices = np.argsort(-scores, kind="stable")[: config.elites]
-        elites = sequences[elite_indices]
+        elites = action_sequences[elite_indices]
         mean = elites.mean(axis=0)
         std = np.maximum(np.sqrt(elites.var(axis=0)), config.min_std)
 
