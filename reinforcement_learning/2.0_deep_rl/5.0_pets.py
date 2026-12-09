@@ -42,6 +42,8 @@ HIDDEN_DIM = 48
 MODEL_LR = 1e-3
 MODEL_EPOCHS = 20
 MODEL_BATCH_SIZE = 64
+# T = horizon in steps, N = candidates per iteration, I = CEM iterations.
+# N_elite = elites retained per iteration, K = particles per candidate sequence.
 CEM = CEMConfig(horizon=24, candidates=40, elites=8, iterations=3, particles=5)
 EVALUATION_SEEDS = range(900_000, 900_004)
 PREDICTION_SEEDS = range(910_000, 910_012)

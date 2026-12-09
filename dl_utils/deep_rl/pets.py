@@ -94,9 +94,9 @@ def cem_plan(
         scores = _score_sequences(
             start_state, action_sequences, dynamics, rng, config.particles
         )  # (N,) mean particle return per candidate
-        # E = config.elites. Take the E highest scores, with stable ties.
+        # N_elite = config.elites. Take the highest scores, with stable ties.
         elite_indices = np.argsort(-scores, kind="stable")[: config.elites]
-        elites = action_sequences[elite_indices]  # (E, T, A)
+        elites = action_sequences[elite_indices]  # (N_elite, T, A)
         # Fit (T, A) parameters across elites and keep a minimum sampling spread.
         mean = elites.mean(axis=0)
         std = np.maximum(np.sqrt(elites.var(axis=0)), config.min_std)
