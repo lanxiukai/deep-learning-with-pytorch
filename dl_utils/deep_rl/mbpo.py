@@ -25,12 +25,6 @@ class ModelReplayConfig:
     horizon: int
     real_fraction: float
 
-    def __post_init__(self):
-        if min(self.fit_epochs, self.fit_batch_size, self.branches, self.horizon) <= 0:
-            raise ValueError("dynamics fit and branch budgets must be positive")
-        if not 0 <= self.real_fraction <= 1:
-            raise ValueError("the real replay fraction must be in [0, 1]")
-
 
 @contextmanager
 def _use_torch_rng(generator):
@@ -46,8 +40,6 @@ def _use_torch_rng(generator):
 @torch.no_grad()
 def generate_model_replay(real_replay, actor, dynamics, rng, *, branches, horizon):
     """Start at real pre-action states and store one step for each live branch."""
-    if not len(real_replay) or branches <= 0 or horizon <= 0:
-        raise ValueError("model rollouts need real replay and positive branch limits")
     model_replay = ReplayBuffer(
         branches * horizon,
         ContinuousCartPole.observation_dim,
@@ -60,8 +52,6 @@ def generate_model_replay(real_replay, actor, dynamics, rng, *, branches, horizo
         actions = actions.cpu().numpy()
         members = rng.integers(dynamics.num_members, size=len(states))
         next_obs_batch = dynamics.sample(states, actions, members, rng)
-        if not np.isfinite(next_obs_batch).all():
-            raise FloatingPointError("dynamics produced nonfinite next observations")
         terminated = ContinuousCartPole.terminated(next_obs_batch)
         for state, action, next_obs, failed in zip(
             states, actions, next_obs_batch, terminated, strict=True
@@ -107,13 +97,6 @@ def train_sac(
     The callback receives the real step count and current actor at initialization
     and after each round of updates.
     """
-    if not 0 <= warmup_steps < real_steps:
-        raise ValueError("warm-up must be nonnegative and below the real step budget")
-    if min(steps_per_round, updates_per_real_step, batch_size) <= 0:
-        raise ValueError("round size, update rate and batch size must be positive")
-    if (dynamics is None) != (model_config is None):
-        raise ValueError("model replay needs both dynamics and a replay configuration")
-
     real_count = (
         batch_size
         if model_config is None

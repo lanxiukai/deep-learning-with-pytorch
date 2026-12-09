@@ -32,7 +32,7 @@ from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner, train_pets
 from dl_utils.deep_rl.sampling import sample_uniform_action
 from dl_utils.filesystem.project_root import infer_project_root
 
-OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/pets"
+OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/pets"
 SEED = 7
 POLE_ACCEL_NOISE_STD = 0.5  # rad/s² per real environment step
 WARMUP_STEPS = 600
