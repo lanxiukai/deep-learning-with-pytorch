@@ -40,25 +40,32 @@ def _use_torch_rng(generator):
 @torch.no_grad()
 def generate_model_replay(real_replay, actor, dynamics, rng, *, branches, horizon):
     """Start at real pre-action states and store one step for each live branch."""
+    # N = branches, D = observation_dim, A = action_dim.
+    # Reserve room for up to horizon transitions per branch.
     model_replay = ReplayBuffer(
         branches * horizon,
         ContinuousCartPole.observation_dim,
         action_dim=len(ContinuousCartPole.action_low),
     )
-    starts = rng.integers(len(real_replay), size=branches)
-    states = real_replay.data["obs"][starts]
+    # Sample real pre-action observations with replacement, one per branch.
+    starts = rng.integers(len(real_replay), size=branches)  # (N,)
+    states = real_replay.data["obs"][starts]  # (N, D)
+
     for _ in range(horizon):
+        # B = live branch count. states (B, D) -> actions (B, A).
         actions, _ = actor.sample(torch.as_tensor(states))
         actions = actions.cpu().numpy()
-        members = rng.integers(dynamics.num_members, size=len(states))
-        next_obs_batch = dynamics.sample(states, actions, members, rng)
-        terminated = ContinuousCartPole.terminated(next_obs_batch)
+        # Resample a model member for each live branch at every step.
+        members = rng.integers(dynamics.num_members, size=len(states))  # (B,)
+        next_obs_batch = dynamics.sample(states, actions, members, rng)  # (B, D)
+        terminated = ContinuousCartPole.terminated(next_obs_batch)  # (B,)
+        # Every transition earns 1, including entry into a terminal state.
+        # A nonterminal transition at the horizon can still bootstrap.
         for state, action, next_obs, failed in zip(
             states, actions, next_obs_batch, terminated, strict=True
         ):
-            # Physical failure still earns one reward. The branch limit keeps bootstrapping.
             model_replay.add(state, action, 1.0, next_obs, failed)
-        states = next_obs_batch[~terminated]
+        states = next_obs_batch[~terminated]  # (B_next, D) live branches for next step
         if not len(states):
             break
     return model_replay
