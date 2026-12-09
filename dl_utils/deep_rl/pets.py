@@ -2,8 +2,6 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from numbers import Integral
-from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,22 +15,6 @@ from dl_utils.deep_rl.sampling import (
 )
 
 
-class BatchDynamics(Protocol):
-    """Sample next observations from selected members of a dynamics model."""
-
-    @property
-    def num_members(self) -> int: ...
-
-    def sample(
-        self,
-        states: NDArray,
-        actions: NDArray,
-        member_indices: NDArray,
-        rng: np.random.Generator,
-        /,
-    ) -> NDArray: ...
-
-
 @dataclass(frozen=True)
 class CEMConfig:
     """Search settings with an exploration floor in normalized action units."""
@@ -43,16 +25,6 @@ class CEMConfig:
     iterations: int
     particles: int = 1
     min_std: float = 0.05
-
-    def __post_init__(self):
-        for name in ("horizon", "candidates", "elites", "iterations", "particles"):
-            value = getattr(self, name)
-            if not isinstance(value, Integral) or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
-        if self.elites > self.candidates:
-            raise ValueError("elites must not exceed candidates")
-        if not np.isfinite(self.min_std) or self.min_std <= 0:
-            raise ValueError("min_std must be finite and positive")
 
 
 def _score_sequences(state, sequences, dynamics, rng, particles):
@@ -70,8 +42,6 @@ def _score_sequences(state, sequences, dynamics, rng, particles):
         states = dynamics.sample(
             states, actions[active // particles], members[active], rng
         )
-        if not np.isfinite(states).all():
-            raise FloatingPointError("dynamics produced nonfinite next observations")
         # CartPole awards +1 for every transition, including the step into failure.
         steps[active] += 1
         alive = ~ContinuousCartPole.terminated(states)
@@ -83,7 +53,7 @@ def _score_sequences(state, sequences, dynamics, rng, particles):
 
 def cem_plan(
     state: NDArray,
-    dynamics: BatchDynamics,
+    dynamics,
     rng: np.random.Generator,
     *,
     config: CEMConfig,
@@ -97,13 +67,6 @@ def cem_plan(
     or the search horizon.
     """
     state = np.asarray(state)
-    if (
-        state.shape != (ContinuousCartPole.observation_dim,)
-        or not np.isfinite(state).all()
-    ):
-        raise ValueError("state must be one finite CartPole observation")
-    if ContinuousCartPole.terminated(state):
-        raise ValueError("planning requires a nonterminal CartPole state")
 
     low, high = map(
         np.asarray, (ContinuousCartPole.action_low, ContinuousCartPole.action_high)
