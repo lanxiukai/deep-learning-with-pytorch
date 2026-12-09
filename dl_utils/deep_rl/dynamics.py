@@ -33,8 +33,6 @@ class DynamicsEnsemble:
     """
 
     def __init__(self, observation_dim, action_dim, *, num_members=5, hidden_dim=64):
-        if min(observation_dim, action_dim, num_members, hidden_dim) <= 0:
-            raise ValueError("model dimensions and ensemble size must be positive")
         self.observation_dim = observation_dim
         self.action_dim = action_dim
         self.num_members = num_members
@@ -50,21 +48,11 @@ class DynamicsEnsemble:
     def _inputs(self, states, actions):
         states = np.asarray(states, dtype=np.float32)
         actions = np.asarray(actions, dtype=np.float32)
-        if states.ndim != 2 or states.shape[1] != self.observation_dim:
-            raise ValueError(
-                "expected a batch of states with shape (N, observation_dim)"
-            )
-        if actions.shape != (len(states), self.action_dim):
-            raise ValueError("expected a batch of actions with shape (N, action_dim)")
         return states, np.concatenate((states, actions), axis=1)
 
     def fit(self, real_replay, rng, *, epochs=20, batch_size=128):
         """Fit one fixed, independently resampled bootstrap dataset per member."""
-        if epochs <= 0 or batch_size <= 0:
-            raise ValueError("epochs and batch_size must be positive")
         size = len(real_replay)
-        if size == 0:
-            raise ValueError("at least one real transition is required")
         states, inputs = self._inputs(
             real_replay.data["obs"][:size], real_replay.data["actions"][:size]
         )
@@ -95,17 +83,8 @@ class DynamicsEnsemble:
     @torch.no_grad()
     def predict(self, states, actions, member_indices):
         """Return float32 next-state means and variances for the given members."""
-        if self._input_mean is None:
-            raise RuntimeError("fit the dynamics ensemble before making predictions")
         states, inputs = self._inputs(states, actions)
         member_indices = np.asarray(member_indices)
-        if (
-            member_indices.shape != (len(states),)
-            or not np.issubdtype(member_indices.dtype, np.integer)
-            or np.any(member_indices < 0)
-            or np.any(member_indices >= self.num_members)
-        ):
-            raise ValueError("expected one valid ensemble member index per state")
         inputs = torch.from_numpy((inputs - self._input_mean) / self._input_scale)
         delta_mean, log_variance = np.empty_like(states), np.empty_like(states)
         for index, member in enumerate(self.members):
