@@ -32,7 +32,7 @@ OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/mbpo"
 SEED = 7
 REAL_STEPS = 6_000
 WARMUP_STEPS = 500
-STEPS_PER_ROUND = 500
+STEPS_PER_ROUND = 100
 UPDATES_PER_REAL_STEP = 2
 BATCH_SIZE = 64
 HIDDEN_DIM = 64
@@ -47,9 +47,10 @@ MODEL_LR = 1e-3
 MODEL_EPOCHS = 8
 MODEL_BATCH_SIZE = 128
 MODEL_BRANCHES = 512
-ROLLOUT_HORIZON = 2
+ROLLOUT_HORIZON = 1
 REAL_BATCH_FRACTION = 0.5
-EVALUATION_SEEDS = range(900_000, 900_020)
+EVALUATION_INTERVAL = 500  # real environment steps
+EVALUATION_SEEDS = range(900_000, 900_100)
 
 
 def main():
@@ -103,6 +104,8 @@ def main():
             def evaluate(step, actor, means=means, method=method):
                 if step:
                     progress.update(1)
+                if step != REAL_STEPS and step % EVALUATION_INTERVAL:
+                    return
                 with tqdm(
                     EVALUATION_SEEDS,
                     desc=f"{method} evaluation at {step} steps",
