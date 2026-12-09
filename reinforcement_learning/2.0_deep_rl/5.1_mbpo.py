@@ -14,7 +14,7 @@ import csv
 
 import torch
 
-from dl_utils.deep_rl.dynamics import DynamicsEnsemble
+from dl_utils.deep_rl.dynamics import DynamicsModelEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
@@ -75,7 +75,7 @@ def main():
         if method == "MBPO":
             with torch.random.fork_rng(devices=[]):
                 torch.set_rng_state(torch.Generator().manual_seed(SEED + 4).get_state())
-                dynamics = DynamicsEnsemble(
+                dynamics = DynamicsModelEnsemble(
                     env.observation_dim,
                     len(env.action_low),
                     num_members=MODEL_MEMBERS,

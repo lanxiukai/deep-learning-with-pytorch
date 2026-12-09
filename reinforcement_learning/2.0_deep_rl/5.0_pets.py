@@ -23,8 +23,9 @@ from itertools import count
 
 import numpy as np
 import torch
+from tqdm import tqdm
 
-from dl_utils.deep_rl.dynamics import DynamicsEnsemble
+from dl_utils.deep_rl.dynamics import DynamicsModelEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import reset_experiment_dir
 from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner, train_pets
@@ -59,7 +60,7 @@ def main():
     reset_seeds = count(SEED * 10_000)
     env_factory = partial(ContinuousCartPole, pole_accel_noise_std=POLE_ACCEL_NOISE_STD)
     env = env_factory()
-    model = DynamicsEnsemble(
+    model = DynamicsModelEnsemble(
         env.observation_dim,
         len(env.action_low),
         num_members=NUM_MEMBERS,
@@ -67,24 +68,27 @@ def main():
         lr=MODEL_LR,
     )
 
-    plan = train_pets(
-        env,
-        model,
-        reset_seeds,
-        cem=CEM,
-        warmup_steps=WARMUP_STEPS,
-        num_rounds=NUM_ROUNDS,
-        steps_per_round=STEPS_PER_ROUND,
-        fit_epochs=MODEL_EPOCHS,
-        batch_size=MODEL_BATCH_SIZE,
-        exploration_rng=exploration_rng,
-        fit_rng=fit_rng,
-        planning_rng=planning_rng,
-    )
+    # One fit after warmup, then one after each collection round.
+    with tqdm(total=1 + NUM_ROUNDS, desc="PETS training", unit="fit") as progress:
+        plan = train_pets(
+            env,
+            model,
+            reset_seeds,
+            cem=CEM,
+            warmup_steps=WARMUP_STEPS,
+            num_rounds=NUM_ROUNDS,
+            steps_per_round=STEPS_PER_ROUND,
+            fit_epochs=MODEL_EPOCHS,
+            batch_size=MODEL_BATCH_SIZE,
+            exploration_rng=exploration_rng,
+            fit_rng=fit_rng,
+            planning_rng=planning_rng,
+            on_fit=progress.update,
+        )
     rmse, noise_std = _one_step_metrics(model, prediction_rng, env_factory)
-    returns = evaluate_planner(
-        plan, EVALUATION_SEEDS, seed=SEED, env_factory=env_factory
-    )
+    with tqdm(EVALUATION_SEEDS, desc="PETS evaluation", unit="episode") as seeds:
+        returns = evaluate_planner(plan, seeds, seed=SEED, env_factory=env_factory)
+
     mean_return = np.mean(returns)
     with (OUTPUT_DIR / "evaluation.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)

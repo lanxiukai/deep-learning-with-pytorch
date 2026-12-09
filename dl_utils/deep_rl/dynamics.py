@@ -31,7 +31,7 @@ class _GaussianDelta(nn.Module):
         return mean, log_variance  # (B, D) each
 
 
-class DynamicsEnsemble:
+class DynamicsModelEnsemble:
     """Fit independent diagonal Gaussian models of the continuous state delta.
 
     Inputs and deltas are standardized using the first real dataset. Later fits
