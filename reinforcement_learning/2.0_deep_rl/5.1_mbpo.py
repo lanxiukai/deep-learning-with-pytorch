@@ -40,6 +40,7 @@ TAU = 0.005
 TEMPERATURE = 0.5
 MODEL_MEMBERS = 5
 MODEL_HIDDEN_DIM = 64
+MODEL_LR = 1e-3
 MODEL_EPOCHS = 8
 MODEL_BATCH_SIZE = 128
 MODEL_BRANCHES = 512
@@ -79,6 +80,7 @@ def main():
                     len(env.action_low),
                     num_members=MODEL_MEMBERS,
                     hidden_dim=MODEL_HIDDEN_DIM,
+                    lr=MODEL_LR,
                 )
             model_config = ModelReplayConfig(
                 fit_epochs=MODEL_EPOCHS,

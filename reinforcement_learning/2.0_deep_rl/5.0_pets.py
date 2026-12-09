@@ -39,6 +39,7 @@ COLLECTION_ROUNDS = 3
 STEPS_PER_ROUND = 200
 NUM_MEMBERS = 5
 HIDDEN_DIM = 48
+MODEL_LR = 1e-3
 MODEL_EPOCHS = 20
 MODEL_BATCH_SIZE = 64
 CEM = CEMConfig(horizon=24, candidates=40, elites=8, iterations=3, particles=5)
@@ -61,6 +62,7 @@ def main():
         len(env.action_low),
         num_members=NUM_MEMBERS,
         hidden_dim=HIDDEN_DIM,
+        lr=MODEL_LR,
     )
 
     plan = train_pets(
