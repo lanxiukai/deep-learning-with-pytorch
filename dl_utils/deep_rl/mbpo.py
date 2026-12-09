@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import count
-from time import perf_counter
 
 import numpy as np
 import torch
@@ -105,8 +104,8 @@ def train_sac(
 ):
     """Collect real data and train SAC, optionally rebuilding model replay each round.
 
-    The callback receives the real step count and current actor at initialization,
-    after warm-up and after each round. Its time is excluded from the training budget.
+    The callback receives the real step count and current actor at initialization
+    and after each round of updates.
     """
     if not 0 <= warmup_steps < real_steps:
         raise ValueError("warm-up must be nonnegative and below the real step budget")
@@ -133,11 +132,10 @@ def train_sac(
         agent.critic_batches,
         agent.actor_updates,
     )
-    model_steps = model_fits = 0
+    model_steps = 0
 
     if on_step is not None:
         on_step(0, agent.actor)
-    started = perf_counter()
     real_replay = ReplayBuffer(
         real_steps, env.observation_dim, action_dim=len(env.action_low)
     )
@@ -149,12 +147,8 @@ def train_sac(
     observation = collect_real_steps(
         env, observation, explore, real_replay, warmup_steps, reset_seeds
     )
-    training_seconds = perf_counter() - started
-    if on_step is not None and warmup_steps:
-        on_step(warmup_steps, agent.actor)
 
     for step in range(warmup_steps, real_steps, steps_per_round):
-        started = perf_counter()
         collected = min(steps_per_round, real_steps - step)
         with _use_torch_rng(real_action_rng):
             observation = collect_real_steps(
@@ -182,7 +176,6 @@ def train_sac(
                     branches=model_config.branches,
                     horizon=model_config.horizon,
                 )
-            model_fits += 1
             model_steps += len(model_replay)
         with _use_torch_rng(update_rng):
             for _ in range(collected * updates_per_real_step):
@@ -195,22 +188,15 @@ def train_sac(
                     model_rng,
                 )
                 agent.update(batch)
-        training_seconds += perf_counter() - started
         if on_step is not None:
             on_step(step + collected, agent.actor)
 
-    critic_batches = agent.critic_batches - initial_critic_batches
     return {
-        "seed": seed,
         "real_steps": len(real_replay),
         "warmup_steps": warmup_steps,
         "model_steps": model_steps,
-        "model_fits": model_fits,
-        "batch_size": batch_size,
         "real_samples_per_batch": real_count,
         "model_samples_per_batch": model_count,
-        "critic_batches": critic_batches,
-        "critic_network_updates": critic_batches * len(agent.critics),
+        "critic_batches": agent.critic_batches - initial_critic_batches,
         "actor_updates": agent.actor_updates - initial_actor_updates,
-        "training_seconds": training_seconds,
     }

@@ -112,9 +112,7 @@ def main():
         budgets.append({"method": method, **budget})
         curves[method] = means
         print(
-            f"{method} final mean return {means[REAL_STEPS]:.2f} | "
-            f"{budget['real_steps']} real steps | {budget['model_steps']} model steps | "
-            f"{budget['critic_batches']} SAC updates | {budget['training_seconds']:.2f} s training",
+            f"{method} final mean real episode return {means[REAL_STEPS]:.2f}.",
             flush=True,
         )
 

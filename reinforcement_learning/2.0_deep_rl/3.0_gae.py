@@ -1,6 +1,5 @@
 """Compare GAE on CartPole fragments ending in failure, a time limit, or a sampling cutoff."""
 
-import csv
 from itertools import cycle, repeat
 
 import torch
@@ -22,21 +21,19 @@ def main():
     from dl_utils.plot._backend import pyplot as plt
 
     env = CartPole(max_episode_steps=MAX_EPISODE_STEPS)
-    transitions, lengths = [], []
+    fragments = (repeat(1), cycle((0, 1)), (0,))
+    transitions, fragment_ends = [], []
     # Push right, alternate directions, then observe one step after resetting.
-    for fragment, actions in enumerate((repeat(1), cycle((0, 1)), (0,))):
+    for fragment, actions in enumerate(fragments):
         env.reset(SEED + fragment)
-        start = len(transitions)
-        for step, action in enumerate(actions, 1):
+        for action in actions:
             _, reward, terminated, truncated, _ = env.step(action)
-            transitions.append(
-                (fragment + 1, step, action, reward, terminated, truncated)
-            )
+            transitions.append((reward, terminated, truncated))
             if terminated or truncated:
                 break
-        lengths.append(len(transitions) - start)
+        fragment_ends.append(len(transitions))
 
-    _, _, _, rewards, terminated, truncated = zip(*transitions, strict=True)
+    rewards, terminated, truncated = zip(*transitions, strict=True)
     values = torch.full((len(rewards),), VALUE_ESTIMATE)
     inputs = (
         torch.tensor(rewards),
@@ -51,53 +48,28 @@ def main():
     }
 
     reset_experiment_dir(OUTPUT_DIR)
-    with (OUTPUT_DIR / "advantages.csv").open("w", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(
-            [
-                "Fragment",
-                "Step",
-                "Action",
-                "Reward",
-                "Terminated",
-                "Truncated",
-                *(f"GAE lambda={decay:g}" for decay in advantages),
-            ]
-        )
-        for transition, estimates in zip(
-            transitions, zip(*advantages.values(), strict=True), strict=True
-        ):
-            writer.writerow((*transition, *estimates))
-
     fig, axes = plt.subplots(
-        1, len(lengths), figsize=(10, 3.6), sharey=True, layout="constrained"
+        1, len(fragments), figsize=(10, 3.6), sharey=True, layout="constrained"
     )
+    endings = {
+        (True, False): "Physical failure",
+        (False, True): "Time limit",
+        (True, True): "Failure at time limit",
+        (False, False): "Sampling cutoff",
+    }
     start = 0
-    for fragment, (axis, length) in enumerate(zip(axes, lengths, strict=True), 1):
-        end = start + length
+    for axis, end in zip(axes, fragment_ends, strict=True):
+        steps = range(1, end - start + 1)
         for decay, estimates in advantages.items():
-            axis.plot(
-                range(1, length + 1),
-                estimates[start:end],
-                marker=".",
-                label=f"λ={decay:g}",
-            )
-        endings = [
-            name
-            for name, flag in (
-                ("failure", terminated[end - 1]),
-                ("time limit", truncated[end - 1]),
-            )
-            if flag
-        ]
-        axis.set_title(
-            f"Fragment {fragment} · {' + '.join(endings) or 'sampling cutoff'}"
-        )
-        axis.set_xlabel("Step in fragment")
+            axis.plot(steps, estimates[start:end], ".-", label=f"λ={decay:g}")
+        axis.set_title(endings[terminated[end - 1], truncated[end - 1]])
+        if len(steps) == 1:
+            axis.set_xticks(steps)
         axis.grid(alpha=0.25)
         start = end
     axes[0].set_ylabel("Estimated advantage")
     axes[0].legend()
+    fig.supxlabel("Step in fragment")
     fig.suptitle(f"CartPole-v1 · GAE with V(s) = {VALUE_ESTIMATE:g}, γ = {GAMMA:g}")
     fig.savefig(OUTPUT_DIR / "advantages.png", dpi=160)
     plt.close(fig)

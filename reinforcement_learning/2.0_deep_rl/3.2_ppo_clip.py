@@ -16,9 +16,7 @@ from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_greedy_returns,
     reset_experiment_dir,
-    save_cartpole_trajectory,
     save_experiment_curve,
-    save_policy_losses,
 )
 from dl_utils.deep_rl.policy_experiment import make_policy_networks
 from dl_utils.deep_rl.ppo import update_ppo_rollout
@@ -42,6 +40,61 @@ ENTROPY_COEFFICIENT = 0.005
 EVALUATION_INTERVAL = 5  # Completed rollout updates.
 EVALUATION_SEEDS = range(900_000, 900_100)
 VARIANTS = {"ppo_clip": "PPO-Clip", "unclipped_ratio": "Unclipped ratio"}
+
+
+def main():
+    torch.set_num_threads(1)
+    factory = partial(CartPole, max_episode_steps=MAX_EPISODE_STEPS)
+    reset_experiment_dir(OUTPUT_DIR)
+    milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
+    scores = {}
+    diagnostics = {}
+    for variant, label in VARIANTS.items():
+        # Both methods start from the same networks and collect their own rollouts.
+        torch.manual_seed(SEED)
+        shuffle_rng = np.random.default_rng(SEED + 3000)
+        reset_seeds = count(SEED * 100000)
+        actor, value, optimizers = make_policy_networks(HIDDEN_DIM, ACTOR_LR, VALUE_LR)
+        env = factory()
+        obs = env.reset(next(reset_seeds))
+        returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
+        scores[label] = [float(returns.mean())]
+        diagnostics[label] = [(0.0, 0.0)]
+        for rollout in trange(1, NUM_ROLLOUTS + 1, desc=label, unit="rollout"):
+            obs, batch = collect_policy_rollout(
+                env, obs, actor, value, reset_seeds, ROLLOUT_STEPS
+            )
+            update_ppo_rollout(
+                batch,
+                actor,
+                value,
+                optimizers,
+                shuffle_rng,
+                variant=variant,
+                clip_ratio=CLIP_RATIO,
+                entropy_coefficient=ENTROPY_COEFFICIENT,
+                epochs=EPOCHS,
+                gamma=GAMMA,
+                minibatch_size=MINIBATCH_SIZE,
+                trace_decay=TRACE_DECAY,
+                epoch_diagnostics=diagnostics[label] if rollout == 1 else None,
+            )
+            if rollout in milestones:
+                returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
+                scores[label].append(float(returns.mean()))
+    title = "CartPole-v1 · Clipped and unclipped policy updates"
+    save_update_diagnostics(diagnostics)
+    save_experiment_curve(
+        OUTPUT_DIR,
+        "evaluation",
+        [n * ROLLOUT_STEPS for n in milestones],
+        scores,
+        xlabel="Training environment steps",
+        ylabel="Mean greedy episode return",
+        title=title,
+    )
+    print(OUTPUT_DIR)
+    return OUTPUT_DIR
 
 
 def save_update_diagnostics(histories):
@@ -73,79 +126,6 @@ def save_update_diagnostics(histories):
     fig.suptitle("Policy updates on the first CartPole rollout")
     fig.savefig(OUTPUT_DIR / "update_diagnostics.png", dpi=160)
     plt.close(fig)
-
-
-def main():
-    torch.set_num_threads(1)
-    factory = partial(CartPole, max_episode_steps=MAX_EPISODE_STEPS)
-    reset_experiment_dir(OUTPUT_DIR)
-    milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
-    scores, failures = {}, {}
-    diagnostics = {}
-    for variant, label in VARIANTS.items():
-        # Both methods start from the same networks and collect their own rollouts.
-        torch.manual_seed(SEED)
-        shuffle_rng = np.random.default_rng(SEED + 3000)
-        reset_seeds = count(SEED * 100000)
-        actor, value, optimizers = make_policy_networks(HIDDEN_DIM, ACTOR_LR, VALUE_LR)
-        env = factory()
-        obs = env.reset(next(reset_seeds))
-        returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
-        scores[label] = [float(returns.mean())]
-        failures[label] = []
-        actor_losses, value_losses = [], []
-        diagnostics[label] = [(0.0, 0.0)]
-        for rollout in trange(1, NUM_ROLLOUTS + 1, desc=label, unit="rollout"):
-            obs, batch = collect_policy_rollout(
-                env, obs, actor, value, reset_seeds, ROLLOUT_STEPS
-            )
-            actor_batch, value_batch = update_ppo_rollout(
-                batch,
-                actor,
-                value,
-                optimizers,
-                shuffle_rng,
-                variant=variant,
-                clip_ratio=CLIP_RATIO,
-                entropy_coefficient=ENTROPY_COEFFICIENT,
-                epochs=EPOCHS,
-                gamma=GAMMA,
-                minibatch_size=MINIBATCH_SIZE,
-                trace_decay=TRACE_DECAY,
-                epoch_diagnostics=diagnostics[label] if rollout == 1 else None,
-            )
-            actor_losses.extend(actor_batch)
-            value_losses.extend(value_batch)
-            failures[label].append(1000 * batch["terminated"].mean().item())
-            if rollout in milestones:
-                returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
-                scores[label].append(float(returns.mean()))
-        folder = OUTPUT_DIR / variant
-        folder.mkdir()
-        save_policy_losses(folder, actor_losses, value_losses, title=label)
-        save_cartpole_trajectory(folder, factory(), actor, EVALUATION_SEEDS, returns)
-    title = "CartPole-v1 · Clipped and unclipped policy updates"
-    save_update_diagnostics(diagnostics)
-    save_experiment_curve(
-        OUTPUT_DIR,
-        "evaluation",
-        [n * ROLLOUT_STEPS for n in milestones],
-        scores,
-        xlabel="Training environment steps",
-        ylabel="Mean greedy episode return",
-        title=title,
-    )
-    save_experiment_curve(
-        OUTPUT_DIR,
-        "training",
-        range(ROLLOUT_STEPS, (NUM_ROLLOUTS + 1) * ROLLOUT_STEPS, ROLLOUT_STEPS),
-        failures,
-        xlabel="Training environment steps",
-        ylabel="Failures per 1,000 sampled steps",
-        title=title,
-    )
-    print(OUTPUT_DIR)
-    return OUTPUT_DIR
 
 
 if __name__ == "__main__":

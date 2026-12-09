@@ -1,10 +1,11 @@
 """Train a categorical CartPole-v1 policy with trust region policy optimization.
 
 Each rollout supplies fixed generalized advantages for one actor update and
-fixed lambda-return targets for several passes of value regression. The KL
-curve measures the change from the sampling policy after each actor update.
+fixed lambda-return targets for value regression. The update log records the
+mean KL from the sampling policy and whether the line search accepted the step.
 """
 
+import csv
 from itertools import count
 
 import numpy as np
@@ -15,7 +16,6 @@ from dl_utils.deep_rl.environments import CartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_greedy_returns,
     reset_experiment_dir,
-    save_cartpole_trajectory,
     save_experiment_curve,
 )
 from dl_utils.deep_rl.gae import rollout_advantages
@@ -56,7 +56,7 @@ def main():
     milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
     returns = evaluate_greedy_returns(CartPole, actor, EVALUATION_SEEDS)
     scores = [float(returns.mean())]
-    divergences = []
+    policy_updates = []
     for rollout in trange(1, NUM_ROLLOUTS + 1, desc="TRPO", unit="rollout"):
         observation, batch = collect_policy_rollout(
             env, observation, actor, value, reset_seeds, ROLLOUT_STEPS
@@ -65,7 +65,7 @@ def main():
         advantages, targets = rollout_advantages(
             batch, gamma=GAMMA, trace_decay=TRACE_DECAY
         )
-        divergence = update_trpo_policy(
+        kl = update_trpo_policy(
             actor,
             states,
             batch["actions"],
@@ -76,7 +76,7 @@ def main():
             cg_steps=CG_STEPS,
             backtrack_steps=BACKTRACK_STEPS,
         )
-        divergences.append(divergence)
+        policy_updates.append((rollout * ROLLOUT_STEPS, kl or 0.0, kl is not None))
         for _ in range(VALUE_EPOCHS):
             order = shuffle_rng.permutation(len(states))
             for start in range(0, len(states), VALUE_MINIBATCH_SIZE):
@@ -92,7 +92,6 @@ def main():
             scores.append(float(returns.mean()))
 
     reset_experiment_dir(OUTPUT_DIR)
-    title = "CartPole-v1 · Trust region policy optimization"
     save_experiment_curve(
         OUTPUT_DIR,
         "evaluation",
@@ -100,24 +99,22 @@ def main():
         {"TRPO": scores},
         xlabel="Training environment steps",
         ylabel="Mean greedy episode return",
-        title=title,
+        title="CartPole-v1 · Trust region policy optimization",
     )
-    save_experiment_curve(
-        OUTPUT_DIR,
-        "kl",
-        range(ROLLOUT_STEPS, (NUM_ROLLOUTS + 1) * ROLLOUT_STEPS, ROLLOUT_STEPS),
-        {"Mean KL (old to new)": divergences, "KL limit": [MAX_KL] * len(divergences)},
-        xlabel="Training environment steps",
-        ylabel="KL divergence",
-        title=title,
-    )
-    save_cartpole_trajectory(OUTPUT_DIR, CartPole(), actor, EVALUATION_SEEDS, returns)
-    episode_limit = CartPole.default_max_episode_steps
-    full_scores = (returns == episode_limit).sum()
-    print(
-        f"TRPO final greedy mean return {returns.mean():.2f}, "
-        f"{full_scores}/{len(returns)} episodes scored {episode_limit}."
-    )
+    with (OUTPUT_DIR / "kl.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            [
+                "Training environment steps",
+                "Mean KL (old to new)",
+                "KL limit",
+                "Accepted",
+            ]
+        )
+        writer.writerows(
+            (steps, kl, MAX_KL, accepted) for steps, kl, accepted in policy_updates
+        )
+    print(f"TRPO final greedy mean return {scores[-1]:.2f}.")
     print(OUTPUT_DIR)
     return OUTPUT_DIR
 

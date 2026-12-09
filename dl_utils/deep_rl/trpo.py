@@ -42,12 +42,11 @@ def update_trpo_policy(
     damping=0.1,
     cg_steps=10,
     backtrack_steps=10,
-) -> float:
-    """Try one full-batch categorical TRPO update and return its accepted mean KL.
+) -> float | None:
+    """Return the realized mean KL of an accepted update, or None on rejection.
 
     Call with the actor that sampled the fresh rollout so its current logits
-    give the old distribution for all actions. Return zero if the update is
-    rejected.
+    give the old distribution for all actions.
     """
     if (
         actions.ndim != 1
@@ -62,7 +61,7 @@ def update_trpo_policy(
         parameter for parameter in actor.parameters() if parameter.requires_grad
     )
     if not parameters:
-        return 0.0
+        return None
 
     old_action_log_prob = old_log_prob.detach()
     advantages = advantages.detach()
@@ -80,7 +79,7 @@ def update_trpo_policy(
 
     old_surrogate = surrogate(log_probs)
     if not torch.isfinite(old_surrogate):
-        return 0.0
+        return None
     gradient = parameters_to_vector(
         torch.autograd.grad(old_surrogate, parameters, retain_graph=True)
     )
@@ -97,7 +96,7 @@ def update_trpo_policy(
 
     direction = _conjugate_gradient(damped_fisher_product, gradient, cg_steps)
     if direction is None:
-        return 0.0
+        return None
     curvature = direction.dot(damped_fisher_product(direction))
     slope = gradient.dot(direction)
     if (
@@ -106,10 +105,10 @@ def update_trpo_policy(
         or not torch.isfinite(slope)
         or slope <= 0
     ):
-        return 0.0
+        return None
     step = direction * (2 * max_kl / curvature).sqrt()
     if not torch.isfinite(step).all():
-        return 0.0
+        return None
 
     with torch.no_grad():
         old_parameters = parameters_to_vector(parameters)
@@ -140,4 +139,4 @@ def update_trpo_policy(
         finally:
             if not accepted:
                 copy_parameters(old_parameters)
-    return 0.0
+    return None
