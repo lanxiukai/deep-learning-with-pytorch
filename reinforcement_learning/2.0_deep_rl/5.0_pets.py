@@ -34,8 +34,8 @@ from dl_utils.filesystem.project_root import infer_project_root
 OUTPUT_DIR = infer_project_root() / "output/rl/model_based_rl/pets"
 SEED = 7
 POLE_ACCEL_NOISE_STD = 0.5  # rad/s² per real environment step
-INITIAL_REAL_STEPS = 600
-COLLECTION_ROUNDS = 3
+WARMUP_STEPS = 600
+NUM_ROUNDS = 3
 STEPS_PER_ROUND = 200
 NUM_MEMBERS = 5
 HIDDEN_DIM = 48
@@ -70,8 +70,8 @@ def main():
         model,
         reset_seeds,
         cem=CEM,
-        initial_steps=INITIAL_REAL_STEPS,
-        collection_rounds=COLLECTION_ROUNDS,
+        warmup_steps=WARMUP_STEPS,
+        num_rounds=NUM_ROUNDS,
         steps_per_round=STEPS_PER_ROUND,
         fit_epochs=MODEL_EPOCHS,
         batch_size=MODEL_BATCH_SIZE,
