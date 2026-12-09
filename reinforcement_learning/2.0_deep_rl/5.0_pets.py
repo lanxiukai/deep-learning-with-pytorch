@@ -46,7 +46,7 @@ STEPS_PER_ROUND = 200
 NUM_MEMBERS = 5  # L, number of dynamics ensemble members
 HIDDEN_DIM = 48
 MODEL_LR = 1e-3
-MODEL_EPOCHS = 20  # epochs per member in each fit
+MODEL_EPOCHS = 60  # epochs per member in each fit
 MODEL_BATCH_SIZE = 64  # B_train, maximum transitions per training minibatch
 # T = horizon in steps, N = candidates per iteration, I = CEM iterations.
 # N_elite = elites retained per iteration, K = particles per candidate sequence.
