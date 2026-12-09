@@ -1,13 +1,16 @@
 """PETS training and receding-horizon CEM planning on continuous CartPole."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
 from dl_utils.deep_rl.environments import ContinuousCartPole
-from dl_utils.deep_rl.experiment_support import evaluate_policy
+from dl_utils.deep_rl.experiment_support import (
+    CartPoleTrajectory,
+    record_cartpole_trajectory,
+)
 from dl_utils.deep_rl.sampling import (
     ReplayBuffer,
     collect_real_steps,
@@ -174,7 +177,22 @@ def evaluate_planner(
     env_factory: Callable[[], ContinuousCartPole] = ContinuousCartPole,
 ) -> list[float]:
     """Measure returns with independent real environment and planner seeds."""
-    returns = []
+    return [
+        trajectory.total_return
+        for trajectory in evaluate_planner_trajectories(
+            plan, seeds, seed=seed, env_factory=env_factory
+        )
+    ]
+
+
+def evaluate_planner_trajectories(
+    plan: Callable[[NDArray, np.random.Generator], NDArray],
+    seeds: Iterable[int],
+    *,
+    seed: int,
+    env_factory: Callable[[], ContinuousCartPole] = ContinuousCartPole,
+) -> Iterator[CartPoleTrajectory]:
+    """Capture each real evaluation episode while replanning at every step."""
     for episode_seed in seeds:
         episode_seed = int(episode_seed)
         rng = np.random.default_rng([seed, episode_seed])
@@ -182,6 +200,4 @@ def evaluate_planner(
         def decide(state, rng=rng):
             return plan(state, rng)[0]
 
-        stats = evaluate_policy(env_factory, decide, (episode_seed,))
-        returns.append(float(stats["returns"][0]))
-    return returns
+        yield record_cartpole_trajectory(env_factory(), decide, episode_seed)

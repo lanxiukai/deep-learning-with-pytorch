@@ -1,9 +1,11 @@
 """Evaluation, curves, and CartPole trajectory reporting for deep RL."""
 
 import csv
+from dataclasses import dataclass
 
 import numpy as np
 import torch
+from numpy.typing import NDArray
 
 from dl_utils.deep_rl.environments import CartPole, ContinuousCartPole
 from dl_utils.filesystem.directories import reset_dir
@@ -189,26 +191,56 @@ def save_cartpole_gif(
     )
 
 
-def save_cartpole_trajectory(output, env, model, seeds, returns):
-    """Plot and export the first evaluation episode with the highest return."""
-    from dl_utils.plot._backend import pyplot as plt
+@dataclass(frozen=True)
+class CartPoleTrajectory:
+    seed: int
+    observations: list[NDArray]
+    actions: list[int | float]
+    total_return: float
+    terminated: bool
+    truncated: bool
 
+
+@torch.no_grad()
+def record_cartpole_trajectory(env, action_fn, seed) -> CartPoleTrajectory:
+    """Record the observed states and executed actions from one seeded episode."""
+    observations = [env.reset(seed)]
+    actions = []
+    total_return = 0.0
+    while True:
+        action = action_fn(observations[-1])
+        next_obs, reward, terminated, truncated, _ = env.step(action)
+        actions.append(np.asarray(action).item())
+        observations.append(next_obs)
+        total_return += reward
+        if terminated or truncated:
+            break
+    return CartPoleTrajectory(
+        seed, observations, actions, float(total_return), terminated, truncated
+    )
+
+
+def save_cartpole_trajectory(output, env, model, seeds, returns, *, policy_label=None):
+    """Replay and export the first evaluation seed with the highest return."""
     seed = int(seeds[int(np.argmax(returns))])
     continuous = isinstance(env, ContinuousCartPole)
     action_fn = model.deterministic_action if continuous else greedy_discrete(model)
-    states = [env.reset(seed)]
-    actions = []
-    while True:
-        action = action_fn(states[-1])
-        next_obs, _, terminated, truncated, _ = env.step(action)
-        actions.append(np.asarray(action).item())
-        states.append(next_obs)
-        if terminated or truncated:
-            break
+    trajectory = record_cartpole_trajectory(env, action_fn, seed)
+    save_recorded_cartpole_trajectory(
+        output, env, trajectory, len(seeds), policy_label=policy_label
+    )
+
+
+def save_recorded_cartpole_trajectory(
+    output, env, trajectory: CartPoleTrajectory, episode_count, *, policy_label=None
+):
+    """Export the data, plot, and animation for the chosen evaluation episode."""
+    from dl_utils.plot._backend import pyplot as plt
 
     # State k is observed before action k; the final state has no outgoing action.
-    time = np.arange(len(states)) * env.time_step
-    observations = np.asarray(states, dtype=float)
+    actions = trajectory.actions
+    time = np.arange(len(trajectory.observations)) * env.time_step
+    observations = np.asarray(trajectory.observations, dtype=float)
     observations[:, 2:] = np.rad2deg(observations[:, 2:])
     with (output / "trajectory.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
@@ -230,13 +262,13 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
             last = k == len(actions)
             writer.writerow(
                 (
-                    seed,
+                    trajectory.seed,
                     k,
                     time[k],
                     *state,
                     None if last else actions[k],
-                    last and terminated,
-                    last and truncated,
+                    last and trajectory.terminated,
+                    last and trajectory.truncated,
                 )
             )
 
@@ -265,6 +297,7 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
             axis.axhline(boundary, color="tab:red", linestyle="--", linewidth=0.8)
     axes[2].axhline(0, color="0.4", linewidth=0.8)
     axes[4].stairs(actions, time, baseline=None, linewidth=1)
+    continuous = isinstance(env, ContinuousCartPole)
     if continuous:
         axes[4].set(ylim=(-1.05, 1.05), ylabel="Force / max force")
     else:
@@ -277,18 +310,23 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
     axes[4].set(xlabel="Simulation time (s)", xlim=(0, time[-1]))
     ending = " + ".join(
         label
-        for label, flag in (("physical failure", terminated), ("time limit", truncated))
+        for label, flag in (
+            ("physical failure", trajectory.terminated),
+            ("time limit", trajectory.truncated),
+        )
         if flag
     )
     policy = "deterministic" if continuous else "greedy"
+    episode_label = policy_label or policy
+    gif_label = policy_label or f"{policy} policy"
     fig.suptitle(
-        f"{env.env_id} · Best of {len(seeds)} final {policy} episodes\n"
-        f"Evaluation seed {seed} · Return {len(actions)} · {ending}"
+        f"{env.env_id} · Best of {episode_count} final {episode_label} episodes\n"
+        f"Evaluation seed {trajectory.seed} · Return {trajectory.total_return:g} · {ending}"
     )
     fig.savefig(output / "trajectory.png", dpi=160)
     plt.close(fig)
     save_cartpole_gif(
         output / "trajectory.csv",
         output / "trajectory.gif",
-        title=f"{env.env_id}  |  Final {policy} policy",
+        title=f"{env.env_id}  |  Final {gif_label}",
     )

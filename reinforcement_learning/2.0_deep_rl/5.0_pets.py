@@ -12,9 +12,10 @@ value. Each particle draws one ensemble member for its whole trajectory
 (TS_infinite) and samples a next observation at each simulated step. Execute
 the first action of the final mean sequence and replan from the observed state.
 
-Evaluate the frozen controller on independent real episodes. On separate
-real transitions, report the ensemble's one-step pole angular velocity RMSE
-and estimate its process noise from the members' predictive variances.
+Evaluate the frozen controller on independent real episodes and export the
+trajectory of the highest-return episode. On separate real transitions, report
+the ensemble's one-step pole angular velocity RMSE and estimate its process
+noise from the members' predictive variances.
 """
 
 import csv
@@ -27,8 +28,11 @@ from tqdm import tqdm
 
 from dl_utils.deep_rl.dynamics import DynamicsModelEnsemble
 from dl_utils.deep_rl.environments import ContinuousCartPole
-from dl_utils.deep_rl.experiment_support import reset_experiment_dir
-from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner, train_pets
+from dl_utils.deep_rl.experiment_support import (
+    reset_experiment_dir,
+    save_recorded_cartpole_trajectory,
+)
+from dl_utils.deep_rl.pets import CEMConfig, evaluate_planner_trajectories, train_pets
 from dl_utils.deep_rl.sampling import sample_uniform_action
 from dl_utils.filesystem.project_root import infer_project_root
 
@@ -87,9 +91,13 @@ def main():
         )
     rmse, noise_std = _one_step_metrics(model, prediction_rng, env_factory)
     with tqdm(EVALUATION_SEEDS, desc="PETS evaluation", unit="episode") as seeds:
-        returns = evaluate_planner(plan, seeds, seed=SEED, env_factory=env_factory)
+        trajectories = list(
+            evaluate_planner_trajectories(
+                plan, seeds, seed=SEED, env_factory=env_factory
+            )
+        )
 
-    mean_return = np.mean(returns)
+    mean_return = np.mean([trajectory.total_return for trajectory in trajectories])
     with (OUTPUT_DIR / "evaluation.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(
@@ -100,6 +108,13 @@ def main():
             )
         )
         writer.writerow((mean_return, noise_std, rmse))
+    save_recorded_cartpole_trajectory(
+        OUTPUT_DIR,
+        env,
+        max(trajectories, key=lambda trajectory: trajectory.total_return),
+        len(trajectories),
+        policy_label="PETS planner",
+    )
     print(f"PETS mean real episode return {mean_return:.2f}.")
     print(
         f"Held-out one-step pole angular velocity noise std {noise_std:.4f} rad/s "

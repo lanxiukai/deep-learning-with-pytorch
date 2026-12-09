@@ -6,6 +6,7 @@ MBPO fits a probabilistic dynamics ensemble to real transitions and replaces
 its synthetic replay each round. Each SAC batch uses REAL_BATCH_FRACTION of
 real samples rounded to a whole number. Rollouts use CartPole's known reward
 and failure rule. Both actors run directly in the real environment at evaluation.
+The trajectory plot and animation show each actor's best final evaluation episode.
 
 Based on Janner et al. (2019), When to Trust Your Model.
 """
@@ -19,6 +20,7 @@ from dl_utils.deep_rl.environments import ContinuousCartPole
 from dl_utils.deep_rl.experiment_support import (
     evaluate_policy,
     reset_experiment_dir,
+    save_cartpole_trajectory,
     save_experiment_curve,
 )
 from dl_utils.deep_rl.mbpo import ModelReplayConfig, train_sac
@@ -92,11 +94,22 @@ def main():
 
         means = {}
 
-        def evaluate(step, actor, means=means):
+        def evaluate(step, actor, means=means, method=method):
             result = evaluate_policy(
                 ContinuousCartPole, actor.deterministic_action, EVALUATION_SEEDS
             )
             means[step] = result["returns"].mean()
+            if step == REAL_STEPS:
+                folder = OUTPUT_DIR / method.lower()
+                folder.mkdir()
+                save_cartpole_trajectory(
+                    folder,
+                    ContinuousCartPole(),
+                    actor,
+                    EVALUATION_SEEDS,
+                    result["returns"],
+                    policy_label=method,
+                )
 
         budget = train_sac(
             env,
