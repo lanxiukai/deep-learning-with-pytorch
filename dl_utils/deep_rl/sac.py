@@ -72,11 +72,11 @@ class SAC:
     def bellman_targets(self, batch):
         """Build one soft TD target per replay transition."""
         targets = batch["rewards"].clone()  # (B, 1), the full target for terminal rows
-        # Time-limit truncation still bootstraps from the observed successor.
+        # Time-limit truncation still bootstraps from next_obs.
         continues = ~batch["terminated"].squeeze(-1).bool()  # (B,) bootstrap mask
         if continues.any():
             next_obs = batch["next_obs"][continues]  # (K, D), K = rows to bootstrap
-            # y = reward + gamma * soft value at the successor, for these rows.
+            # y = reward + gamma * soft value at next_obs, for these rows.
             targets[continues] += self.gamma * self._sample_soft_value(
                 next_obs, self.target_critics
             )

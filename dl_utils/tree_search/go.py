@@ -199,7 +199,7 @@ class GoState:
         return () if self.is_terminal else self._legal.actions
 
     def play(self, action: int) -> GoState:
-        """Apply an action and return its successor. Illegal moves raise ValueError."""
+        """Apply an action and return the next state. Illegal moves raise ValueError."""
         if self.is_terminal:
             raise ValueError("the game has ended")
         if isinstance(action, bool) or not isinstance(action, Integral):

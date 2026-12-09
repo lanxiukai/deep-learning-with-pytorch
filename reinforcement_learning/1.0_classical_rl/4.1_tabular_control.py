@@ -4,7 +4,7 @@ Every episode starts in the bottom-left cell. Falling off the cliff costs 100
 and returns the agent to that cell. Reaching the bottom-right goal ends the episode.
 All three methods use epsilon-greedy behavior. Sarsa uses the next sampled action,
 Expected Sarsa averages over the behavior policy, and Q-learning uses the
-largest successor action value. If an episode hits the step cap before
+largest action value at the next state. If an episode hits the step cap before
 termination, the return sums the observed rewards and the last update bootstraps.
 """
 

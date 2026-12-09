@@ -50,7 +50,7 @@ class TabularMDP:
         # (S, A, S) * (S, A, S) -> sum over next state -> (S, A)
         return (self.P * self.rewards).sum(axis=2)
 
-    def mask_terminal_successors(self, transitions: NDArray) -> NDArray:
+    def mask_terminal_next_states(self, transitions: NDArray) -> NDArray:
         """Zero terminal columns of a state or state-action transition table."""
         # transitions (S, S) or (S, A, S), last axis next state
         # ~self.terminal (S,) broadcasts over the leading axes
@@ -79,12 +79,12 @@ def average_action_model(
 def policy_model(mdp: TabularMDP, policy: NDArray) -> tuple[NDArray, NDArray]:
     """Return policy rewards and terminal-masked transitions."""
     rewards, transitions = average_action_model(mdp.expected_rewards, mdp.P, policy)
-    return rewards, mdp.mask_terminal_successors(transitions)
+    return rewards, mdp.mask_terminal_next_states(transitions)
 
 
 def action_model(mdp: TabularMDP, gamma: float) -> tuple[NDArray, NDArray]:
     """Prepare rewards (S, A) and discounted, masked transitions (S, A, S)."""
-    return mdp.expected_rewards, gamma * mdp.mask_terminal_successors(mdp.P)
+    return mdp.expected_rewards, gamma * mdp.mask_terminal_next_states(mdp.P)
 
 
 def select_action_model(
@@ -98,8 +98,8 @@ def select_action_model(
     return rewards[states, actions], continuation[states, actions]
 
 
-def _grid_successors(rows: int, cols: int) -> NDArray:
-    """Return the bounded successor of each state for up, down, left and right."""
+def _grid_next_states(rows: int, cols: int) -> NDArray:
+    """Return the next state for each grid cell and action, clipped to the grid."""
     row, col = np.indices((rows, cols))
     next_row = np.clip(row[..., None] + (-1, 1, 0, 0), 0, rows - 1)
     next_col = np.clip(col[..., None] + (0, 0, -1, 1), 0, cols - 1)
@@ -109,15 +109,15 @@ def _grid_successors(rows: int, cols: int) -> NDArray:
 def _move_transitions(
     next_states: NDArray, terminals: list[int]
 ) -> tuple[NDArray, NDArray]:
-    """Expand successors (S, A) into a transition table with absorbing terminals."""
-    # next_states (S, A) [successor index per state and action]
+    """Expand next-state indices into a transition table with absorbing terminals."""
+    # next_states (S, A) [next-state index per state and action]
     states = np.arange(len(next_states))  # (S,) [state indices]
     terminal = np.zeros(len(states), dtype=bool)  # (S,) [terminal state mask]
     terminal[terminals] = True  # terminals list[int] [terminal state indices]
     # For terminal state s, set next_states[s, a] = s for every action a
     # (S, 1) columns broadcast across actions -> next_states (S, A)
     next_states = np.where(terminal[:, None], states[:, None], next_states)
-    # One successor index per (s, a) -> one-hot vector over next states
+    # One next-state index per (s, a) -> one-hot vector over next states
     # transitions[s, a, n] = 1[n == next_states[s, a]]
     # (S, A, 1) == (S,) -> (S, A, S) [state, action, next state]
     transitions = (next_states[..., None] == states).astype(float)
@@ -130,7 +130,7 @@ def _from_expected_rewards(
     terminal: NDArray,
     start: int,
 ) -> TabularMDP:
-    """Assign each move's reward to its reachable successors."""
+    """Assign each move's reward to its reachable next states."""
     # transitions (S, A, S) [state, action, next state]
     # expected_rewards broadcastable to (S, A), terminal (S,) [source state]
     # terminal[:, None] (S, 1) masks rewards from terminal source states
@@ -151,7 +151,7 @@ def gridworld(
     Each move from a nonterminal state costs one, including a boundary collision
     or entry into a terminal state.
     """
-    transitions, terminal = _move_transitions(_grid_successors(rows, cols), [0, -1])
+    transitions, terminal = _move_transitions(_grid_next_states(rows, cols), [0, -1])
     if slip_probability != 0:
         side_slip = (slip_probability / 2) * (
             transitions[:, [2, 2, 0, 0]] + transitions[:, [3, 3, 1, 1]]
@@ -198,7 +198,7 @@ def slippery_random_walk(num_nonterminal: int, slip_probability: float) -> Tabul
 def cliff_walking(rows: int = 4, cols: int = 12) -> TabularMDP:
     """Cliff contact costs -100 and resets to start without terminating."""
     start, goal = (rows - 1) * cols, rows * cols - 1
-    targets = _grid_successors(rows, cols)
+    targets = _grid_next_states(rows, cols)
     falls = (start < targets) & (targets < goal)  # bottom-row cliff cells
     next_states = np.where(falls, start, targets)
     transitions, terminal = _move_transitions(next_states, [goal])
@@ -219,10 +219,10 @@ def dyna_maze() -> TabularMDP:
     board = "".join(layout)
     walls = np.array(list(board)) == "#"
     states = np.arange(len(board))[:, None]
-    targets = _grid_successors(len(layout), len(layout[0]))
-    successors = np.where(walls[states] | walls[targets], states, targets)
+    targets = _grid_next_states(len(layout), len(layout[0]))
+    next_states = np.where(walls[states] | walls[targets], states, targets)
     goal = board.index("G")
-    transitions, terminal = _move_transitions(successors, [goal])
+    transitions, terminal = _move_transitions(next_states, [goal])
     return _from_expected_rewards(
-        transitions, successors == goal, terminal, board.index("S")
+        transitions, next_states == goal, terminal, board.index("S")
     )

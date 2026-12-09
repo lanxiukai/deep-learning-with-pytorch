@@ -200,9 +200,9 @@ def save_cartpole_trajectory(output, env, model, seeds, returns):
     actions = []
     while True:
         action = action_fn(states[-1])
-        successor, _, terminated, truncated, _ = env.step(action)
+        next_obs, _, terminated, truncated, _ = env.step(action)
         actions.append(np.asarray(action).item())
-        states.append(successor)
+        states.append(next_obs)
         if terminated or truncated:
             break
 

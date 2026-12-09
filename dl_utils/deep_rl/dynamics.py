@@ -120,7 +120,7 @@ class DynamicsEnsemble:
         )
 
     def sample(self, states, actions, member_indices, rng):
-        """Draw a successor from each selected member with an explicit RNG."""
+        """Sample one next observation per row using its selected member and rng."""
         mean, variance = self.predict(states, actions, member_indices)
         noise = rng.standard_normal(mean.shape, dtype=np.float32)
         return mean + np.sqrt(variance) * noise

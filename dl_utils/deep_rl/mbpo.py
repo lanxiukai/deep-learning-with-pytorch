@@ -59,16 +59,16 @@ def generate_model_replay(real_replay, actor, dynamics, rng, *, branches, horizo
         actions, _ = actor.sample(torch.as_tensor(states))
         actions = actions.cpu().numpy()
         members = rng.integers(dynamics.num_members, size=len(states))
-        successors = dynamics.sample(states, actions, members, rng)
-        if not np.isfinite(successors).all():
-            raise FloatingPointError("dynamics produced a nonfinite successor")
-        terminated = ContinuousCartPole.terminated(successors)
-        for state, action, successor, failed in zip(
-            states, actions, successors, terminated, strict=True
+        next_obs_batch = dynamics.sample(states, actions, members, rng)
+        if not np.isfinite(next_obs_batch).all():
+            raise FloatingPointError("dynamics produced nonfinite next observations")
+        terminated = ContinuousCartPole.terminated(next_obs_batch)
+        for state, action, next_obs, failed in zip(
+            states, actions, next_obs_batch, terminated, strict=True
         ):
             # Physical failure still earns one reward. The branch limit keeps bootstrapping.
-            model_replay.add(state, action, 1.0, successor, failed)
-        states = successors[~terminated]
+            model_replay.add(state, action, 1.0, next_obs, failed)
+        states = next_obs_batch[~terminated]
         if not len(states):
             break
     return model_replay

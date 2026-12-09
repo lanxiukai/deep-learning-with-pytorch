@@ -71,7 +71,7 @@ class DDPG:
     @torch.no_grad()
     def bellman_targets(self, batch):
         targets = batch["rewards"].clone()
-        # A time-limit transition retains its actual successor and bootstraps.
+        # Time-limit truncation still bootstraps from next_obs.
         continues = ~batch["terminated"].squeeze(-1).bool()
         if continues.any():
             targets[continues] += self.gamma * self._next_q(
@@ -125,7 +125,7 @@ class TD3(DDPG):
         self.target_noise_std, self.noise_clip = target_noise_std, noise_clip
 
     def _next_q(self, next_obs):
-        # B = number of successor observations, D = observation_dim, A = action_dim.
+        # next_obs (B, D), D = observation_dim, A = action_dim.
         actions = self.target_actor(next_obs)  # (B, D) -> (B, A)
         # Gaussian noise (B, A) with std target_noise_std before clipping.
         noise = (self.target_noise_std * torch.randn_like(actions)).clamp(

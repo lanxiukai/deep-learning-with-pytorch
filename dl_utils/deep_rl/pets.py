@@ -18,7 +18,7 @@ from dl_utils.deep_rl.sampling import (
 
 
 class BatchDynamics(Protocol):
-    """Sample successors from selected members of a dynamics model."""
+    """Sample next observations from selected members of a dynamics model."""
 
     @property
     def num_members(self) -> int: ...
@@ -71,7 +71,7 @@ def _score_sequences(state, sequences, dynamics, rng, particles):
             states, actions[active // particles], members[active], rng
         )
         if not np.isfinite(states).all():
-            raise FloatingPointError("the dynamics model produced nonfinite successors")
+            raise FloatingPointError("dynamics produced nonfinite next observations")
         # CartPole awards +1 for every transition, including the step into failure.
         steps[active] += 1
         alive = ~ContinuousCartPole.terminated(states)
@@ -93,7 +93,7 @@ def cem_plan(
     Each round clips diagonal Gaussian samples to the action bounds. Elite
     means and population variances are fitted independently at each time and
     action coordinate. Each particle keeps one ensemble member (TS∞) and
-    draws a new successor at each step. Rollouts stop at physical failure
+    samples a next observation at each step. Rollouts stop at physical failure
     or the search horizon.
     """
     state = np.asarray(state)

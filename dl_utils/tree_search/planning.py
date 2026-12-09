@@ -69,7 +69,7 @@ def search_root(
             rewards.append(reward)
             if node is not None:
                 path.append((node, action))
-                key = (action, state)  # A stochastic edge can have several successors.
+                key = (action, state)  # One action can lead to several next states.
                 child = node.children.get(key)
                 if method == "uct" and child is None and not terminated:
                     expansion = (node, key)

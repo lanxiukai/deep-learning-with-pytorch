@@ -7,8 +7,8 @@ import torch
 def gae(rewards, values, next_values, terminated, truncated, gamma, trace_decay):
     """Return advantages and critic targets along the leading time dimension.
 
-    Only termination masks the successor value. Both termination and truncation
-    stop the backward trace at an episode boundary.
+    Only termination masks next_values. Both termination and truncation stop
+    the backward trace at an episode boundary.
     """
     bootstrap = (~terminated.bool()).to(values.dtype)
     continuation = (~(terminated.bool() | truncated.bool())).to(values.dtype)

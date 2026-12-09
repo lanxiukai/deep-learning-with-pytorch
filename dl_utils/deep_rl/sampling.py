@@ -64,10 +64,10 @@ def collect_real_steps(env, observation, action_fn, replay, steps, reset_seeds):
     """Append actual transitions and return the observation for the next decision."""
     for _ in range(steps):
         action = action_fn(observation)
-        successor, reward, terminated, truncated, _ = env.step(action)
-        replay.add(observation, action, reward, successor, terminated)
+        next_obs, reward, terminated, truncated, _ = env.step(action)
+        replay.add(observation, action, reward, next_obs, terminated)
         observation = (
-            env.reset(next(reset_seeds)) if terminated or truncated else successor
+            env.reset(next(reset_seeds)) if terminated or truncated else next_obs
         )
     return observation
 
@@ -89,7 +89,7 @@ def train_with_replay(
     for step in trange(1, steps + 1, desc=type(agent).__name__, unit="step"):
         action = action_fn(obs)  # (A,) continuous action vector
         next_obs, reward, terminated, truncated, _ = env.step(action)
-        # Store the actual successor (D,) before any reset, with the terminal flag.
+        # Store next_obs (D,) before any reset, with the terminal flag.
         replay.add(obs, action, reward, next_obs, terminated)
         # One update per step once the buffer holds at least B transitions.
         if len(replay) >= batch_size:
@@ -138,7 +138,7 @@ def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_
         distribution = actor.distribution(tensor_obs)
         sampled = distribution.sample()
         action = int(sampled.item())
-        successor, reward, terminated, truncated, _ = env.step(action)
+        next_obs, reward, terminated, truncated, _ = env.step(action)
         transitions.append(
             {
                 "obs": observation,
@@ -148,11 +148,11 @@ def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_
                 "truncated": truncated,
                 "old_log_prob": distribution.log_prob(sampled).item(),
                 "old_value": value(tensor_obs).item(),
-                "next_value": value(torch.as_tensor(successor)[None]).item(),
+                "next_value": value(torch.as_tensor(next_obs)[None]).item(),
             }
         )
         observation = (
-            env.reset(next(reset_seeds)) if terminated or truncated else successor
+            env.reset(next(reset_seeds)) if terminated or truncated else next_obs
         )
     batch = {
         key: torch.as_tensor(

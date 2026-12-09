@@ -9,8 +9,8 @@ at each step. The ensemble learns this variability from observed transitions.
 At each real step, CEM compares action sequences by the mean undiscounted
 return of their particles through termination or the horizon, with zero tail
 value. Each particle draws one ensemble member for its whole trajectory
-(TS_infinite) and samples a successor at every simulated step. Execute the
-first action of the final mean sequence and replan from the observed state.
+(TS_infinite) and samples a next observation at each simulated step. Execute
+the first action of the final mean sequence and replan from the observed state.
 
 Evaluate the frozen controller on independent real episodes. On separate
 real transitions, report the ensemble's one-step pole angular velocity RMSE
@@ -102,17 +102,17 @@ def main():
 
 
 def _one_step_metrics(model, rng, env_factory):
-    states, actions, successors = [], [], []
+    states, actions, next_obs_history = [], [], []
     for seed in PREDICTION_SEEDS:
         env = env_factory()
         state = env.reset(seed)
         while True:
             action = sample_uniform_action(env, rng)
-            successor, _, terminated, truncated, _ = env.step(action)
+            next_obs, _, terminated, truncated, _ = env.step(action)
             states.append(state)
             actions.append(action)
-            successors.append(successor)
-            state = successor
+            next_obs_history.append(next_obs)
+            state = next_obs
             if terminated or truncated:
                 break
     if not states:
@@ -124,7 +124,7 @@ def _one_step_metrics(model, rng, env_factory):
         np.tile(np.arange(model.num_members), len(states)),
     )
     predicted = means[:, 3].reshape(len(states), model.num_members).mean(axis=1)
-    actual = np.asarray(successors)[:, 3]
+    actual = np.asarray(next_obs_history)[:, 3]
     rmse = np.sqrt(np.mean((predicted - actual) ** 2))
     # Within-member variance estimates the one-step process noise.
     noise_std = np.sqrt(variances[:, 3].mean())

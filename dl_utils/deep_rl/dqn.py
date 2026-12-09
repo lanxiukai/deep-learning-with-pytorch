@@ -84,7 +84,7 @@ def train_dqn(
             online, obs, env.num_actions, epsilon, action_rng
         )
         next_obs, reward, terminated, truncated, _ = env.step(action)
-        # Keep the actual successor for bootstrapping at a time limit.
+        # Keep next_obs for bootstrapping at a time limit.
         replay.add(obs, action, reward, next_obs, terminated)
 
         if len(replay) >= warmup and step % update_every == 0:
