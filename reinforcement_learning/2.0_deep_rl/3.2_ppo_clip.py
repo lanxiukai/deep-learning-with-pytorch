@@ -1,7 +1,8 @@
 """Compare clipped and ordinary policy-ratio updates on fresh CartPole-v1 rollouts.
 
-The matched initialization and seeds give both methods the same first rollout
-and minibatch order. Measure policy drift on that rollout after each epoch.
+Both actors scale the CartPole observations and swap left/right probabilities
+for mirrored states. Matched initialization and seeds give both methods the
+same first rollout and minibatch order for measuring policy drift.
 """
 
 import csv
@@ -60,7 +61,9 @@ def main():
         torch.manual_seed(SEED)
         shuffle_rng = np.random.default_rng(SEED + 3000)
         reset_seeds = count(SEED * 100000)
-        actor, value, optimizers = make_policy_networks(HIDDEN_DIM, ACTOR_LR, VALUE_LR)
+        actor, value, optimizers = make_policy_networks(
+            HIDDEN_DIM, ACTOR_LR, VALUE_LR, symmetric_actor=True
+        )
         env = factory()
         obs = env.reset(next(reset_seeds))
         returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
