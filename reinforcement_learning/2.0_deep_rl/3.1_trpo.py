@@ -3,6 +3,8 @@
 Each rollout supplies fixed generalized advantages for one actor update and
 fixed lambda-return targets for value regression. The update log records the
 mean KL from the sampling policy and whether the line search accepted the step.
+Actor loss is the negative surrogate of the policy retained after line search.
+Value loss is measured for each regression minibatch.
 """
 
 import csv
@@ -20,8 +22,13 @@ from dl_utils.deep_rl.experiment_support import (
 )
 from dl_utils.deep_rl.gae import rollout_advantages
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
+from dl_utils.deep_rl.policy_experiment import (
+    RolloutEpisodeReturns,
+    save_policy_results,
+    save_training_returns,
+)
 from dl_utils.deep_rl.sampling import collect_policy_rollout
-from dl_utils.deep_rl.trpo import update_trpo_policy
+from dl_utils.deep_rl.trpo import trpo_surrogate, update_trpo_policy
 from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/trpo"
@@ -56,20 +63,24 @@ def main():
     milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
     returns = evaluate_greedy_returns(CartPole, actor, EVALUATION_SEEDS)
     scores = [float(returns.mean())]
+    training_returns = RolloutEpisodeReturns()
+    actor_losses, value_losses = [], []
     policy_updates = []
     for rollout in trange(1, NUM_ROLLOUTS + 1, desc="TRPO", unit="rollout"):
         observation, batch = collect_policy_rollout(
             env, observation, actor, value, reset_seeds, ROLLOUT_STEPS
         )
+        training_returns.add(batch)
         states = batch["obs"]
+        actions, old_log_prob = batch["actions"], batch["old_log_prob"]
         advantages, targets = rollout_advantages(
             batch, gamma=GAMMA, trace_decay=TRACE_DECAY
         )
         kl = update_trpo_policy(
             actor,
             states,
-            batch["actions"],
-            batch["old_log_prob"],
+            actions,
+            old_log_prob,
             advantages,
             max_kl=MAX_KL,
             damping=DAMPING,
@@ -77,6 +88,11 @@ def main():
             backtrack_steps=BACKTRACK_STEPS,
         )
         policy_updates.append((rollout * ROLLOUT_STEPS, kl or 0.0, kl is not None))
+        with torch.no_grad():
+            log_probs = actor(states).log_softmax(dim=-1)
+            actor_losses.append(
+                -trpo_surrogate(log_probs, actions, old_log_prob, advantages).item()
+            )
         for _ in range(VALUE_EPOCHS):
             order = shuffle_rng.permutation(len(states))
             for start in range(0, len(states), VALUE_MINIBATCH_SIZE):
@@ -87,10 +103,12 @@ def main():
                 value_loss.backward()
                 torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
                 value_optimizer.step()
+                value_losses.append(value_loss.item())
         if rollout in milestones:
             returns = evaluate_greedy_returns(CartPole, actor, EVALUATION_SEEDS)
             scores.append(float(returns.mean()))
 
+    title = "CartPole-v1 · Trust region policy optimization"
     reset_experiment_dir(OUTPUT_DIR)
     save_experiment_curve(
         OUTPUT_DIR,
@@ -99,8 +117,9 @@ def main():
         {"TRPO": scores},
         xlabel="Training environment steps",
         ylabel="Mean greedy episode return",
-        title="CartPole-v1 · Trust region policy optimization",
+        title=title,
     )
+    save_training_returns(OUTPUT_DIR, {"TRPO": training_returns.completed}, title=title)
     with (OUTPUT_DIR / "kl.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(
@@ -114,7 +133,16 @@ def main():
         writer.writerows(
             (steps, kl, MAX_KL, accepted) for steps, kl, accepted in policy_updates
         )
-    print(f"TRPO final greedy mean return {scores[-1]:.2f}.")
+    save_policy_results(
+        OUTPUT_DIR,
+        CartPole(),
+        actor,
+        EVALUATION_SEEDS,
+        returns,
+        actor_losses,
+        value_losses,
+        label="TRPO",
+    )
     print(OUTPUT_DIR)
     return OUTPUT_DIR
 

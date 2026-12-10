@@ -31,6 +31,13 @@ def _conjugate_gradient(matvec, rhs, steps):
     return solution
 
 
+def trpo_surrogate(log_probs, actions, old_log_prob, advantages):
+    """Return the mean importance-weighted advantage of the sampled actions."""
+    action_log_prob = log_probs.gather(-1, actions[:, None]).squeeze(-1)
+    ratio = (action_log_prob - old_log_prob.detach()).exp()
+    return (ratio * advantages.detach()).mean()
+
+
 def update_trpo_policy(
     actor,
     observations,
@@ -63,21 +70,14 @@ def update_trpo_policy(
     if not parameters:
         return None
 
-    old_action_log_prob = old_log_prob.detach()
-    advantages = advantages.detach()
     log_probs = actor(observations).log_softmax(dim=-1)
     old_log_probs = log_probs.detach()
     old_probs = old_log_probs.exp()
 
-    def surrogate(log_probs):
-        action_log_prob = log_probs.gather(-1, actions[:, None]).squeeze(-1)
-        ratio = (action_log_prob - old_action_log_prob).exp()
-        return (ratio * advantages).mean()
-
     def mean_kl(log_probs):
         return (old_probs * (old_log_probs - log_probs)).sum(dim=-1).mean()
 
-    old_surrogate = surrogate(log_probs)
+    old_surrogate = trpo_surrogate(log_probs, actions, old_log_prob, advantages)
     if not torch.isfinite(old_surrogate):
         return None
     gradient = parameters_to_vector(
@@ -126,7 +126,10 @@ def update_trpo_policy(
                     continue
                 copy_parameters(candidate)
                 candidate_log_probs = actor(observations).log_softmax(dim=-1)
-                gain = surrogate(candidate_log_probs) - old_surrogate
+                candidate_surrogate = trpo_surrogate(
+                    candidate_log_probs, actions, old_log_prob, advantages
+                )
+                gain = candidate_surrogate - old_surrogate
                 kl = mean_kl(candidate_log_probs)
                 if (
                     torch.isfinite(gain)

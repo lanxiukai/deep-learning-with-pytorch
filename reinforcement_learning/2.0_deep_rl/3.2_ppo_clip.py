@@ -18,7 +18,12 @@ from dl_utils.deep_rl.experiment_support import (
     reset_experiment_dir,
     save_experiment_curve,
 )
-from dl_utils.deep_rl.policy_experiment import make_policy_networks
+from dl_utils.deep_rl.policy_experiment import (
+    RolloutEpisodeReturns,
+    make_policy_networks,
+    save_policy_results,
+    save_training_returns,
+)
 from dl_utils.deep_rl.ppo import update_ppo_rollout
 from dl_utils.deep_rl.sampling import collect_policy_rollout
 from dl_utils.filesystem.project_root import infer_project_root
@@ -49,6 +54,7 @@ def main():
     milestones = [*range(0, NUM_ROLLOUTS, EVALUATION_INTERVAL), NUM_ROLLOUTS]
     scores = {}
     diagnostics = {}
+    training_returns = {}
     for variant, label in VARIANTS.items():
         # Both methods start from the same networks and collect their own rollouts.
         torch.manual_seed(SEED)
@@ -60,11 +66,14 @@ def main():
         returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
         scores[label] = [float(returns.mean())]
         diagnostics[label] = [(0.0, 0.0)]
+        episode_returns = RolloutEpisodeReturns()
+        actor_losses, value_losses = [], []
         for rollout in trange(1, NUM_ROLLOUTS + 1, desc=label, unit="rollout"):
             obs, batch = collect_policy_rollout(
                 env, obs, actor, value, reset_seeds, ROLLOUT_STEPS
             )
-            update_ppo_rollout(
+            episode_returns.add(batch)
+            actor_batch, value_batch = update_ppo_rollout(
                 batch,
                 actor,
                 value,
@@ -79,9 +88,22 @@ def main():
                 trace_decay=TRACE_DECAY,
                 epoch_diagnostics=diagnostics[label] if rollout == 1 else None,
             )
+            actor_losses.extend(actor_batch)
+            value_losses.extend(value_batch)
             if rollout in milestones:
                 returns = evaluate_greedy_returns(factory, actor, EVALUATION_SEEDS)
                 scores[label].append(float(returns.mean()))
+        training_returns[label] = episode_returns.completed
+        save_policy_results(
+            OUTPUT_DIR / variant,
+            factory(),
+            actor,
+            EVALUATION_SEEDS,
+            returns,
+            actor_losses,
+            value_losses,
+            label=label,
+        )
     title = "CartPole-v1 · Clipped and unclipped policy updates"
     save_update_diagnostics(diagnostics)
     save_experiment_curve(
@@ -93,6 +115,7 @@ def main():
         ylabel="Mean greedy episode return",
         title=title,
     )
+    save_training_returns(OUTPUT_DIR, training_returns, title=title)
     print(OUTPUT_DIR)
     return OUTPUT_DIR
 

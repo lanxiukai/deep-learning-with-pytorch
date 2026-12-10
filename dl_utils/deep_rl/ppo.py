@@ -40,10 +40,11 @@ def update_ppo_rollout(
     trace_decay,
     epoch_diagnostics=None,
 ):
-    """Compute GAE once, then reuse the fixed weights and critic targets across epochs."""
+    """Reuse fixed GAE advantages and targets, and return losses for every update."""
     rollout_steps = len(batch["actions"])
     advantage, returns = rollout_advantages(batch, gamma, trace_decay)
     old_log_prob = batch["old_log_prob"][:, None].detach()
+    actor_losses, value_losses = [], []
     with torch.no_grad():
         old_distribution = (
             actor.distribution(batch["obs"]) if epoch_diagnostics is not None else None
@@ -77,6 +78,8 @@ def update_ppo_rollout(
             value_loss.backward()
             torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
             optimizers["value"].step()
+            actor_losses.append(actor_loss.item())
+            value_losses.append(value_loss.item())
         if epoch_diagnostics is not None and old_distribution is not None:
             with torch.no_grad():
                 current = actor.distribution(batch["obs"])
@@ -86,3 +89,4 @@ def update_ppo_rollout(
                 epoch_diagnostics.append(
                     (outside.float().mean().item(), kl.mean().item())
                 )
+    return actor_losses, value_losses
