@@ -15,7 +15,8 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
-from dl_utils.diffusion.ddpm import GaussianDiffusion, drop_class_labels
+from dl_utils.diffusion.ddim import DiffusionSchedule
+from dl_utils.diffusion.guidance import drop_class_labels
 from dl_utils.diffusion.training import TrainingRun, training_recipe
 from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
@@ -63,7 +64,7 @@ def main():
         "beta_start": BETA_START,
         "beta_end": BETA_END,
     }
-    diffusion = GaussianDiffusion(**diffusion_config).to(device)
+    diffusion = DiffusionSchedule(**diffusion_config).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY

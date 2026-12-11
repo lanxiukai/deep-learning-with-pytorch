@@ -10,7 +10,7 @@ from typing import Literal
 
 import torch
 
-from dl_utils.diffusion.ddpm import guided_prediction
+from dl_utils.diffusion.guidance import guided_prediction
 
 
 def _integrate_velocity(predict, state, times, solver, on_step=None):

@@ -15,7 +15,8 @@ from tqdm import tqdm
 
 from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
-from dl_utils.diffusion.ddpm import LearnedVarianceDiffusion, drop_class_labels
+from dl_utils.diffusion.guidance import drop_class_labels
+from dl_utils.diffusion.posterior import LearnedVarianceDiffusion
 from dl_utils.diffusion.training import TrainingRun, training_recipe
 from dl_utils.diffusion.transformer import DiffusionTransformer
 from dl_utils.filesystem.project_root import infer_project_root

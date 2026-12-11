@@ -379,6 +379,9 @@ def evaluate_latent_samples(
         def sample(count, labels):
             return decode(torch.randn(count, *latent_shape, device=device), labels)
 
+        method = sampling.get("solver") or getattr(
+            sampler, "__name__", "custom"
+        ).removeprefix("sample_")
         evaluate_generation(
             model,
             loader,
@@ -388,5 +391,5 @@ def evaluate_latent_samples(
             num_preview=0,
             conditional=True,
             per_class_metrics=False,
-            metadata={"sampler": sampling},
+            metadata={"sampler": {"method": method, **sampling}},
         )
