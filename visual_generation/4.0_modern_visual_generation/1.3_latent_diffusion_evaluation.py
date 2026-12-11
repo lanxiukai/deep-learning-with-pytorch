@@ -1,107 +1,40 @@
-"""Sample LDM in the frozen codec space and evaluate decoded RGB images.
+"""Generate a class grid with LDM and its frozen KL decoder.
 
-Run 1.2_latent_diffusion.py first. The sibling codec.pth is selected automatically;
-an explicit CODEC_CHECKPOINT override must match the training codec exactly.
-Set CLASS_EVALUATOR to a trained classifier to measure class accuracy.
+Set FULL_EVALUATION to score the full validation split with the shared RGB metrics.
 """
 
-import torch
-
-from dl_utils.diffusion.checkpoints import (
-    checkpoint_reference,
-    load_codec,
-    load_model,
-    validate_latent_codec,
-)
-from dl_utils.diffusion.data import evaluation_data_root, make_loader
+from dl_utils.diffusion.checkpoints import load_latent_generator
 from dl_utils.diffusion.ddpm import GaussianDiffusion
-from dl_utils.diffusion.evaluation import evaluate_generation
+from dl_utils.diffusion.evaluation import evaluate_latent_samples
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/ldm/latest.pth"
-CODEC_CHECKPOINT = None  # Reuse the immutable codec.pth stored beside the generator.
-CLASS_EVALUATOR = infer_project_root() / "output/diffusion/classifiers/clean/latest.pth"
-# Evaluation configuration; None reuses the training dataset path.
-DATA_DIR = None
-BATCH_SIZE = 16
-NUM_WORKERS = 4
-SEED = 123
-NUM_PREVIEW = 64
-SPLIT = "validation"
 STEPS = 50
 METHOD = "ddim"
-ETA = 0.0  # DDIM only: 0 is deterministic; (0, 1] adds fresh noise.
+ETA = 0.0
 GUIDANCE = 1.0
+FULL_EVALUATION = False
+DATA_DIR = None  # Optional override for the validation dataset.
 
 
 def main():
     device = try_gpu()
-    model, state = load_model(CHECKPOINT, device)
-    codec, _ = load_codec(
-        CHECKPOINT.parent / "codec.pth"
-        if CODEC_CHECKPOINT is None
-        else CODEC_CHECKPOINT,
-        device,
-        expected=state["codec_reference"],
-    )
-    validate_latent_codec(model, codec)
-    if not state["algorithm"]["conditional"]:
-        raise ValueError("Expected a class-conditional LDM checkpoint.")
-    scale = state["latent_scale"]
-    evaluator = None
-    if CLASS_EVALUATOR is not None:
-        evaluator, _ = load_model(CLASS_EVALUATOR, device)
+    model, codec, state = load_latent_generator(CHECKPOINT, device, task="ldm")
     diffusion = GaussianDiffusion(**state["diffusion"]).to(device)
-
-    def sample(count, labels):
-        noise = torch.randn(
-            count,
-            model.in_channels,
-            model.sample_size,
-            model.sample_size,
-            device=device,
-        )
-        latents = diffusion.sample(
-            model,
-            noise,
-            steps=STEPS,
-            method=METHOD,
-            eta=ETA,
-            labels=labels,
-            guidance=GUIDANCE,
-            clip_x0=None,
-        )
-        return codec.decode_latent(latents, latent_scale=scale)
-
-    evaluate_generation(
+    evaluate_latent_samples(
         model,
-        make_loader(
-            root=evaluation_data_root(state, DATA_DIR),
-            batch_size=BATCH_SIZE,
-            num_workers=NUM_WORKERS,
-            split=SPLIT,
-        ),
-        sample,
-        CHECKPOINT.parent / f"evaluation_{SPLIT}",
-        evaluator,
-        seed=SEED,
-        num_preview=NUM_PREVIEW,
-        conditional=True,
-        counted_models={"generator": model, "decoder": codec.decoder},
-        metadata={
-            "split": SPLIT,
-            "checkpoint": checkpoint_reference(CHECKPOINT, state),
-            "codec": codec.checkpoint_reference,
-            "sampling": {
-                "steps": STEPS,
-                "method": METHOD,
-                "eta": ETA,
-                "guidance": GUIDANCE,
-                "latent_clip": None,
-            },
-            "training_algorithm": state["algorithm"],
-        },
+        codec,
+        state,
+        CHECKPOINT.parent,
+        diffusion.sample,
+        full_evaluation=FULL_EVALUATION,
+        data_root=DATA_DIR,
+        method=METHOD,
+        steps=diffusion.num_steps if METHOD == "ddpm" else STEPS,
+        eta=ETA,
+        clip_x0=None,
+        guidance=GUIDANCE,
     )
 
 

@@ -94,24 +94,10 @@ def validate_latent_codec(model, codec):
         raise ValueError("Generator channels or spatial size do not match the codec.")
 
 
-def snapshot_checkpoint(source, destination, *, expected=None):
-    """Preserve a frozen dependency alongside the model that uses its coordinates."""
-    state = torch.load(source, map_location="cpu", weights_only=True)
-    reference = checkpoint_reference(source, state)
-    if expected is not None and reference != expected:
-        raise ValueError("Dependency changed after it was loaded.")
-    destination = Path(destination)
-    if destination.exists():
-        if checkpoint_reference(destination) != reference:
-            raise ValueError(
-                "Run directory contains another dependency; use a separate OUTPUT_DIR."
-            )
-    else:
-        atomic_torch_save(state, destination)
-    return reference
-
-
-def load_codec(path, device, *, expected=None) -> tuple[KLPerceptualAutoencoder, float]:
+def load_codec(
+    path, device, *, expected=None, snapshot=None
+) -> tuple[KLPerceptualAutoencoder, float]:
+    """Load a frozen codec and optionally save these exact weights with a generator."""
     codec, state = load_model(path, device)
     if state["kind"] != "autoencoder":
         raise ValueError("A latent generator requires an autoencoder checkpoint.")
@@ -123,5 +109,25 @@ def load_codec(path, device, *, expected=None) -> tuple[KLPerceptualAutoencoder,
     scale = float(state["latent_scale"])
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError("The calibrated latent scale must be finite and positive.")
+    if snapshot is not None:
+        snapshot = Path(snapshot)
+        if not snapshot.exists():
+            atomic_torch_save(state, snapshot)
+        elif checkpoint_reference(snapshot) != reference:
+            raise ValueError(
+                "Run directory contains another codec; use a separate OUTPUT_DIR."
+            )
     codec.checkpoint_reference = reference
     return codec, scale
+
+
+def load_latent_generator(path, device, *, task):
+    """Load the EMA generator and the matching decoder stored beside it."""
+    model, state = load_model(path, device)
+    if state["algorithm"]["task"] != task:
+        raise ValueError(f"Expected a {task} generator checkpoint.")
+    codec, _ = load_codec(
+        Path(path).with_name("codec.pth"), device, expected=state["codec_reference"]
+    )
+    validate_latent_codec(model, codec)
+    return model, codec, state

@@ -13,17 +13,10 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from dl_utils.diffusion import checkpoints as checkpoint_io
-from dl_utils.diffusion.checkpoints import (
-    load_codec,
-    save_model,
-    snapshot_checkpoint,
-    validate_latent_codec,
-)
+from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion, drop_class_labels
-from dl_utils.diffusion.reporting import update_time_bins
-from dl_utils.diffusion.training import TrainingRun
+from dl_utils.diffusion.training import TrainingRun, training_recipe
 from dl_utils.diffusion.unet import TimeConditionedUNet
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
@@ -56,9 +49,8 @@ BETA_END = 0.02
 def main():
     torch.manual_seed(SEED)
     device = try_gpu()
-    codec, scale = load_codec(CODEC_CHECKPOINT, device)
-    snapshot_checkpoint(
-        CODEC_CHECKPOINT, OUTPUT_DIR / "codec.pth", expected=codec.checkpoint_reference
+    codec, scale = load_codec(
+        CODEC_CHECKPOINT, device, snapshot=OUTPUT_DIR / "codec.pth"
     )
     model = TimeConditionedUNet(
         image_size=codec.latent_size,
@@ -66,10 +58,12 @@ def main():
         num_classes=NUM_CLASSES,
         class_conditioning="cross_attention",
     ).to(device)
-    validate_latent_codec(model, codec)
-    diffusion = GaussianDiffusion(
-        num_steps=NUM_DIFFUSION_STEPS, beta_start=BETA_START, beta_end=BETA_END
-    ).to(device)
+    diffusion_config = {
+        "num_steps": NUM_DIFFUSION_STEPS,
+        "beta_start": BETA_START,
+        "beta_end": BETA_END,
+    }
+    diffusion = GaussianDiffusion(**diffusion_config).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY
@@ -80,33 +74,22 @@ def main():
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
-    recipe = {
-        "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
-        "num_workers": NUM_WORKERS,
-        "task": "ldm",
-        "conditional": True,
-        "seed": SEED,
-        "batch_size": BATCH_SIZE,
-        "model": model.config(),
-        "optimizer": {
+    recipe = training_recipe(
+        loader,
+        DATA_DIR,
+        seed=SEED,
+        augment=HORIZONTAL_FLIP,
+        ema_decay=EMA_DECAY,
+        task="ldm",
+        optimizer={
             "name": "AdamW",
             "learning_rate": LEARNING_RATE,
             "weight_decay": WEIGHT_DECAY,
         },
-        "ema_decay": EMA_DECAY,
-        "horizontal_flip": HORIZONTAL_FLIP,
-        "label_dropout": LABEL_DROPOUT,
-        "objective": "epsilon_mse",
-        "time_condition": "integer diffusion index",
-        "diffusion": {
-            "num_steps": diffusion.num_steps,
-            "beta_start": BETA_START,
-            "beta_end": BETA_END,
-        },
-        "codec": codec.checkpoint_reference,
-        "latent_scale": scale,
-        "latent_encoding": "diagonal Gaussian posterior sample",
-    }
+        codec=codec.checkpoint_reference,
+        label_dropout=LABEL_DROPOUT,
+        diffusion=diffusion_config,
+    )
     run = TrainingRun(
         OUTPUT_DIR,
         models={"model": model, "ema": ema},
@@ -114,14 +97,7 @@ def main():
         recipe=recipe,
         resume_from=RESUME_FROM,
     )
-    step = run.state.get("step", 0)
-    metrics = TrainingMetrics(
-        run.training_dir,
-        {
-            "Noise MSE": ["mse"],
-            "Noise MSE by timestep": ["mse_early", "mse_middle", "mse_late"],
-        },
-    )
+    metrics = TrainingMetrics(run.training_dir, {"Noise MSE": ["mse"]})
     run.restore_metrics(metrics)
     with tqdm(
         total=max(0, EPOCHS - run.start_epoch) * len(loader),
@@ -149,33 +125,22 @@ def main():
                 loss.backward()
                 optimizer.step()
                 update_ema(ema, model, EMA_DECAY)
-                step += 1
                 metrics.update(len(images), mse=loss)
-                update_time_bins(
-                    metrics,
-                    (prediction - noise).square().flatten(1).mean(1),
-                    time / diffusion.num_steps,
-                    "mse",
-                )
                 progress.set_postfix(metrics.postfix("mse"), refresh=False)
                 progress.update(1)
             save_model(
                 OUTPUT_DIR / "latest.pth",
                 ema,
                 "unet",
-                algorithm=recipe,
+                algorithm={"task": "ldm", "conditional": True},
+                diffusion=diffusion_config,
                 codec_reference=codec.checkpoint_reference,
                 latent_scale=scale,
-                diffusion={
-                    "num_steps": diffusion.num_steps,
-                    "beta_start": BETA_START,
-                    "beta_end": BETA_END,
-                },
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
             )
             metrics.save(epoch)
-            run.save(epoch, metrics=metrics, step=step)
+            run.save(epoch, metrics=metrics)
 
 
 if __name__ == "__main__":

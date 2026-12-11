@@ -10,10 +10,12 @@ import torch
 from torchvision.utils import save_image
 from tqdm import tqdm
 
+from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.evaluation.distribution_metrics import feature_precision_recall
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.plot.curves import save_metric_summary
+from dl_utils.plot.images import save_image_row_grid
 
 
 def prepare_evaluation_dir(output_dir):
@@ -252,6 +254,7 @@ def evaluate_generation(
     metadata=None,
     counted_models=None,
     conditional=None,
+    per_class_metrics=True,
 ):
     """Evaluate the full loader; num_preview=0 disables the default sample grid."""
     output_dir = prepare_evaluation_dir(output_dir)
@@ -261,6 +264,7 @@ def evaluate_generation(
     real, fake, pictures = [], [], []
     correct, total = 0, 0
     conditional = class_evaluator is not None if conditional is None else conditional
+    by_class = conditional and per_class_metrics
     requested_labels, predicted_labels = [], []
     cost = SamplingCost(counted_models or {"generator": model}, device)
     context = (
@@ -280,12 +284,14 @@ def evaluate_generation(
             generated = cost.sample(sample, len(images), labels).clamp(-1, 1)
             real.append(features(images))
             fake.append(features(generated))
-            requested_labels.append(labels.cpu())
+            if by_class:
+                requested_labels.append(labels.cpu())
             if total < num_preview:
                 pictures.append(generated[: num_preview - total].cpu())
             if class_evaluator is not None:
                 predicted = class_evaluator(generated).argmax(-1)
-                predicted_labels.append(predicted.cpu())
+                if by_class:
+                    predicted_labels.append(predicted.cpu())
                 correct += (predicted == labels).sum().item()
             total += len(images)
             if class_evaluator is not None:
@@ -298,7 +304,7 @@ def evaluate_generation(
         metrics["examples"] = total
         if class_evaluator is not None:
             metrics["class_accuracy"] = correct / total
-        if conditional:
+        if by_class:
             _save_class_metrics(
                 output_dir,
                 real_features,
@@ -332,3 +338,55 @@ def evaluate_generation(
         )
         bar.update(1)
         return metrics
+
+
+@torch.no_grad()
+def evaluate_latent_samples(
+    model,
+    codec,
+    state,
+    output_dir,
+    sampler,
+    *,
+    full_evaluation=False,
+    data_root=None,
+    samples_per_class=8,
+    seed=123,
+    **sampling,
+):
+    """Decode a fixed noise grid for each class, optionally score the validation split."""
+    device = next(model.parameters()).device
+    classes = state["data_config"]["classes"]
+    latent_shape = (model.in_channels, model.sample_size, model.sample_size)
+    torch.manual_seed(seed)
+    noise = torch.randn(samples_per_class, *latent_shape, device=device)
+
+    def decode(noise, labels):
+        latents = sampler(model, noise, labels=labels, **sampling)
+        return codec.decode_latent(latents, latent_scale=state["latent_scale"])
+
+    rows = []
+    for index in range(len(classes)):
+        labels = torch.full((samples_per_class,), index, device=device)
+        rows.append(decode(noise, labels).cpu())
+    save_image_row_grid(rows, classes, output_dir / "samples.png", dpi=120)
+
+    if full_evaluation:
+        loader = make_loader(
+            root=evaluation_data_root(state, data_root), split="validation"
+        )
+
+        def sample(count, labels):
+            return decode(torch.randn(count, *latent_shape, device=device), labels)
+
+        evaluate_generation(
+            model,
+            loader,
+            sample,
+            output_dir / "evaluation_validation",
+            seed=seed,
+            num_preview=0,
+            conditional=True,
+            per_class_metrics=False,
+            metadata={"sampler": sampling},
+        )

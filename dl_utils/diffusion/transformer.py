@@ -1,20 +1,12 @@
 """Patch transformer with adaLN-Zero conditioning for DiT and SiT."""
 
 import math
-from typing import TypedDict
 
 import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
 from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
-
-
-class TransformerBackboneConfig(TypedDict, total=False):
-    dim: int
-    depth: int
-    heads: int
-    patch_size: int
 
 
 def position_embedding(height, width, dim, device):

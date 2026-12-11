@@ -5,8 +5,8 @@ Model size (default): 3.617 M total parameters (autoencoder).
 Auxiliary discriminator: 0.661 M parameters.
 
 Prepare the AFHQv2 cache with tool_scripts/download_dataset.py --dataset afhqv2.
-LPIPS requires pretrained weights. Latent generators record this codec's exact
-checkpoint identity; preserve its checkpoint when continuing codec training.
+Each epoch saves training.pth for recovery. At the end, calibrate the EMA codec
+and export latest.pth for the latent generators.
 """
 
 import copy
@@ -15,16 +15,15 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from dl_utils.diffusion import checkpoints as checkpoint_io
 from dl_utils.diffusion.checkpoints import save_model
 from dl_utils.diffusion.data import make_loader
 from dl_utils.diffusion.kl_autoencoder import (
     KLPerceptualAutoencoder,
     PatchDiscriminator,
     PerceptualLoss,
-    latent_statistics,
+    calibrate_latent_scale,
 )
-from dl_utils.diffusion.training import TrainingRun
+from dl_utils.diffusion.training import TrainingRun, training_recipe
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -54,6 +53,29 @@ CALIBRATION_IMAGES = 2020
 DISCRIMINATOR_START = 10000
 
 
+def _export_codec(ema, device):
+    calibration = make_loader(
+        root=DATA_DIR,
+        num_workers=NUM_WORKERS,
+        batch_size=BATCH_SIZE,
+        augment=False,
+        shuffle=False,
+        limit=CALIBRATION_IMAGES,
+    )
+    # The validation-style loader draws a CPU worker seed even without shuffling.
+    with torch.random.fork_rng(devices=[]):
+        scale = calibrate_latent_scale(ema, calibration, device)
+    save_model(
+        OUTPUT_DIR / "latest.pth",
+        ema,
+        "autoencoder",
+        algorithm={"task": "kl_autoencoder"},
+        latent_scale=scale,
+        data_root=DATA_DIR,
+        augment=HORIZONTAL_FLIP,
+    )
+
+
 def main():
     torch.manual_seed(SEED)
     device = try_gpu()
@@ -79,32 +101,28 @@ def main():
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
-    recipe = {
-        "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
-        "num_workers": NUM_WORKERS,
-        "task": "kl_autoencoder",
-        "seed": SEED,
-        "batch_size": BATCH_SIZE,
-        "model": model.config(),
-        "discriminator": discriminator.config(),
-        "optimizer": {
+    recipe = training_recipe(
+        loader,
+        DATA_DIR,
+        seed=SEED,
+        augment=HORIZONTAL_FLIP,
+        ema_decay=EMA_DECAY,
+        task="kl_autoencoder",
+        optimizer={
             "name": "Adam",
             "learning_rate": LEARNING_RATE,
             "betas": list(ADAM_BETAS),
             "weight_decay": WEIGHT_DECAY,
         },
-        "ema_decay": EMA_DECAY,
-        "horizontal_flip": HORIZONTAL_FLIP,
-        "objective": {
+        objective={
             "reconstruction": "l1",
             "lpips_weight": LPIPS_WEIGHT,
             "kl_weight": KL_WEIGHT,
             "adversarial_weight": ADVERSARIAL_WEIGHT,
             "discriminator_start": DISCRIMINATOR_START,
         },
-        "calibration_images": CALIBRATION_IMAGES,
-        "latent_encoding": "diagonal Gaussian posterior sample",
-    }
+        calibration_images=CALIBRATION_IMAGES,
+    )
     run = TrainingRun(
         OUTPUT_DIR,
         models={"model": model, "ema": ema, "discriminator": discriminator},
@@ -120,7 +138,6 @@ def main():
             "Reconstruction": ["l1", "lpips"],
             "Unweighted KL": ["kl"],
             "Adversarial objectives": ["adversarial", "discriminator"],
-            "EMA latent scale": ["latent_scale"],
         },
     )
     run.restore_metrics(metrics)
@@ -182,29 +199,10 @@ def main():
                 )
                 progress.set_postfix(metrics.postfix("loss", "l1"), refresh=False)
                 progress.update(1)
-            # Calibrate the exact EMA codec on unaugmented training images.
-            calibration = make_loader(
-                root=DATA_DIR,
-                num_workers=NUM_WORKERS,
-                batch_size=BATCH_SIZE,
-                augment=False,
-                shuffle=False,
-                limit=CALIBRATION_IMAGES,
-            )
-            statistics = latent_statistics(ema, calibration, device)
-            metrics.update(1, latent_scale=statistics["latent_scale"])
-            save_model(
-                OUTPUT_DIR / "latest.pth",
-                ema,
-                "autoencoder",
-                algorithm=recipe,
-                latent_scale=statistics["latent_scale"],
-                latent_statistics=statistics,
-                data_root=DATA_DIR,
-                augment=HORIZONTAL_FLIP,
-            )
+            if epoch == EPOCHS:
+                _export_codec(ema, device)
             metrics.save(epoch)
-            run.save(epoch, metrics=metrics, step=step, latent_statistics=statistics)
+            run.save(epoch, metrics=metrics, step=step)
 
 
 if __name__ == "__main__":
