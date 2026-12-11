@@ -1,7 +1,7 @@
-"""Train a class-conditional diffusion U-Net on scaled KL latents.
+"""Train a diffusion U-Net on scaled KL latents with a class bias at its bottleneck.
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
-Model size (default codec): 31.801 M total parameters (denoiser only).
+Model size (default codec): 31.209 M total parameters (denoiser only).
 
 Train 1.0_kl_autoencoder.py first. Keep the frozen codec.pth with the generator
 and select it when resuming if the original CODEC_CHECKPOINT has changed.
@@ -57,7 +57,7 @@ def main():
         image_size=codec.latent_size,
         in_channels=codec.latent_channels,
         num_classes=NUM_CLASSES,
-        class_conditioning="cross_attention",
+        class_conditioning="bottleneck",
     ).to(device)
     diffusion_config = {
         "num_steps": NUM_DIFFUSION_STEPS,

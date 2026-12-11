@@ -27,6 +27,8 @@ def build_model(kind, config):
     """Import only the model family needed by the checkpoint."""
     module, name = _CONSTRUCTORS[kind]
     constructor = getattr(import_module(f"dl_utils.diffusion.{module}"), name)
+    if kind == "unet" and config.get("class_conditioning") == "cross_attention":
+        config = {**config, "class_conditioning": "bottleneck"}
     return constructor(**config)
 
 
@@ -63,11 +65,38 @@ def save_model(
     atomic_torch_save(state, path)
 
 
+def _fold_class_attention(weights):
+    """Compose an older LDM's context, value and output projections for inference."""
+    prefix = "class_cross_attention."
+    layer = {
+        name.removeprefix(prefix): value.double()
+        for name, value in weights.items()
+        if name.startswith(prefix)
+    }
+    value_weight = layer["attention.in_proj_weight"].chunk(3)[2]
+    value_bias = layer["attention.in_proj_bias"].chunk(3)[2]
+    output_weight = layer["attention.out_proj.weight"]
+    folded = {
+        name: value for name, value in weights.items() if not name.startswith(prefix)
+    }
+    folded["bottleneck_class_projection.weight"] = (
+        output_weight @ value_weight @ layer["context.weight"]
+    )
+    folded["bottleneck_class_projection.bias"] = (
+        output_weight @ (value_weight @ layer["context.bias"] + value_bias)
+        + layer["attention.out_proj.bias"]
+    )
+    return folded
+
+
 def load_model(path, device: str | torch.device = "cpu") -> tuple[Any, dict[str, Any]]:
-    """The concrete model class is determined by the checkpoint metadata."""
+    """Reconstruct the EMA model and return its original checkpoint."""
     state = torch.load(path, map_location="cpu", weights_only=True)
     model = build_model(state["kind"], state["model_config"])
-    model.load_state_dict(state["ema"])
+    weights = state["ema"]
+    if state["kind"] == "unet" and "class_cross_attention.context.weight" in weights:
+        weights = _fold_class_attention(weights)
+    model.load_state_dict(weights)
     return model.to(device).eval().requires_grad_(False), state
 
 

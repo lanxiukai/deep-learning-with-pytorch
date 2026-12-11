@@ -168,7 +168,9 @@ class TimeConditionedUNet(nn.Module):
 
     Multiple U-Net lessons share this interface; num_classes=None disables class conditioning.
     A class-conditional network reserves one embedding for labels=None (CFG).
-    Attention uses four heads; residual blocks use no dropout.
+    The additive mode conditions the time residual blocks. The bottleneck mode
+    adds a projected class embedding to the lowest-resolution feature map.
+    Spatial self-attention uses four heads.
     attention_levels selects encoder/decoder levels; the middle always has attention.
     output_norm_groups optionally overrides only the final GroupNorm.
     """
@@ -194,8 +196,8 @@ class TimeConditionedUNet(nn.Module):
                 "Expected standard U-Net resampling and unit residual scaling."
             )
         # Optional: validate class conditioning; skip for unconditional DDPM/DDIM.
-        if class_conditioning not in ("additive", "cross_attention"):
-            raise ValueError("class_conditioning must be additive or cross_attention.")
+        if class_conditioning not in ("additive", "bottleneck"):
+            raise ValueError("class_conditioning must be additive or bottleneck.")
 
         # Shared core: validate channel widths, image size and attention levels.
         if not hidden_dims or any(channels < 1 for channels in hidden_dims):
@@ -246,11 +248,9 @@ class TimeConditionedUNet(nn.Module):
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
         )
 
-        # One-token category condition at the bottleneck.
-        bottleneck_channels = hidden_dims[-1]
-        self.class_cross_attention = (
-            SingleTokenClassConditioning(bottleneck_channels, time_dim)
-            if class_conditioning == "cross_attention" and num_classes is not None
+        self.bottleneck_class_projection = (
+            nn.Linear(time_dim, hidden_dims[-1])
+            if class_conditioning == "bottleneck" and num_classes is not None
             else None
         )
 
@@ -353,27 +353,19 @@ class TimeConditionedUNet(nn.Module):
         return config
 
     def _embed_conditions(self, images, time_steps, labels):
-        """Build the shared time vector, then add enabled optional conditions."""
-        # Shared core: embed the time or noise level as the condition vector.
+        """Return the residual blocks' time vector and the optional bottleneck bias."""
         time_embedding = self.time_embedding(time_steps)
-        context = None  # Remains None for unconditional DDPM/DDIM.
-
-        # Optional: skip both condition branches for unconditional DDPM/DDIM.
-        # Category condition: additive or retained as cross-attention context.
-        if self.class_embedding is not None:
+        if self.class_embedding is None:
+            return time_embedding, None
+        if labels is None:
             assert self.num_classes is not None
-            if labels is None:
-                labels = torch.full(
-                    (len(images),),
-                    self.num_classes,
-                    device=images.device,
-                    dtype=torch.long,
-                )  # (B,)
-            context = self.class_embedding(labels)
-            if self.class_conditioning == "additive":
-                time_embedding = time_embedding + context
-
-        return time_embedding, context
+            labels = torch.full(
+                (len(images),), self.num_classes, device=images.device, dtype=torch.long
+            )
+        class_embedding = self.class_embedding(labels)
+        if self.bottleneck_class_projection is None:
+            return time_embedding + class_embedding, None
+        return time_embedding, self.bottleneck_class_projection(class_embedding)
 
     def forward(
         self,
@@ -383,7 +375,7 @@ class TimeConditionedUNet(nn.Module):
     ) -> Tensor:
         # noisy_images: (B, C_in, H, W), time_steps: (B,) or (B, 1)
         # Shared core 1: prepare the time embedding and any enabled optional conditions.
-        time_embedding, class_context = self._embed_conditions(
+        time_embedding, class_bias = self._embed_conditions(
             noisy_images, time_steps, labels
         )
 
@@ -400,9 +392,8 @@ class TimeConditionedUNet(nn.Module):
         hidden = self.middle_attention(hidden)
         hidden = self.middle_block2(hidden, time_embedding)
 
-        # Apply category context for cross-attention LDMs.
-        if self.class_cross_attention is not None:
-            hidden = self.class_cross_attention(hidden, class_context)
+        if class_bias is not None:
+            hidden = hidden + class_bias[:, :, None, None]
 
         # Shared core 4: decode with skips from low to high resolution.
         for block, up in zip(self.decoder, self.upsample):
@@ -411,24 +402,3 @@ class TimeConditionedUNet(nn.Module):
 
         # Shared core 5: project to prediction channels.
         return self.output_projection(F.silu(self.output_norm(hidden)))
-
-
-# Optional category-conditioning module; skip for unconditional DDPM/DDIM.
-
-
-class SingleTokenClassConditioning(nn.Module):
-    """One semantic token: softmax is 1; the class value is broadcast spatially."""
-
-    def __init__(self, channels, context_dim):
-        super().__init__()
-        self.norm = nn.LayerNorm(channels)
-        self.context = nn.Linear(context_dim, channels)
-        self.attention = nn.MultiheadAttention(channels, 4, batch_first=True)
-
-    def forward(self, images, context):
-        tokens = images.flatten(2).transpose(1, 2)
-        context = self.context(context)[:, None]
-        update, _ = self.attention(
-            self.norm(tokens), context, context, need_weights=False
-        )
-        return images + update.transpose(1, 2).reshape_as(images)
