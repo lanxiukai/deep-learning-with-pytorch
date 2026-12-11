@@ -101,13 +101,8 @@ class DiffusionTransformer(nn.Module):
         heads=6,
         patch_size=2,
         num_classes: int = NUM_CLASSES,
-        use_rope=False,
-        qk_norm=False,
     ):
         super().__init__()
-        # Earlier base-model checkpoints serialize these two disabled options.
-        if use_rope or qk_norm:
-            raise ValueError("Expected the standard DiT attention configuration.")
         if image_size < 1 or patch_size < 1 or image_size % patch_size:
             raise ValueError("image_size must be divisible by a positive patch_size.")
         if dim < 4 or dim % 4 or depth < 1:
@@ -123,8 +118,6 @@ class DiffusionTransformer(nn.Module):
             "heads": heads,
             "patch_size": patch_size,
             "num_classes": num_classes,
-            "use_rope": False,
-            "qk_norm": False,
         }
         self.sample_size, self.in_channels, self.out_channels = (
             image_size,
