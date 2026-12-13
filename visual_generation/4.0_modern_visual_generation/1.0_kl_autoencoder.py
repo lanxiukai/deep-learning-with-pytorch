@@ -25,6 +25,7 @@ from dl_utils.diffusion.kl_autoencoder import (
 )
 from dl_utils.diffusion.training import TrainingRun, training_recipe
 from dl_utils.filesystem.project_root import infer_project_root
+from dl_utils.gan.training import discriminator_hinge_loss
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
@@ -78,8 +79,21 @@ def _export_codec(ema, device):
 
 def _kl_loss(mu, logvar):
     """Sum posterior KL to N(0, I) per image and average across the batch."""
+    # exp(logvar) gives the variance. Each term is twice the KL from one
+    # posterior component to N(0, 1).
     terms = mu.square() + logvar.exp() - 1 - logvar
+    # (B, C_z, h, w) -> (B, C_z * h * w) -> (B,) -> scalar KL.
     return 0.5 * terms.flatten(1).sum(1).mean()
+
+
+def _discriminator_loss(discriminator, images, reconstruction):
+    """Compute the PatchGAN hinge loss for real and reconstructed images."""
+    real_logits = discriminator(images)
+    # Detach reconstructions so this update trains PatchGAN alone.
+    fake_logits = discriminator(reconstruction.detach())
+    # Both outputs are (B, 1, 16, 16) with the default resolution.
+    # Hinge loss targets real patch scores >= 1 and fake scores <= -1.
+    return discriminator_hinge_loss(real_logits, fake_logits)
 
 
 def main():
@@ -200,15 +214,8 @@ def main():
                 optimizer.step()
 
                 if step >= DISCRIMINATOR_START:
-                    # Detach reconstructions so this update trains PatchGAN alone.
                     discriminator.requires_grad_(True)
-                    real_logits = discriminator(images)
-                    fake_logits = discriminator(reconstruction.detach())
-                    # Both outputs are (B, 1, 16, 16) with the default resolution.
-                    # Hinge loss targets real patch scores >= 1 and fake scores <= -1.
-                    d_loss = (
-                        F.relu(1 - real_logits).mean() + F.relu(1 + fake_logits).mean()
-                    )
+                    d_loss = _discriminator_loss(discriminator, images, reconstruction)
                     optimizer_d.zero_grad(set_to_none=True)
                     d_loss.backward()
                     optimizer_d.step()
