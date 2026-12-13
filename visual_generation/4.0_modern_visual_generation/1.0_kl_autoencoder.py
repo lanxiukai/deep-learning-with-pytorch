@@ -29,6 +29,7 @@ from dl_utils.gan.training import discriminator_hinge_loss
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
 from dl_utils.training.ema import update_ema
+from dl_utils.vae.vae_common import diagonal_gaussian_kl_from_logvar
 
 # Paths and data
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
@@ -79,11 +80,9 @@ def _export_codec(ema, device):
 
 def _kl_loss(mu, logvar):
     """Sum posterior KL to N(0, I) per image and average across the batch."""
-    # exp(logvar) gives the variance. Each term is twice the KL from one
-    # posterior component to N(0, 1).
-    terms = mu.square() + logvar.exp() - 1 - logvar
+    elementwise_kl = diagonal_gaussian_kl_from_logvar(mu, logvar)
     # (B, C_z, h, w) -> (B, C_z * h * w) -> (B,) -> scalar KL.
-    return 0.5 * terms.flatten(1).sum(1).mean()
+    return elementwise_kl.flatten(1).sum(1).mean()
 
 
 def _discriminator_loss(discriminator, images, reconstruction):
