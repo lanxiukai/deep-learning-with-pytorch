@@ -170,29 +170,27 @@ class PerceptualLoss(nn.Module):
         self.metric = lpips.LPIPS(net="vgg", verbose=False).eval().requires_grad_(False)
 
     def forward(self, prediction, target):
-        # Compare RGB images in [-1, 1] in float32. Average the non-batch score
-        # dimensions to get one perceptual distance per image (B,).
+        # Cast prediction (reconstruction) and target (input) to float32.
+        # Both are RGB batches (B, 3, H, W) in [-1, 1].
+        # LPIPS pools weighted squared differences of normalized VGG features
+        # to one distance per image pair (B, 1, 1, 1).
+        # flatten(1) gives (B, 1). mean(1) returns (B,) for the caller to average.
         return self.metric(prediction.float(), target.float()).flatten(1).mean(1)
 
 
 @torch.no_grad()
 def calibrate_latent_scale(model, loader, device):
-    """Calibrate with E[z²] = mu² + variance and check the RMS on posterior draws."""
-    # Accumulate the analytic and sampled second moments in float64.
+    """Calibrate the global latent scale using E[z²] = mu² + variance."""
+    # Accumulate across batches in float64.
     total = torch.zeros((), dtype=torch.float64, device=device)
-    sampled_total = torch.zeros_like(total)
     count = 0
     for images, _ in loader:
         mu, logvar = model.encode(images.to(device))
         # Sum the posterior second moment over channels and spatial positions.
         total += (mu.double().square() + logvar.double().exp()).sum()
-        # Draw one latent per image to check the calibrated scale empirically.
-        sampled_total += _sample_posterior(mu, logvar).double().square().sum()
         count += mu.numel()
 
     # Divide by the total number of latent elements and take the reciprocal RMS.
     # This makes the expected mean square of the scaled latents equal to one.
     scale = (total / count).rsqrt().item()
-    sampled_rms = (sampled_total / count).sqrt().item() * scale
-    print(f"Latent scale {scale:.6g}, scaled posterior sample RMS {sampled_rms:.4f}")
     return scale

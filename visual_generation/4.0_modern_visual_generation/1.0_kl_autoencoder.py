@@ -62,7 +62,7 @@ def _export_codec(ema, device):
         shuffle=False,
         limit=CALIBRATION_IMAGES,
     )
-    # Isolate the loader seed and posterior draws from the training RNG.
+    # Isolate the calibration loader's seed draw from the training RNG.
     with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
         scale = calibrate_latent_scale(ema, calibration, device)
     save_model(
