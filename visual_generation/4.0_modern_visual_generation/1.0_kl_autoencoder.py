@@ -76,13 +76,24 @@ def _export_codec(ema, device):
     )
 
 
+def _kl_loss(mu, logvar):
+    """Sum posterior KL to N(0, I) per image and average across the batch."""
+    terms = mu.square() + logvar.exp() - 1 - logvar
+    return 0.5 * terms.flatten(1).sum(1).mean()
+
+
 def main():
+    # Seed model initialization, data shuffling, and posterior sampling.
     torch.manual_seed(SEED)
     device = try_gpu()
     model = KLPerceptualAutoencoder().to(device)
+    # Track an EMA copy in evaluation mode for export.
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     discriminator = PatchDiscriminator().to(device)
+    # LPIPS supplies a fixed feature distance for the reconstruction loss.
     perceptual = PerceptualLoss().to(device)
+
+    # Keep separate Adam state for the codec and PatchGAN updates.
     optimizer = torch.optim.Adam(
         model.parameters(),
         lr=LEARNING_RATE,
@@ -95,12 +106,14 @@ def main():
         betas=ADAM_BETAS,
         weight_decay=WEIGHT_DECAY,
     )
+    # Load normalized RGB images from the training split with optional flips.
     loader = make_loader(
         root=DATA_DIR,
         num_workers=NUM_WORKERS,
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
+    # Record data, loader, and objective settings for validation on resume.
     recipe = training_recipe(
         loader,
         DATA_DIR,
@@ -123,6 +136,7 @@ def main():
         },
         calibration_images=CALIBRATION_IMAGES,
     )
+    # Restore model weights, optimizer state, and RNG when resuming.
     run = TrainingRun(
         OUTPUT_DIR,
         models={"model": model, "ema": ema, "discriminator": discriminator},
@@ -130,6 +144,7 @@ def main():
         recipe=recipe,
         resume_from=RESUME_FROM,
     )
+    # Restore the codec update count that controls the adversarial warm-up.
     step = run.state.get("step", 0)
     metrics = TrainingMetrics(
         run.training_dir,
@@ -140,7 +155,9 @@ def main():
             "Adversarial objectives": ["adversarial", "discriminator"],
         },
     )
+    # Restore the saved metric history before accumulating a new epoch.
     run.restore_metrics(metrics)
+    # EPOCHS is the total budget, including epochs completed before resume.
     with tqdm(
         total=max(0, EPOCHS - run.start_epoch) * len(loader),
         desc=f"Epoch 1/{EPOCHS}",
@@ -150,22 +167,28 @@ def main():
         for epoch in range(run.start_epoch + 1, EPOCHS + 1):
             model.train()
             progress.set_description(f"Epoch {epoch}/{EPOCHS}", refresh=False)
+            # Start fresh metric sums and counts for this epoch.
             metrics.reset()
             for images, _ in loader:
                 images = images.to(device)
+                # Freeze PatchGAN weights during the codec update while
+                # allowing gradients through its scores to the reconstruction.
                 discriminator.requires_grad_(False)
+                # Decode a posterior draw. By default, the RGB reconstruction
+                # is (B, 3, 128, 128) and mu and logvar are (B, 4, 16, 16).
                 reconstruction, mu, logvar, _ = model(images)
+                # Use the input images as targets for pixel L1 and VGG feature distance.
                 l1 = F.l1_loss(reconstruction, images)
                 lpips = perceptual(reconstruction, images).mean()
-                kl = (
-                    0.5
-                    * (mu.square() + logvar.exp() - 1 - logvar).flatten(1).sum(1).mean()
-                )
+                kl = _kl_loss(mu, logvar)
+                # Use a scalar zero on the image device during warm-up.
+                # After warm-up, reward higher PatchGAN scores on reconstructions.
                 adversarial = (
                     -discriminator(reconstruction).mean()
                     if step >= DISCRIMINATOR_START
                     else images.new_zeros(())
                 )
+                # Apply the configured weights to the scalar codec loss terms.
                 loss = (
                     l1
                     + LPIPS_WEIGHT * lpips
@@ -177,9 +200,12 @@ def main():
                 optimizer.step()
 
                 if step >= DISCRIMINATOR_START:
+                    # Detach reconstructions so this update trains PatchGAN alone.
                     discriminator.requires_grad_(True)
                     real_logits = discriminator(images)
                     fake_logits = discriminator(reconstruction.detach())
+                    # Both outputs are (B, 1, 16, 16) with the default resolution.
+                    # Hinge loss targets real patch scores >= 1 and fake scores <= -1.
                     d_loss = (
                         F.relu(1 - real_logits).mean() + F.relu(1 + fake_logits).mean()
                     )
@@ -187,8 +213,10 @@ def main():
                     d_loss.backward()
                     optimizer_d.step()
                     metrics.update(len(images), discriminator=d_loss)
+                # Advance the EMA and step count once per codec update.
                 update_ema(ema, model, EMA_DECAY)
                 step += 1
+                # Weight batch means by image count to get epoch averages.
                 metrics.update(
                     len(images),
                     loss=loss,
@@ -200,7 +228,9 @@ def main():
                 progress.set_postfix(metrics.postfix("loss", "l1"), refresh=False)
                 progress.update(1)
             if epoch == EPOCHS:
+                # Export the EMA codec with its calibrated latent scale.
                 _export_codec(ema, device)
+            # Write the loss curves and save complete state for later resumption.
             metrics.save(epoch)
             run.save(epoch, metrics=metrics, step=step)
 
