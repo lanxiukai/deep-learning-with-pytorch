@@ -1,18 +1,20 @@
-"""Generate a class grid with SiT and its frozen KL decoder.
+"""Compare SiT ODE and reverse SDE samples with the same noise and decoder.
 
-Set FULL_EVALUATION to score the full validation split with the shared RGB metrics.
+The ODE grid is samples.png. Each sde_c_* directory holds a class-conditional
+SDE grid. FULL_EVALUATION scores the validation split for each sampler.
 """
 
 from dl_utils.diffusion.checkpoints import load_latent_generator
 from dl_utils.diffusion.evaluation import evaluate_latent_samples
-from dl_utils.diffusion.flow_matching import sample_sit
+from dl_utils.diffusion.flow_matching import sample_sit, sample_sit_sde
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sit/latest.pth"
-STEPS = 50
-SOLVER = "heun"
-GUIDANCE = 1.0
+STEPS = 50  # Includes the SDE's final clean estimate.
+SOLVER = "heun"  # ODE: "euler" or "heun".
+GUIDANCE = 1.0  # ODE only. The SDE uses the class velocity directly.
+SDE_C_VALUES = (0, 0.5, 1)
 FULL_EVALUATION = False
 DATA_DIR = None  # Optional override for the validation dataset.
 
@@ -20,19 +22,36 @@ DATA_DIR = None  # Optional override for the validation dataset.
 def main():
     device = try_gpu()
     model, codec, state = load_latent_generator(CHECKPOINT, device, task="sit")
-    evaluate_latent_samples(
-        model,
-        codec,
-        state,
-        CHECKPOINT.parent,
+
+    def generate(sampler, output_dir, title, **options):
+        evaluate_latent_samples(
+            model,
+            codec,
+            state,
+            output_dir,
+            sampler,
+            title=title,
+            full_evaluation=FULL_EVALUATION,
+            data_root=DATA_DIR,
+            steps=STEPS,
+            time_embedding_scale=state["algorithm"]["time_embedding_scale"],
+            **options,
+        )
+
+    generate(
         sample_sit,
-        full_evaluation=FULL_EVALUATION,
-        data_root=DATA_DIR,
-        steps=STEPS,
+        CHECKPOINT.parent,
+        f"SiT ODE ({SOLVER.title()})",
         solver=SOLVER,
-        time_embedding_scale=state["algorithm"]["time_embedding_scale"],
         guidance=GUIDANCE,
     )
+    for c in SDE_C_VALUES:
+        generate(
+            sample_sit_sde,
+            CHECKPOINT.parent / f"sde_c_{c}",
+            f"SiT SDE (c = {c})",
+            c=c,
+        )
 
 
 if __name__ == "__main__":

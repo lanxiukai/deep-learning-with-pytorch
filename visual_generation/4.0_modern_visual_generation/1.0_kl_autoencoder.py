@@ -62,8 +62,8 @@ def _export_codec(ema, device):
         shuffle=False,
         limit=CALIBRATION_IMAGES,
     )
-    # The validation-style loader draws a CPU worker seed even without shuffling.
-    with torch.random.fork_rng(devices=[]):
+    # Isolate the loader seed and posterior draws from the training RNG.
+    with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
         scale = calibrate_latent_scale(ema, calibration, device)
     save_model(
         OUTPUT_DIR / "latest.pth",

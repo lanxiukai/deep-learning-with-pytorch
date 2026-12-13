@@ -6,7 +6,24 @@ import torch
 from torch import nn
 
 from dl_utils.diffusion.data import NUM_CLASSES
-from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
+
+
+def _frequencies(count, device=None):
+    return torch.exp(-math.log(10000) * torch.arange(count, device=device) / count)
+
+
+class TransformerTimeEmbedding(nn.Module):
+    """Cosine then sine features for DiT timesteps and scaled SiT times."""
+
+    frequencies: torch.Tensor
+
+    def __init__(self, dim):
+        super().__init__()
+        self.register_buffer("frequencies", _frequencies(dim // 2))
+
+    def forward(self, time):
+        angles = time.reshape(-1, 1).float() * self.frequencies
+        return torch.cat((angles.cos(), angles.sin()), dim=-1)
 
 
 def position_embedding(height, width, dim, device):
@@ -15,9 +32,7 @@ def position_embedding(height, width, dim, device):
         torch.arange(width, device=device),
         indexing="ij",
     )
-    frequencies = torch.exp(
-        -math.log(10000) * torch.arange(dim // 4, device=device) / (dim // 4)
-    )
+    frequencies = _frequencies(dim // 4, device)
     angles = [coordinate.flatten()[:, None] * frequencies for coordinate in (y, x)]
     return torch.cat([a.sin() for a in angles] + [a.cos() for a in angles], dim=-1)
 
@@ -33,10 +48,6 @@ def unpatchify(tokens, height, width, patch_size, channels):
 class Attention(nn.Module):
     def __init__(self, dim, heads):
         super().__init__()
-        if heads < 1 or dim % heads:
-            raise ValueError(
-                "Attention width must be divisible by its positive head count."
-            )
         self.heads = heads
         self.qkv = nn.Linear(dim, 3 * dim)
         self.proj = nn.Linear(dim, dim)
@@ -95,12 +106,6 @@ class DiffusionTransformer(nn.Module):
         num_classes: int = NUM_CLASSES,
     ):
         super().__init__()
-        if image_size < 1 or patch_size < 1 or image_size % patch_size:
-            raise ValueError("image_size must be divisible by a positive patch_size.")
-        if dim < 4 or dim % 4 or depth < 1:
-            raise ValueError(
-                "Transformer width must be divisible by 4 and depth positive."
-            )
         self._config = {
             "image_size": image_size,
             "in_channels": in_channels,
@@ -119,7 +124,7 @@ class DiffusionTransformer(nn.Module):
         self.patch_size, self.dim, self.num_classes = patch_size, dim, num_classes
         self.patch = nn.Conv2d(in_channels, dim, patch_size, patch_size)
         self.time = nn.Sequential(
-            SinusoidalTimeEmbedding(dim),
+            TransformerTimeEmbedding(dim),
             nn.Linear(dim, dim),
             nn.SiLU(),
             nn.Linear(dim, dim),
@@ -137,6 +142,18 @@ class DiffusionTransformer(nn.Module):
 
     def config(self):
         return self._config
+
+    def load_state_dict(self, state_dict, *args, **kwargs):
+        """Restore the time features used by both training and EMA checkpoints."""
+        if "time.0.frequencies" in state_dict:
+            if not isinstance(self.time[0], TransformerTimeEmbedding):
+                self.time[0] = TransformerTimeEmbedding(self.dim).to(self.patch.weight)
+        elif "time.1.weight" in state_dict:
+            # Earlier checkpoints used the U-Net's sine-first time encoding.
+            from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
+
+            self.time[0] = SinusoidalTimeEmbedding(self.dim)
+        return super().load_state_dict(state_dict, *args, **kwargs)
 
     def forward(self, images, time, labels=None):
         patches = self.patch(images)

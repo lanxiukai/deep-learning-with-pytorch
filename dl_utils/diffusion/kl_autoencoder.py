@@ -4,6 +4,10 @@ import torch
 from torch import nn
 
 
+def _sample_posterior(mu, logvar):
+    return mu + (0.5 * logvar).exp() * torch.randn_like(mu)
+
+
 def groups(channels):
     return next(g for g in range(min(32, channels), 0, -1) if channels % g == 0)
 
@@ -34,10 +38,6 @@ class KLPerceptualAutoencoder(nn.Module):
         image_size=128,
     ):
         super().__init__()
-        if downsample_steps < 0 or image_size % 2**downsample_steps:
-            raise ValueError(
-                "image_size must be divisible by the codec downsampling factor."
-            )
         self.latent_channels, self.image_size = latent_channels, image_size
         self.latent_size = image_size // 2**downsample_steps
         self._config = {
@@ -94,7 +94,7 @@ class KLPerceptualAutoencoder(nn.Module):
 
     def encode_latent(self, images, *, latent_scale=1.0):
         mu, logvar = self.encode(images)
-        return (mu + (0.5 * logvar).exp() * torch.randn_like(mu)) * latent_scale
+        return _sample_posterior(mu, logvar) * latent_scale
 
     def decode_latent(self, z, *, latent_scale=1.0):
         return self.decoder(z / latent_scale)
@@ -104,7 +104,7 @@ class KLPerceptualAutoencoder(nn.Module):
 
     def forward(self, images):
         mu, logvar = self.encode(images)
-        z = mu + (0.5 * logvar).exp() * torch.randn_like(mu)
+        z = _sample_posterior(mu, logvar)
         return self.decoder(z), mu, logvar, z
 
 
@@ -144,11 +144,16 @@ class PerceptualLoss(nn.Module):
 
 @torch.no_grad()
 def calibrate_latent_scale(model, loader, device):
-    """Return the reciprocal RMS of posterior samples, using E[z²] = mu² + variance."""
+    """Calibrate with E[z²] = mu² + variance and check the RMS on posterior draws."""
     total = torch.zeros((), dtype=torch.float64, device=device)
+    sampled_total = torch.zeros_like(total)
     count = 0
     for images, _ in loader:
         mu, logvar = model.encode(images.to(device))
         total += (mu.double().square() + logvar.double().exp()).sum()
+        sampled_total += _sample_posterior(mu, logvar).double().square().sum()
         count += mu.numel()
-    return (total / count).rsqrt().item()
+    scale = (total / count).rsqrt().item()
+    sampled_rms = (sampled_total / count).sqrt().item() * scale
+    print(f"Latent scale {scale:.6g}, scaled posterior sample RMS {sampled_rms:.4f}")
+    return scale

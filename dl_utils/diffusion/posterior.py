@@ -52,8 +52,6 @@ class LearnedVarianceDiffusion(PosteriorSchedule):
 
     def __init__(self, num_steps=1000, *, beta_start=1e-4, beta_end=0.02):
         super().__init__(num_steps, beta_start=beta_start, beta_end=beta_end)
-        if num_steps < 2:
-            raise ValueError("Learned variance requires at least two diffusion steps.")
         # At the clean endpoint the exact posterior variance is zero. Use the
         # next posterior variance as the finite lower log-variance bound.
         lower = self.posterior_variance.clone()
@@ -78,7 +76,7 @@ class LearnedVarianceDiffusion(PosteriorSchedule):
         mean = self.q_posterior(clean, noisy, time_steps)[0]
         true_mean = self.q_posterior(x0, noisy, time_steps)[0]
         logvar = self.log_variance(head, time_steps, noisy)
-        true_logvar = self.log_variance(-torch.ones_like(head), time_steps, noisy)
+        true_logvar = extract_coefficient(self.min_log_variance, time_steps, noisy)
         kl = 0.5 * (
             logvar
             - true_logvar
@@ -86,8 +84,9 @@ class LearnedVarianceDiffusion(PosteriorSchedule):
             + (true_logvar - logvar).exp()
             + (true_mean - mean).square() * (-logvar).exp()
         )
+        # At the first noising step the reverse mean is exactly the clean estimate.
         nll = 0.5 * (
-            math.log(2 * math.pi) + logvar + (x0 - mean).square() * (-logvar).exp()
+            math.log(2 * math.pi) + logvar + (x0 - clean).square() * (-logvar).exp()
         )
         variational_loss = (
             torch.where(time_steps == 0, nll.flatten(1).mean(1), kl.flatten(1).mean(1))

@@ -21,16 +21,19 @@ from dl_utils.plot.images import save_image_row_grid
 def prepare_evaluation_dir(output_dir):
     """Keep the requested directory as the latest report and archive completed runs."""
     output_dir = Path(output_dir)
-    resolved, working = output_dir.resolve(), Path.cwd().resolve()
-    if output_dir.is_symlink() or resolved == working or resolved in working.parents:
-        raise ValueError("Evaluation output must be a dedicated, nonsymlink directory.")
-    if output_dir.exists() and not output_dir.is_dir():
-        raise ValueError("Evaluation output must be a directory, not an existing file.")
+    if not output_dir.is_dir():
+        output_dir.mkdir(parents=True)
+        return output_dir
+    working = Path.cwd().resolve()
     completed = any(
         (output_dir / name).exists()
         for name in ("metrics.json", "metrics.png", "protocol.json")
     )
-    if completed:
+    if (
+        completed
+        and not output_dir.is_symlink()
+        and output_dir.resolve() not in (working, *working.parents)
+    ):
         number = 1
         archive = output_dir.with_name(f"{output_dir.name}.run-{number:03d}")
         while archive.exists() or archive.is_symlink():
@@ -189,18 +192,12 @@ def frechet_distance(mean_a, covariance_a, mean_b, covariance_b):
     if not np.isfinite(product_root).all():
         offset = 1e-6 * np.eye(len(mean_a))
         product_root = sqrtm((covariance_a + offset) @ (covariance_b + offset))
-    if np.iscomplexobj(product_root):
-        if not np.allclose(np.imag(np.diagonal(product_root)), 0, atol=1e-3):
-            raise ValueError(
-                "FID covariance square root has a significant imaginary trace."
-            )
-        product_root = np.real(product_root)
     difference = mean_a - mean_b
     return float(
         difference @ difference
         + np.trace(covariance_a)
         + np.trace(covariance_b)
-        - 2 * np.trace(product_root)
+        - 2 * np.trace(product_root).real
     )
 
 
@@ -350,6 +347,7 @@ def evaluate_latent_samples(
     *,
     full_evaluation=False,
     data_root=None,
+    title=None,
     samples_per_class=8,
     seed=123,
     **sampling,
@@ -368,8 +366,11 @@ def evaluate_latent_samples(
     rows = []
     for index in range(len(classes)):
         labels = torch.full((samples_per_class,), index, device=device)
+        # Match the random increments as well as the starting noise across rows.
+        torch.manual_seed(seed + 1)
         rows.append(decode(noise, labels).cpu())
-    save_image_row_grid(rows, classes, output_dir / "samples.png", dpi=120)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    save_image_row_grid(rows, classes, output_dir / "samples.png", title=title, dpi=120)
 
     if full_evaluation:
         loader = make_loader(

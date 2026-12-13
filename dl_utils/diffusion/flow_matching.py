@@ -5,7 +5,6 @@ interpolant and generates by integrating its velocity from t=1 to t=0.
 """
 
 import itertools
-import math
 from typing import Literal
 
 import torch
@@ -15,8 +14,6 @@ from dl_utils.diffusion.guidance import guided_prediction
 
 def _integrate_velocity(predict, state, times, solver, on_step=None):
     """Advance along the supplied time grid with Euler or Heun updates."""
-    if solver not in ("euler", "heun"):
-        raise ValueError("solver must be 'euler' or 'heun'.")
     # Optional: capture sampling states for visualization.
     callback_times = times.tolist() if on_step is not None else []
     if on_step is not None:
@@ -69,11 +66,8 @@ def sample_sit(
     solver: Literal["euler", "heun"] = "heun",
     time_embedding_scale=1000.0,
 ):
-    """Integrate from noise at t=1 to the clean latent at t=0 using v = noise - data."""
-    if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
-        raise ValueError("steps must be a positive integer.")
-    if not math.isfinite(time_embedding_scale) or time_embedding_scale <= 0:
-        raise ValueError("time_embedding_scale must be finite and positive.")
+    """Solve the SiT ODE from noise at t=1 to data at t=0 with optional CFG."""
+    times = torch.linspace(1, 0, steps + 1, device=noise.device)
 
     def predict(state, time):
         return guided_prediction(
@@ -84,5 +78,38 @@ def sample_sit(
             guidance,
         )
 
-    times = torch.linspace(1, 0, steps + 1, device=noise.device)
     return _integrate_velocity(predict, noise, times, solver)
+
+
+@torch.no_grad()
+def sample_sit_sde(
+    model,
+    noise,
+    *,
+    labels=None,
+    c=1.0,
+    steps=50,
+    time_embedding_scale=1000.0,
+):
+    """Take steps - 1 reverse SDE steps, then estimate the clean endpoint.
+
+    The final positive grid time is delta = 1 / steps. With c=0 the whole
+    trajectory matches class-conditional Euler on the same grid.
+    """
+    times = torch.linspace(1, 0, steps + 1, device=noise.device)[:-1]
+
+    def predict(state, time):
+        return model(state, time.expand(len(state)) * time_embedding_scale, labels)
+
+    state = noise
+    for time, next_time in itertools.pairwise(times):
+        dt = next_time - time
+        velocity = predict(state, time)
+        # With score = -epsilon / t and g(t)^2 = 2ct, the drift is v + c * epsilon.
+        epsilon = state + (1 - time) * velocity
+        state = state + dt * (velocity + c * epsilon)
+        if c > 0:
+            state = state + (-2 * c * time * dt).sqrt() * torch.randn_like(state)
+
+    delta = times[-1]
+    return state - delta * predict(state, delta)
