@@ -29,8 +29,6 @@ class SinusoidalTimeEmbedding(nn.Module):
 
     def __init__(self, dim: int) -> None:
         super().__init__()
-        if dim < 4 or dim % 2:
-            raise ValueError("Time embedding dimension must be even and at least 4.")
         self.dim = dim
 
     def forward(self, time_steps: Tensor) -> Tensor:
@@ -102,8 +100,6 @@ class SelfAttention2d(nn.Module):
     def __init__(self, channels: int) -> None:
         super().__init__()
         self.num_heads = 4
-        if channels % self.num_heads:
-            raise ValueError("Attention channels must be divisible by four heads.")
         self.head_dim = channels // self.num_heads
         self.scale = self.head_dim**-0.5
         self.norm = nn.GroupNorm(group_count(channels), channels)
@@ -145,9 +141,7 @@ class Resample(nn.Module):
 
     def __init__(self, in_channels, out_channels, *, direction=None):
         super().__init__()
-        if direction is None:
-            self.operation = nn.Identity()
-        elif direction == "up":
+        if direction == "up":
             self.operation = nn.Sequential(
                 nn.Upsample(scale_factor=2.0, mode="nearest"),
                 nn.Conv2d(in_channels, out_channels, 3, padding=1),
@@ -157,7 +151,7 @@ class Resample(nn.Module):
                 in_channels, out_channels, 4, stride=2, padding=1
             )
         else:
-            raise ValueError("Resampling direction must be up, down, or None.")
+            self.operation = nn.Identity()
 
     def forward(self, inputs):
         return self.operation(inputs)
@@ -184,34 +178,9 @@ class TimeConditionedUNet(nn.Module):
         num_classes: int | None = None,
         out_channels: int | None = None,
         class_conditioning: str = "additive",
-        residual_resampling: bool = False,
-        extra_noise_condition: bool = False,
-        residual_scale: float = 1.0,
         output_norm_groups: int | None = None,
     ) -> None:
         super().__init__()
-        # Keep the configuration of saved DDPM, LDM, VP-SDE and flow checkpoints readable.
-        if residual_resampling or extra_noise_condition or residual_scale != 1.0:
-            raise ValueError(
-                "Expected standard U-Net resampling and unit residual scaling."
-            )
-        # Optional: validate class conditioning; skip for unconditional DDPM/DDIM.
-        if class_conditioning not in ("additive", "bottleneck"):
-            raise ValueError("class_conditioning must be additive or bottleneck.")
-
-        # Shared core: validate channel widths, image size and attention levels.
-        if not hidden_dims or any(channels < 1 for channels in hidden_dims):
-            raise ValueError("hidden_dims must contain positive channel counts.")
-        if image_size < 2 ** (len(hidden_dims) - 1) or image_size % 2 ** (
-            len(hidden_dims) - 1
-        ):
-            raise ValueError(
-                "image_size must be divisible by the U-Net downsampling factor."
-            )
-        if attention_levels is not None and any(
-            level not in range(len(hidden_dims)) for level in attention_levels
-        ):
-            raise ValueError("attention_levels must index an encoder/decoder level.")
         # Shared core: image geometry, feature widths and attention placement.
         self.sample_size = image_size
         self.in_channels = in_channels
@@ -223,15 +192,6 @@ class TimeConditionedUNet(nn.Module):
             else tuple(attention_levels)
         )
         base_channels = hidden_dims[0]
-        if output_norm_groups is not None and (
-            not isinstance(output_norm_groups, int)
-            or isinstance(output_norm_groups, bool)
-            or output_norm_groups < 1
-            or base_channels % output_norm_groups
-        ):
-            raise ValueError(
-                "output_norm_groups must be a positive integer dividing the base channels."
-            )
         time_dim = 4 * base_channels
 
         # Shared core: embed the time or noise level, even without class labels.
@@ -344,9 +304,6 @@ class TimeConditionedUNet(nn.Module):
             "attention_levels": list(self.attention_levels),
             "num_classes": self.num_classes,
             "class_conditioning": self.class_conditioning,
-            "residual_resampling": False,
-            "extra_noise_condition": False,
-            "residual_scale": 1.0,
         }
         if self.output_norm_groups is not None:
             config["output_norm_groups"] = self.output_norm_groups
