@@ -125,14 +125,24 @@ class SpatialTransformer(nn.Module):
 
     def __init__(self, channels: int, context_dim: int) -> None:
         super().__init__()
-        self.input_norm = nn.GroupNorm(group_count(channels), channels)
-        self.input_projection = nn.Conv2d(channels, channels, 1)
-        self.self_norm = nn.LayerNorm(channels)
-        self.self_attention = nn.MultiheadAttention(channels, 4, batch_first=True)
-        self.cross_norm = nn.LayerNorm(channels)
-        self.cross_attention = nn.MultiheadAttention(
-            channels, 4, kdim=context_dim, vdim=context_dim, batch_first=True
+        # Normalize the image features and project channels before tokenization.
+        self.input_projection = nn.Sequential(
+            nn.GroupNorm(group_count(channels), channels),
+            nn.Conv2d(channels, channels, 1),
         )
+        # Group each attention module with the LayerNorm applied to its queries.
+        self.self_attention = nn.ModuleList(
+            [nn.LayerNorm(channels), nn.MultiheadAttention(channels, 4, batch_first=True)]
+        )
+        self.cross_attention = nn.ModuleList(
+            [
+                nn.LayerNorm(channels),
+                nn.MultiheadAttention(
+                    channels, 4, kdim=context_dim, vdim=context_dim, batch_first=True
+                ),
+            ]
+        )
+        # The same C -> 4*C -> C MLP runs independently on each spatial token.
         self.feed_forward = nn.Sequential(
             nn.LayerNorm(channels),
             nn.Linear(channels, 4 * channels),
@@ -142,22 +152,29 @@ class SpatialTransformer(nn.Module):
         self.output_projection = nn.Conv2d(channels, channels, 1)
 
     def forward(self, inputs: Tensor, class_tokens: Tensor) -> Tensor:
-        # Flatten (B, C, H, W) into spatial tokens (B, H*W, C).
-        hidden = self.input_projection(self.input_norm(inputs))
+        # inputs are (B, C, H, W) and class_tokens are (B, N, context_dim).
+        # Default LDM takes (B, 384, 2, 2) features and (B, 1, 256) class tokens.
+        hidden = self.input_projection(inputs)
+        # Flatten to (B, H*W, C), with H*W tokens, one per spatial position.
+        # Each token has C channel features. Default LDM gives (B, 4, 384).
         tokens = hidden.flatten(2).transpose(1, 2)
-        normalized = self.self_norm(tokens)
-        attended, _ = self.self_attention(
-            normalized, normalized, normalized, need_weights=False
-        )
+
+        # Self-attention uses normalized spatial tokens for queries, keys, and
+        # values. Each token sublayer adds its update to the incoming tokens.
+        norm, attention = self.self_attention
+        normalized = norm(tokens)
+        attended, _ = attention(normalized, normalized, normalized, need_weights=False)
         tokens = tokens + attended
 
         # Spatial tokens supply queries. Class tokens supply keys and values.
-        # A single class token has attention weight 1 for each spatial query.
-        conditioned, _ = self.cross_attention(
-            self.cross_norm(tokens), class_tokens, class_tokens, need_weights=False
+        # A single class token gets attention weight 1 for every query.
+        norm, attention = self.cross_attention
+        conditioned, _ = attention(
+            norm(tokens), class_tokens, class_tokens, need_weights=False
         )
         tokens = tokens + conditioned
         tokens = tokens + self.feed_forward(tokens)
+        # Restore (B, C, H, W) and add the projected update to the input map.
         hidden = tokens.transpose(1, 2).reshape_as(inputs)
         return inputs + self.output_projection(hidden)
 
