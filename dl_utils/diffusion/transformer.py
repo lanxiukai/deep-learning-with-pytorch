@@ -83,26 +83,30 @@ class DiTBlock(nn.Module):
         nn.init.zeros_(modulation.bias)
 
     def forward(self, tokens, condition):
+        # tokens has shape (B, N, dim), with one token per patch.
         # Split the (B, 6 * dim) projection into six (B, 1, dim) tensors.
         # The singleton axis broadcasts the per-sample parameters over all tokens.
         bias1, scale1, gate1, bias2, scale2, gate2 = self.modulation(condition)[
             :, None
         ].chunk(6, -1)
-        # Self-attention projects queries, keys, and values from the same
-        # modulated patch tokens (B, N, dim).
+        # Broadcast scale1 and bias1 (B, 1, dim) over normalized tokens (B, N, dim).
+        # Use these modulated tokens for all three attention projections.
         modulated = self.norm1(tokens) * (1 + scale1) + bias1
+        # The call returns attended tokens (B, N, dim) and None for the weights.
         attended, _ = self.attention(
             modulated, modulated, modulated, need_weights=False
         )
-        # Gate each branch output channel by channel before adding it to the input.
+        # Broadcast gate1 (B, 1, dim) over N tokens and add the gated update.
         tokens = tokens + gate1 * attended
+        # The MLP uses the updated tokens. Gate its (B, N, dim) output in the
+        # same way before adding the second residual.
         return tokens + gate2 * self.mlp(self.norm2(tokens) * (1 + scale2) + bias2)
 
 
 class DiffusionTransformer(nn.Module):
     def __init__(
         self,
-        image_size=16,
+        latent_size=16,
         in_channels=4,
         out_channels=4,
         dim=384,
@@ -113,7 +117,7 @@ class DiffusionTransformer(nn.Module):
     ):
         super().__init__()
         self._config = {
-            "image_size": image_size,
+            "latent_size": latent_size,
             "in_channels": in_channels,
             "out_channels": out_channels,
             "dim": dim,
@@ -122,8 +126,9 @@ class DiffusionTransformer(nn.Module):
             "patch_size": patch_size,
             "num_classes": num_classes,
         }
+        # Evaluation uses the latent grid side length to allocate its starting noise.
         self.sample_size, self.in_channels, self.out_channels = (
-            image_size,
+            latent_size,
             in_channels,
             out_channels,
         )
@@ -153,20 +158,6 @@ class DiffusionTransformer(nn.Module):
     def config(self):
         # Checkpoints use these constructor arguments to rebuild the model.
         return self._config
-
-    def load_state_dict(self, state_dict, *args, **kwargs):
-        """Restore the time features used by both training and EMA checkpoints."""
-        # The frequency buffer identifies the cosine-first encoding. When swapping
-        # it back in, match the device and dtype of the live model.
-        if "time.0.frequencies" in state_dict:
-            if not isinstance(self.time[0], TransformerTimeEmbedding):
-                self.time[0] = TransformerTimeEmbedding(self.dim).to(self.patch.weight)
-        elif "time.1.weight" in state_dict:
-            # Earlier checkpoints used the U-Net's sine-first time encoding.
-            from dl_utils.diffusion.unet import SinusoidalTimeEmbedding
-
-            self.time[0] = SinusoidalTimeEmbedding(self.dim)
-        return super().load_state_dict(state_dict, *args, **kwargs)
 
     def forward(self, images, time, labels=None):
         # Each sample has one time and one optional class ID. Project the input

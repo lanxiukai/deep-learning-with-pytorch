@@ -55,7 +55,7 @@ def main():
         CODEC_CHECKPOINT, device, snapshot=OUTPUT_DIR / "codec.pth"
     )
     model = DiffusionTransformer(
-        image_size=codec.latent_size,
+        latent_size=codec.latent_size,
         in_channels=codec.latent_channels,
         out_channels=2 * codec.latent_channels,
         num_classes=NUM_CLASSES,
