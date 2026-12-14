@@ -120,6 +120,48 @@ class SelfAttention2d(nn.Module):
         return inputs + self.projection(attended)  # (B, C, R, R)
 
 
+class SpatialTransformer(nn.Module):
+    """Apply self-attention, class cross-attention, and a feed-forward layer."""
+
+    def __init__(self, channels: int, context_dim: int) -> None:
+        super().__init__()
+        self.input_norm = nn.GroupNorm(group_count(channels), channels)
+        self.input_projection = nn.Conv2d(channels, channels, 1)
+        self.self_norm = nn.LayerNorm(channels)
+        self.self_attention = nn.MultiheadAttention(channels, 4, batch_first=True)
+        self.cross_norm = nn.LayerNorm(channels)
+        self.cross_attention = nn.MultiheadAttention(
+            channels, 4, kdim=context_dim, vdim=context_dim, batch_first=True
+        )
+        self.feed_forward = nn.Sequential(
+            nn.LayerNorm(channels),
+            nn.Linear(channels, 4 * channels),
+            nn.GELU(),
+            nn.Linear(4 * channels, channels),
+        )
+        self.output_projection = nn.Conv2d(channels, channels, 1)
+
+    def forward(self, inputs: Tensor, class_tokens: Tensor) -> Tensor:
+        # Flatten (B, C, H, W) into spatial tokens (B, H*W, C).
+        hidden = self.input_projection(self.input_norm(inputs))
+        tokens = hidden.flatten(2).transpose(1, 2)
+        normalized = self.self_norm(tokens)
+        attended, _ = self.self_attention(
+            normalized, normalized, normalized, need_weights=False
+        )
+        tokens = tokens + attended
+
+        # Spatial tokens supply queries. Class tokens supply keys and values.
+        # A single class token has attention weight 1 for each spatial query.
+        conditioned, _ = self.cross_attention(
+            self.cross_norm(tokens), class_tokens, class_tokens, need_weights=False
+        )
+        tokens = tokens + conditioned
+        tokens = tokens + self.feed_forward(tokens)
+        hidden = tokens.transpose(1, 2).reshape_as(inputs)
+        return inputs + self.output_projection(hidden)
+
+
 class UNetBlock(nn.Module):
     """Two time-conditioned residual blocks, followed by optional attention."""
 
@@ -162,8 +204,8 @@ class TimeConditionedUNet(nn.Module):
 
     Multiple U-Net lessons share this interface; num_classes=None disables class conditioning.
     A class-conditional network reserves one embedding for labels=None (CFG).
-    The additive mode conditions the time residual blocks. The bottleneck mode
-    adds a projected class embedding to the lowest-resolution feature map.
+    The additive mode conditions the time residual blocks. The cross-attention
+    mode sends a class token to the bottleneck spatial Transformer.
     Spatial self-attention uses four heads.
     attention_levels selects encoder/decoder levels; the middle always has attention.
     output_norm_groups optionally overrides only the final GroupNorm.
@@ -206,12 +248,6 @@ class TimeConditionedUNet(nn.Module):
         # Category embedding: labels=None uses the extra entry at index num_classes.
         self.class_embedding = (
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
-        )
-
-        self.bottleneck_class_projection = (
-            nn.Linear(time_dim, hidden_dims[-1])
-            if class_conditioning == "bottleneck" and num_classes is not None
-            else None
         )
 
         # Shared core: input, encoder, middle, decoder and output projections.
@@ -262,7 +298,13 @@ class TimeConditionedUNet(nn.Module):
             bottleneck_channels,
             time_dim,
         )
-        self.middle_attention = SelfAttention2d(bottleneck_channels)
+        if (
+            self.class_conditioning == "cross_attention"
+            and self.class_embedding is not None
+        ):
+            self.middle_attention = SpatialTransformer(bottleneck_channels, time_dim)
+        else:
+            self.middle_attention = SelfAttention2d(bottleneck_channels)
         self.middle_block2 = TimeResidualBlock(
             bottleneck_channels,
             bottleneck_channels,
@@ -310,7 +352,7 @@ class TimeConditionedUNet(nn.Module):
         return config
 
     def _embed_conditions(self, images, time_steps, labels):
-        """Return the residual blocks' time vector and the optional bottleneck bias."""
+        """Return the residual blocks' time vector and optional class tokens."""
         time_embedding = self.time_embedding(time_steps)
         if self.class_embedding is None:
             return time_embedding, None
@@ -320,9 +362,9 @@ class TimeConditionedUNet(nn.Module):
                 (len(images),), self.num_classes, device=images.device, dtype=torch.long
             )
         class_embedding = self.class_embedding(labels)
-        if self.bottleneck_class_projection is None:
-            return time_embedding + class_embedding, None
-        return time_embedding, self.bottleneck_class_projection(class_embedding)
+        if self.class_conditioning == "cross_attention":
+            return time_embedding, class_embedding[:, None, :]  # (B, 1, time_dim)
+        return time_embedding + class_embedding, None
 
     def forward(
         self,
@@ -332,7 +374,7 @@ class TimeConditionedUNet(nn.Module):
     ) -> Tensor:
         # noisy_images: (B, C_in, H, W), time_steps: (B,) or (B, 1)
         # Shared core 1: prepare the time embedding and any enabled optional conditions.
-        time_embedding, class_bias = self._embed_conditions(
+        time_embedding, class_tokens = self._embed_conditions(
             noisy_images, time_steps, labels
         )
 
@@ -346,11 +388,11 @@ class TimeConditionedUNet(nn.Module):
 
         # Shared core 3: process the lowest-resolution features.
         hidden = self.middle_block1(hidden, time_embedding)
-        hidden = self.middle_attention(hidden)
+        if class_tokens is None:
+            hidden = self.middle_attention(hidden)
+        else:
+            hidden = self.middle_attention(hidden, class_tokens)
         hidden = self.middle_block2(hidden, time_embedding)
-
-        if class_bias is not None:
-            hidden = hidden + class_bias[:, :, None, None]
 
         # Shared core 4: decode with skips from low to high resolution.
         for block, up in zip(self.decoder, self.upsample):

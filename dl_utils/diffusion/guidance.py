@@ -4,13 +4,10 @@ import torch
 
 
 def drop_class_labels(labels, *, num_classes, probability):
-    """Randomly replace class labels with the CFG null label during training.
-
-    Input and output labels have shape (B,). The extra embedding at index
-    num_classes represents the null condition.
-    Each sample drops its label independently with the given probability.
-    """
+    """Randomly replace class labels with the CFG null label during training."""
+    # Sample an independent drop decision for each label in the (B,) batch.
     drop_mask = torch.rand(len(labels), device=labels.device) < probability
+    # The extra embedding at index num_classes represents the null condition.
     return labels.masked_fill(drop_mask, num_classes)
 
 
