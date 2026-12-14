@@ -161,11 +161,12 @@ class DiffusionTransformer(nn.Module):
 
     def forward(self, images, time, labels=None):
         # Each sample has one time and one optional class ID. Project the input
-        # latents (B, C_in, H, W) to a patch grid (B, dim, H_p, W_p).
+        # latents (B, C_in, H, W) to a patch grid (B, dim, H_p, W_p), where
+        # P is patch_size, H_p = H // P, and W_p = W // P.
         patches = self.patch(images)
         height, width = patches.shape[-2:]
-        # One token per patch, with dim features. The default 16 x 16 latent and
-        # 2 x 2 patches give (B, 64, 384). Positions broadcast across the batch.
+        # Flatten the grid to (B, H_p * W_p, dim), with one token per patch.
+        # The position table (H_p * W_p, dim) broadcasts across the batch.
         tokens = patches.flatten(2).transpose(1, 2)
         tokens = tokens + position_embedding(height, width, self.dim, images.device)
         # Missing labels select the null class for every sample.
@@ -177,9 +178,12 @@ class DiffusionTransformer(nn.Module):
         condition = self.time(time) + self.classes(labels)
         for block in self.blocks:
             tokens = block(tokens, condition)
-        # Broadcast the final bias and scale over tokens, then predict the values
-        # for each patch. With the default latents, unpatchify gives (B, 8, 16, 16)
-        # for DiT noise and variance parameters, or (B, 4, 16, 16) for SiT velocity.
+        # Map condition (B, dim) to (B, 2 * dim), then insert the token axis
+        # to get (B, 1, 2 * dim). Split into bias and scale, each (B, 1, dim).
         bias, scale = self.final_modulation(condition)[:, None].chunk(2, -1)
+        # Broadcast bias and scale over normalized tokens (B, H_p * W_p, dim).
+        # Project the modulated tokens to (B, H_p * W_p, P * P * C_out).
         tokens = self.output(self.norm(tokens) * (1 + scale) + bias)
+        # Rebuild (B, C_out, H_p * P, W_p * P). DiT predicts noise and variance
+        # parameters, and SiT predicts velocity.
         return unpatchify(tokens, height, width, self.patch_size, self.out_channels)
