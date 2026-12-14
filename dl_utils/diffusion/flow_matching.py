@@ -100,13 +100,11 @@ def sample_sit_sde(
     steps=50,
     time_embedding_scale=1000.0,
 ):
-    """Take steps - 1 reverse SDE steps, then estimate the clean endpoint.
+    """Integrate the reverse SDE from t=1 to t=0 with Euler-Maruyama.
 
-    The final positive grid time is delta = 1 / steps. With c=0 the whole
-    trajectory matches class-conditional Euler on the same grid.
+    With c=0 the trajectory matches class-conditional Euler on the same grid.
     """
-    # Keep delta as the last point of the stochastic integration grid.
-    times = torch.linspace(1, 0, steps + 1, device=noise.device)[:-1]
+    times = torch.linspace(1, 0, steps + 1, device=noise.device)
 
     def predict(state, time):
         # Pass class labels and scaled times (B,) directly to the velocity model.
@@ -124,9 +122,8 @@ def sample_sit_sde(
         # reverse drift v - g(t)^2 * score / 2 to get v + c * epsilon.
         state = state + dt * (velocity + c * epsilon)
         if c > 0:
-            # The Gaussian increment has variance g(t)^2 * (-dt) since dt < 0.
+            # Use the start time t for the variance g(t)^2 * (-dt) on every
+            # step, including the final interval into t = 0.
             state = state + (-2 * c * time * dt).sqrt() * torch.randn_like(state)
 
-    # Estimate the clean endpoint from z_0 = z_delta - delta * v.
-    delta = times[-1]
-    return state - delta * predict(state, delta)
+    return state

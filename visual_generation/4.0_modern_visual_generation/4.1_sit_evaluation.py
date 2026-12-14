@@ -4,7 +4,7 @@ The default SiT and KL codec have 32.525 M and 3.617 M parameters,
 for 36.142 M loaded generation parameters.
 
 The default ODE uses 25 Heun intervals and 50 velocity evaluations before CFG.
-Each SDE uses 49 reverse steps and one final clean estimate.
+Each SDE uses 50 reverse steps. Positive c adds noise at every step through t=0.
 
 The ODE grid is samples.png. Each sde_c_* directory holds a class-conditional
 SDE grid. FULL_EVALUATION scores the validation split for each sampler.
@@ -17,7 +17,7 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sit/latest.pth"
-STEPS = 50  # Velocity evaluations before CFG, including the SDE's clean estimate.
+STEPS = 50  # Velocity evaluations before CFG.
 SOLVER = "heun"  # ODE: "euler" or "heun".
 GUIDANCE = 1.75  # ODE only. The SDE uses the class velocity directly.
 SDE_C_VALUES = (0, 0.5, 1)
