@@ -13,11 +13,17 @@ def drop_class_labels(labels, *, num_classes, probability):
 
 def guided_prediction(model, state, time_steps, labels, guidance):
     """Return the model prediction, optionally applying CFG to epsilon or velocity."""
+    # Missing labels or zero guidance select the null-conditioned prediction.
     if labels is None or guidance == 0:
         return model(state, time_steps, None)
 
     conditional = model(state, time_steps, labels)
+    # Unit guidance gives the class-conditioned prediction in one model call.
     if guidance == 1:
         return conditional
+
+    # Use the same state and time for both conditions.
     unconditional = model(state, time_steps, None)
+    # Scale the offset from the null prediction. Guidance above 1 extrapolates
+    # past the class-conditioned prediction in the same direction.
     return unconditional + guidance * (conditional - unconditional)
