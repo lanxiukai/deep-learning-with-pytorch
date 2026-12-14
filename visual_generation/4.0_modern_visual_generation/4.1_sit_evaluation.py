@@ -1,5 +1,11 @@
 """Compare SiT ODE and reverse SDE samples with the same noise and decoder.
 
+The default SiT and KL codec have 32.525 M and 3.617 M parameters,
+for 36.142 M loaded generation parameters.
+
+The default ODE uses 25 Heun intervals and 50 velocity evaluations before CFG.
+Each SDE uses 49 reverse steps and one final clean estimate.
+
 The ODE grid is samples.png. Each sde_c_* directory holds a class-conditional
 SDE grid. FULL_EVALUATION scores the validation split for each sampler.
 """

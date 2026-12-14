@@ -1,6 +1,11 @@
 """Generate a class grid with DDIM sampling from DiT's noise predictions.
 
-Set FULL_EVALUATION to score the full validation split with the shared RGB metrics.
+The default DiT and KL codec have 32.531 M and 3.617 M parameters,
+for 36.148 M loaded generation parameters.
+
+The default preview uses 50 DDIM steps with ETA=1.0 and GUIDANCE=1.75 and
+saves samples.png. FULL_EVALUATION scores the full AFHQv2 validation split
+with the shared RGB metrics.
 """
 
 from dl_utils.diffusion.checkpoints import load_latent_generator

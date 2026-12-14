@@ -2,11 +2,13 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default): 3.617 M total parameters (autoencoder).
-Auxiliary discriminator: 0.661 M parameters.
+The codec uses a four-channel latent grid at one eighth the input height and width.
+PatchGAN has 0.661 M parameters, bringing the trainable total to 4.278 M.
+The VGG LPIPS network has 14.716 M frozen parameters.
 
 Prepare the AFHQv2 cache with tool_scripts/download_dataset.py --dataset afhqv2.
-Each epoch saves training.pth for recovery. At the end, calibrate the EMA codec
-and export latest.pth for the latent generators.
+Each epoch saves training.pth and training/metrics.{csv,png}. At the end,
+calibrate the EMA codec and export latest.pth for the latent generators.
 """
 
 import copy

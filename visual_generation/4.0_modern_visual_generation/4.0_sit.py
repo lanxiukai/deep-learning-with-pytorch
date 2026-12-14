@@ -2,9 +2,12 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 32.525 M total parameters (SiT only).
+The frozen KL codec adds 3.617 M parameters and supplies scaled f=8 latents.
+The velocity target is the noise endpoint minus the clean latent.
 
 First train 1.0_kl_autoencoder.py, then select its weights in CODEC_CHECKPOINT.
 Training freezes that snapshot as codec.pth beside the generator checkpoint.
+Each epoch saves latest.pth, training.pth and training/metrics.{csv,png}.
 """
 
 import copy

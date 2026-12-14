@@ -1,4 +1,11 @@
-"""Compare held-out originals, posterior-mean reconstructions and posterior samples."""
+"""Compare held-out originals, posterior-mean reconstructions and posterior samples.
+
+The default EMA codec has 3.617 M parameters. It maps 128x128 RGB images to a
+four-channel latent grid at one eighth the input height and width.
+
+The script previews SAMPLES images from the 1,432-image AFHQv2 validation split,
+saves reconstructions.png, and reports the posterior-mean reconstruction L1.
+"""
 
 import torch
 

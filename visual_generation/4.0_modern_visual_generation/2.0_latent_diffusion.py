@@ -2,9 +2,12 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 33.084 M total parameters (denoiser only).
+The frozen KL codec adds 3.617 M parameters and supplies scaled f=8 latents.
+The U-Net predicts one noise value per latent coordinate.
 
 Train 1.0_kl_autoencoder.py first. Keep the frozen codec.pth with the generator
 and select it when resuming if the original CODEC_CHECKPOINT has changed.
+Each epoch saves latest.pth, training.pth and training/metrics.{csv,png}.
 """
 
 import copy

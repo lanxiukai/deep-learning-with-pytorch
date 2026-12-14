@@ -2,10 +2,14 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 32.531 M total parameters (DiT only).
+The frozen KL codec adds 3.617 M parameters and supplies scaled f=8 latents.
+DiT predicts one noise value and one learned-range variance parameter per
+latent coordinate.
 
 First train 1.0_kl_autoencoder.py. Its exact checkpoint is frozen as codec.pth
 beside this generator. For resume, select that snapshot if the original codec
 checkpoint has changed. Use separate OUTPUT_DIR values for retrained variants.
+Each epoch saves latest.pth, training.pth and training/metrics.{csv,png}.
 """
 
 import copy
