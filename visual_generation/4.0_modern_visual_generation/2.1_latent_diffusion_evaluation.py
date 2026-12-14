@@ -19,7 +19,7 @@ DATA_DIR = None  # Optional override for the validation dataset.
 
 def main():
     device = try_gpu()
-    model, codec, state = load_latent_generator(CHECKPOINT, device, task="ldm")
+    model, codec, state = load_latent_generator(CHECKPOINT, device)
     diffusion = DiffusionSchedule(**state["diffusion"]).to(device)
     evaluate_latent_samples(
         model,

@@ -355,7 +355,7 @@ class TimeConditionedUNet(nn.Module):
 
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
-        config: dict[str, object] = {
+        return {
             "image_size": self.sample_size,
             "in_channels": self.in_channels,
             "out_channels": self.out_channels,
@@ -363,10 +363,8 @@ class TimeConditionedUNet(nn.Module):
             "attention_levels": list(self.attention_levels),
             "num_classes": self.num_classes,
             "class_conditioning": self.class_conditioning,
+            "output_norm_groups": self.output_norm_groups,
         }
-        if self.output_norm_groups is not None:
-            config["output_norm_groups"] = self.output_norm_groups
-        return config
 
     def _embed_conditions(self, images, time_steps, labels):
         """Return the residual blocks' time vector and optional class tokens."""

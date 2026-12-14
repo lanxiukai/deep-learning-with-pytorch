@@ -158,7 +158,7 @@ def main():
         resume_from=RESUME_FROM,
     )
     # Restore the codec update count that controls the adversarial warm-up.
-    step = run.state.get("step", 0)
+    step = run.state["step"] if run.start_epoch else 0
     metrics = TrainingMetrics(
         run.training_dir,
         {

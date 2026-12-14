@@ -92,7 +92,7 @@ def load_codec(path, device, *, snapshot=None) -> tuple[KLPerceptualAutoencoder,
     return codec, float(state["latent_scale"])
 
 
-def load_latent_generator(path, device, *, task):
+def load_latent_generator(path, device):
     """Load the EMA generator and the matching decoder stored beside it."""
     model, state = load_model(path, device)
     codec, _ = load_codec(Path(path).with_name("codec.pth"), device)

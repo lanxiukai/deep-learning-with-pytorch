@@ -51,30 +51,23 @@ class TrainingRun:
                 resume_from,
                 models=self.models,
                 optimizers=self.optimizers,
-                expected_metadata={"model_configs": self.metadata["model_configs"]},
+                expected_metadata=self.metadata,
             )
-            saved_recipe = saved["metadata"]["recipe"]
-            for name, value in recipe.items():
-                if saved_recipe.get(name) != value:
-                    raise ValueError(f"Checkpoint metadata mismatch for {name!r}.")
             self.start_epoch = saved["epoch"]
-            self.state = copy.deepcopy(saved["training_state"])
+            self.state = saved["training_state"]
             self.training_dir.mkdir(parents=True, exist_ok=True)
         else:
             directories.reset_dir(self.training_dir)
 
     def restore_metrics(self, metrics):
         """Continue the saved curves even when resuming into another run directory."""
-        history = self.state.get("history")
-        if history is not None:
-            expected = set(metrics.history) | {
-                f"{name}_examples" for name in metrics.names
-            }
-            if not expected.issubset(history):
-                raise ValueError("Training metric fields changed since the checkpoint.")
-            metrics.history = {
-                name: values for name, values in history.items() if name in expected
-            }
+        if self.start_epoch == 0:
+            return
+        history = self.state["history"]
+        expected = set(metrics.history) | {f"{name}_examples" for name in metrics.names}
+        if history.keys() != expected:
+            raise ValueError("Training metric fields changed since the checkpoint.")
+        metrics.history = history
 
     def save(self, epoch, *, metrics, **state):
         self.state = {**state, "history": copy.deepcopy(metrics.history)}

@@ -20,11 +20,7 @@ NUM_CLASSES = len(CLASSES)
 
 def evaluation_data_root(state, override=None):
     """Use an explicit evaluation path or the dataset recorded during training."""
-    return (
-        override
-        if override is not None
-        else state.get("data_config", {}).get("root", DATA_DIR)
-    )
+    return override if override is not None else state["data_config"]["root"]
 
 
 def prepared_manifest(root):

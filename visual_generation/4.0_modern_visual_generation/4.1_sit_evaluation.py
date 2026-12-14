@@ -21,7 +21,7 @@ DATA_DIR = None  # Optional override for the validation dataset.
 
 def main():
     device = try_gpu()
-    model, codec, state = load_latent_generator(CHECKPOINT, device, task="sit")
+    model, codec, state = load_latent_generator(CHECKPOINT, device)
 
     def generate(sampler, output_dir, title, **options):
         evaluate_latent_samples(
