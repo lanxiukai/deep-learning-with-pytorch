@@ -1,5 +1,7 @@
 """KL codec, perceptual and adversarial training blocks, and latent scale."""
 
+import warnings
+
 import torch
 from torch import nn
 
@@ -164,10 +166,21 @@ class PerceptualLoss(nn.Module):
 
     def __init__(self):
         super().__init__()
-        # Load the VGG-based perceptual metric when this loss is constructed.
         import lpips
 
-        self.metric = lpips.LPIPS(net="vgg", verbose=False).eval().requires_grad_(False)
+        # LPIPS 0.1.4 still calls torchvision's vgg16(pretrained=True) internally.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=(
+                    r"The parameter 'pretrained' is deprecated|"
+                    r"Arguments other than a weight enum or `None` for 'weights' are deprecated"
+                ),
+                category=UserWarning,
+                module=r"torchvision\.models\._utils$",
+            )
+            self.metric = lpips.LPIPS(net="vgg", verbose=False)
+        self.metric.eval().requires_grad_(False)
 
     def forward(self, prediction, target):
         # Cast prediction (reconstruction) and target (input) to float32.
