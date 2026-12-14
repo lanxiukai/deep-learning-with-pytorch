@@ -11,8 +11,8 @@ from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/dit/latest.pth"
 STEPS = 50
-ETA = 0.0
-GUIDANCE = 1.0
+ETA = 1.0
+GUIDANCE = 1.75
 FULL_EVALUATION = False
 DATA_DIR = None  # Optional override for the validation dataset.
 

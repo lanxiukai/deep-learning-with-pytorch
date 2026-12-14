@@ -11,9 +11,9 @@ from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 
 CHECKPOINT = infer_project_root() / "output/diffusion/sit/latest.pth"
-STEPS = 50  # Includes the SDE's final clean estimate.
+STEPS = 50  # Velocity evaluations before CFG, including the SDE's clean estimate.
 SOLVER = "heun"  # ODE: "euler" or "heun".
-GUIDANCE = 1.0  # ODE only. The SDE uses the class velocity directly.
+GUIDANCE = 1.75  # ODE only. The SDE uses the class velocity directly.
 SDE_C_VALUES = (0, 0.5, 1)
 FULL_EVALUATION = False
 DATA_DIR = None  # Optional override for the validation dataset.
@@ -33,7 +33,6 @@ def main():
             title=title,
             full_evaluation=FULL_EVALUATION,
             data_root=DATA_DIR,
-            steps=STEPS,
             time_embedding_scale=state["algorithm"]["time_embedding_scale"],
             **options,
         )
@@ -42,6 +41,7 @@ def main():
         sample_sit,
         CHECKPOINT.parent,
         f"SiT ODE ({SOLVER.title()})",
+        steps=STEPS // 2 if SOLVER == "heun" else STEPS,
         solver=SOLVER,
         guidance=GUIDANCE,
     )
@@ -50,6 +50,7 @@ def main():
             sample_sit_sde,
             CHECKPOINT.parent / f"sde_c_{c}",
             f"SiT SDE (c = {c})",
+            steps=STEPS,
             c=c,
         )
 

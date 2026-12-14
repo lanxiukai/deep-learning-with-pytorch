@@ -28,7 +28,7 @@ from dl_utils.training.ema import update_ema
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/ldm"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
-BATCH_SIZE = 16
+BATCH_SIZE = 64
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
 SEED = 42
