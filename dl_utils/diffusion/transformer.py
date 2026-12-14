@@ -9,7 +9,8 @@ from dl_utils.diffusion.data import NUM_CLASSES
 
 
 def _frequencies(count, device=None):
-    # Fixed frequencies 10000 ** (-i / count) for i = 0, ..., count - 1.
+    # Return a (count,) tensor with fixed frequencies 10000 ** (-i / count)
+    # for i = 0, ..., count - 1.
     return torch.exp(-math.log(10000) * torch.arange(count, device=device) / count)
 
 
@@ -31,59 +32,34 @@ class TransformerTimeEmbedding(nn.Module):
 
 
 def position_embedding(height, width, dim, device):
-    # The row and column grids describe patch positions, each of shape (height, width).
-    y, x = torch.meshgrid(
+    # Both coordinate grids have shape (height, width). With indexing="ij",
+    # patch (i, j) has row x[i, j] = i and column y[i, j] = j.
+    x, y = torch.meshgrid(
         torch.arange(height, device=device),
         torch.arange(width, device=device),
         indexing="ij",
     )
-    # Flatten in row-major order to match the patch sequence. Each axis gets
-    # dim // 4 frequencies. Pack the sine features for y and x, then the cosine
-    # features for y and x, to get (height * width, dim).
+    # Row-major flattening puts patch (i, j) at index i * width + j, matching
+    # the patch token sequence. Each axis gets dim // 4 frequencies.
+    # Pack the sine features for x and y, then the cosine features for x and y,
+    # to get (height * width, dim).
     frequencies = _frequencies(dim // 4, device)
-    angles = [coordinate.flatten()[:, None] * frequencies for coordinate in (y, x)]
+    angles = [coordinate.flatten()[:, None] * frequencies for coordinate in (x, y)]
     return torch.cat([a.sin() for a in angles] + [a.cos() for a in angles], dim=-1)
 
 
 def unpatchify(tokens, height, width, patch_size, channels):
-    # height and width count patches. Each output token stores a P x P patch
-    # in (patch_row, patch_col, channel) order, where P is patch_size.
-    # Reorder to (B, channels, height, P, width, P), then merge the two pairs
-    # of spatial axes to rebuild (B, channels, height * P, width * P).
+    # H_p and W_p count patch rows and columns. P is patch_size and C is channels.
+    # Reshape (B, H_p * W_p, P * P * C) to (B, H_p, W_p, P, P, C).
+    # The last three axes give the row, column, and channel within each patch.
+    # Permute to (B, C, H_p, P, W_p, P) to group grid and patch rows together
+    # and grid and patch columns together. Merge each pair to get (B, C, H_p * P, W_p * P).
+    # Local coordinates (u, v) in patch (i, j) map to (i * P + u, j * P + v).
     return (
         tokens.reshape(len(tokens), height, width, patch_size, patch_size, channels)
         .permute(0, 5, 1, 3, 2, 4)
         .reshape(len(tokens), channels, height * patch_size, width * patch_size)
     )
-
-
-class Attention(nn.Module):
-    def __init__(self, dim, heads):
-        super().__init__()
-        self.heads = heads
-        # Pack the three learned projections into one linear layer.
-        self.qkv = nn.Linear(dim, 3 * dim)
-        self.proj = nn.Linear(dim, dim)
-
-    def forward(self, tokens):
-        # N patch tokens per sample, each with D features. All three projections
-        # use the same tokens for self-attention and yield (B, heads, N, d_head).
-        # d_head is D // heads.
-        batch, length, dim = tokens.shape
-        query, key, value = (
-            self.qkv(tokens)
-            .reshape(batch, length, 3, self.heads, dim // self.heads)
-            .permute(2, 0, 3, 1, 4)
-            .unbind(0)
-        )
-        # Scaled query-key scores have shape (B, heads, N, N). Softmax over
-        # the key axis gives a distribution over patches for each query and head.
-        weights = (
-            query @ key.transpose(-1, -2) / math.sqrt(dim // self.heads)
-        ).softmax(-1)
-        # Mix the values within each head, then join the heads into (B, N, D).
-        output = (weights @ value).transpose(1, 2).reshape(batch, length, dim)
-        return self.proj(output)
 
 
 class DiTBlock(nn.Module):
@@ -92,7 +68,7 @@ class DiTBlock(nn.Module):
         # The condition supplies the affine parameters for both LayerNorms.
         self.norm1 = nn.LayerNorm(dim, elementwise_affine=False)
         self.norm2 = nn.LayerNorm(dim, elementwise_affine=False)
-        self.attention = Attention(dim, heads)
+        self.attention = nn.MultiheadAttention(dim, heads, batch_first=True)
         # Apply the same dim -> 4 * dim -> dim MLP independently to each token.
         self.mlp = nn.Sequential(
             nn.Linear(dim, 4 * dim),
@@ -112,11 +88,14 @@ class DiTBlock(nn.Module):
         bias1, scale1, gate1, bias2, scale2, gate2 = self.modulation(condition)[
             :, None
         ].chunk(6, -1)
-        # Modulate each normalized input by x * (1 + scale) + bias. Multiply
-        # each branch output by its gate channel by channel and add it to the input.
-        tokens = tokens + gate1 * self.attention(
-            self.norm1(tokens) * (1 + scale1) + bias1
+        # Self-attention projects queries, keys, and values from the same
+        # modulated patch tokens (B, N, dim).
+        modulated = self.norm1(tokens) * (1 + scale1) + bias1
+        attended, _ = self.attention(
+            modulated, modulated, modulated, need_weights=False
         )
+        # Gate each branch output channel by channel before adding it to the input.
+        tokens = tokens + gate1 * attended
         return tokens + gate2 * self.mlp(self.norm2(tokens) * (1 + scale2) + bias2)
 
 
