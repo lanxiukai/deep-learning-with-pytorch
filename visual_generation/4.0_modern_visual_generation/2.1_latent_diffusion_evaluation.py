@@ -32,6 +32,7 @@ def main():
         state,
         CHECKPOINT.parent,
         diffusion.sample_ddim,
+        description="LDM (DDIM)",
         full_evaluation=FULL_EVALUATION,
         data_root=DATA_DIR,
         steps=STEPS,

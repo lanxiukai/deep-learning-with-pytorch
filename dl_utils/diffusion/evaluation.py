@@ -347,6 +347,7 @@ def evaluate_latent_samples(
     *,
     full_evaluation=False,
     data_root=None,
+    description=None,
     title=None,
     samples_per_class=8,
     seed=123,
@@ -363,19 +364,37 @@ def evaluate_latent_samples(
         latents = sampler(model, noise, labels=labels, **sampling)
         return codec.decode_latent(latents, latent_scale=state["latent_scale"])
 
-    rows = []
-    for index in range(len(classes)):
-        labels = torch.full((samples_per_class,), index, device=device)
-        # Match the random increments as well as the starting noise across rows.
-        torch.manual_seed(seed + 1)
-        rows.append(decode(noise, labels).cpu())
-    output_dir.mkdir(parents=True, exist_ok=True)
-    save_image_row_grid(rows, classes, output_dir / "samples.png", title=title, dpi=120)
-
+    loader = None
     if full_evaluation:
         loader = make_loader(
             root=evaluation_data_root(state, data_root), split="validation"
         )
+
+    # One step per class and one for the grid. Validation adds batches and scoring.
+    total = len(classes) + 1
+    if loader is not None:
+        total += len(loader) + 1
+    name = description or title or "Generation"
+    with tqdm(total=total, desc=name, unit="step", dynamic_ncols=True) as progress:
+        rows = []
+        for index, class_name in enumerate(classes):
+            progress.set_description(f"{name} | {class_name}")
+            labels = torch.full((samples_per_class,), index, device=device)
+            # Match the random increments as well as the starting noise across rows.
+            torch.manual_seed(seed + 1)
+            rows.append(decode(noise, labels).cpu())
+            progress.update(1)
+
+        progress.set_description(f"{name} | Saving grid")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        save_image_row_grid(
+            rows, classes, output_dir / "samples.png", title=title, dpi=120
+        )
+        progress.update(1)
+        if loader is None:
+            return
+
+        progress.set_description(f"{name} | Validation")
 
         def sample(count, labels):
             return decode(torch.randn(count, *latent_shape, device=device), labels)
@@ -390,6 +409,7 @@ def evaluate_latent_samples(
             output_dir / "evaluation_validation",
             seed=seed,
             num_preview=0,
+            progress=progress,
             conditional=True,
             per_class_metrics=False,
             metadata={"sampler": {"method": method, **sampling}},
