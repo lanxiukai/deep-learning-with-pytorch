@@ -31,18 +31,12 @@ BACKTRACK_STEPS = 10
 BACKTRACK_FACTOR = 0.5  # Fraction of the step retained after rejection, in (0, 1).
 
 
-def main(task=LUNAR_LANDER):
-    torch.set_num_threads(1)
-    with closing(task.env()) as env:
-        return train_trpo(task, env)
-
-
 def train_trpo(task, env):
     torch.manual_seed(task.seed)
     shuffle_rng = np.random.default_rng(task.seed + 3000)
     reset_seeds = count(task.seed * 100_000)
     observation = env.reset(next(reset_seeds))
-    actor, value, optimizers = task.make_networks()
+    actor, critic, optimizers = task.make_networks()
     value_optimizer = optimizers["value"]
 
     milestones = task.milestones
@@ -51,7 +45,7 @@ def train_trpo(task, env):
     training_returns = RolloutEpisodeReturns()
     for rollout in trange(1, task.num_rollouts + 1, desc="TRPO", unit="rollout"):
         observation, batch = collect_policy_rollout(
-            env, observation, actor, value, reset_seeds, task.rollout_steps
+            env, observation, actor, critic, reset_seeds, task.rollout_steps
         )
         training_returns.add(batch)
         states = batch["obs"]
@@ -75,11 +69,11 @@ def train_trpo(task, env):
             order = shuffle_rng.permutation(len(states))
             for start in range(0, len(states), task.minibatch_size):
                 indices = order[start : start + task.minibatch_size]
-                error = value(states[indices]).squeeze(-1) - targets[indices]
+                error = critic(states[indices]).squeeze(-1) - targets[indices]
                 value_loss = 0.5 * error.square().mean()
                 value_optimizer.zero_grad()
                 value_loss.backward()
-                torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
+                torch.nn.utils.clip_grad_norm_(critic.parameters(), 0.5)
                 value_optimizer.step()
 
         if rollout in milestones:
@@ -100,6 +94,12 @@ def train_trpo(task, env):
     )
     print(output)
     return output
+
+
+def main(task=LUNAR_LANDER):
+    torch.set_num_threads(1)
+    with closing(task.env()) as env:
+        return train_trpo(task, env)
 
 
 if __name__ == "__main__":
