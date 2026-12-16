@@ -1,13 +1,14 @@
-"""Evaluation, curves, and CartPole trajectory reporting for deep RL."""
+"""Evaluation, curves and episode trajectories for deep RL."""
 
 import csv
+from contextlib import closing
 from dataclasses import dataclass
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from dl_utils.deep_rl.environments import CartPole, ContinuousCartPole
+from dl_utils.deep_rl.environments import CartPole, ContinuousCartPole, LunarLander
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.filesystem.project_root import infer_project_root
 
@@ -117,7 +118,10 @@ def evaluate_greedy_returns(factory, model, seeds):
     """Evaluate on independent starts and restore the model's training mode."""
     training = model.training
     try:
-        return evaluate_policy(factory, greedy_discrete(model), seeds)["returns"]
+        with closing(factory()) as env:
+            return evaluate_policy(lambda: env, greedy_discrete(model), seeds)[
+                "returns"
+            ]
     finally:
         model.train(training)
 
@@ -178,6 +182,12 @@ def save_cartpole_gif(
         draw.ellipse((x - 4, pivot_y - 4, x + 4, pivot_y + 4), fill="#fac781")
         frames.append(frame.convert("P", palette=Image.Palette.ADAPTIVE))
 
+    _save_episode_gif(frames, gif_path)
+
+
+def _save_episode_gif(frames, gif_path):
+    """Hold the first frame for 1 s and play the remaining frames over 10 s."""
+    count = len(frames) - 1
     # GIF delays use 10 ms ticks. Their sum must stay exact after rounding.
     ticks = np.linspace(0, 1000, count + 1, dtype=int)
     durations = [1000, *(10 * np.diff(ticks)).tolist()]
@@ -330,3 +340,101 @@ def save_recorded_cartpole_trajectory(
         output / "trajectory.gif",
         title=f"{env.env_id}  |  Final {gif_label}",
     )
+
+
+def save_lander_trajectory(output, env, actor, seeds, returns):
+    """Replay the highest-return greedy evaluation seed with RGB rendering."""
+    from PIL import Image
+
+    from dl_utils.plot._backend import pyplot as plt
+
+    seed = int(seeds[int(np.argmax(returns))])
+    greedy = greedy_discrete(actor)
+    actions, scores, frames = [], [0.0], []
+    with closing(LunarLander(env.max_episode_steps, render_mode="rgb_array")) as replay:
+        states = [replay.reset(seed)]
+        # Bound the number of buffered frames even for time-limit episodes.
+        stride = (replay.max_episode_steps + 249) // 250
+
+        def capture():
+            frame = Image.fromarray(replay.render())
+            frames.append(frame.convert("P", palette=Image.Palette.ADAPTIVE))
+
+        capture()
+        while True:
+            action = greedy(states[-1])
+            state, reward, terminated, truncated, _ = replay.step(action)
+            states.append(state)
+            actions.append(action)
+            scores.append(scores[-1] + float(reward))
+            if len(actions) % stride == 0 or terminated or truncated:
+                capture()
+            if terminated or truncated:
+                break
+
+    time = np.arange(len(states)) * env.time_step
+    with (output / "trajectory.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            (
+                "seed",
+                "step",
+                "time_s",
+                "x",
+                "y",
+                "vx",
+                "vy",
+                "angle_rad",
+                "angular_velocity",
+                "left_contact",
+                "right_contact",
+                "action",
+                "cumulative_return",
+                "terminated",
+                "truncated",
+            )
+        )
+        for k, state in enumerate(states):
+            last = k == len(actions)
+            writer.writerow(
+                (
+                    seed,
+                    k,
+                    time[k],
+                    *state,
+                    None if last else actions[k],
+                    scores[k],
+                    last and terminated,
+                    last and truncated,
+                )
+            )
+
+    # LunarLander reports scaled coordinates and velocities in observation units.
+    fig, axes = plt.subplots(6, sharex=True, figsize=(9, 9), layout="constrained")
+    observations = np.asarray(states)
+    for i, (ylabel, labels) in enumerate(
+        (
+            ("Position", ("x", "y")),
+            ("Velocity", ("vx", "vy")),
+            ("Rotation", ("Angle (rad)", "Scaled angular velocity")),
+            ("Leg contact", ("Left", "Right")),
+        )
+    ):
+        axes[i].plot(time, observations[:, 2 * i : 2 * i + 2], label=labels)
+        axes[i].set_ylabel(ylabel)
+        axes[i].legend(loc="upper right", ncols=2)
+    axes[4].stairs(actions, time, baseline=None)
+    axes[4].set(
+        yticks=range(4), yticklabels=["Off", "Left", "Main", "Right"], ylabel="Engine"
+    )
+    axes[5].plot(time, scores)
+    axes[5].set(ylabel="Return", xlabel="Simulation time (s)", xlim=(0, time[-1]))
+    for axis in axes:
+        axis.grid(alpha=0.25)
+    fig.suptitle(
+        f"{env.env_id} · Best of {len(returns)} final greedy episodes\n"
+        f"Evaluation seed {seed} · Return {scores[-1]:.2f}"
+    )
+    fig.savefig(output / "trajectory.png", dpi=160)
+    plt.close(fig)
+    _save_episode_gif(frames, output / "trajectory.gif")

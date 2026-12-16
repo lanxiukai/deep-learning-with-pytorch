@@ -1,20 +1,81 @@
-"""Training and reporting helpers for CartPole policy experiments."""
+"""Training and reporting helpers for discrete policy experiments."""
 
+import argparse
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 
 import torch
 from tqdm import trange
 
-from dl_utils.deep_rl.environments import CartPole
+from dl_utils.deep_rl.environments import CartPole, LunarLander
 from dl_utils.deep_rl.experiment_support import (
     evaluate_greedy_returns,
     reset_experiment_dir,
     save_cartpole_trajectory,
     save_experiment_curve,
+    save_lander_trajectory,
     save_policy_losses,
 )
 from dl_utils.deep_rl.networks import CategoricalActor, ValueNetwork
+
+
+@dataclass(frozen=True)
+class RolloutTask:
+    """Matched network, rollout and evaluation settings for TRPO and PPO."""
+
+    env: type[LunarLander | CartPole]
+    num_rollouts: int
+    rollout_steps: int
+    epochs: int
+    gamma: float
+    evaluation_interval: int
+    seed: int = 7
+    hidden_dim: int = 64
+    trace_decay: float = 0.95
+    minibatch_size: int = 64
+    value_lr: float = 1e-3
+    evaluation_seeds: range = range(900_000, 900_100)
+
+    @property
+    def milestones(self):
+        return [
+            *range(0, self.num_rollouts, self.evaluation_interval),
+            self.num_rollouts,
+        ]
+
+    def make_networks(self, *, actor_lr=None):
+        return make_policy_networks(self.env, self.hidden_dim, actor_lr, self.value_lr)
+
+
+LUNAR_LANDER = RolloutTask(
+    LunarLander,
+    num_rollouts=200,
+    rollout_steps=1024,
+    epochs=8,
+    gamma=0.99,
+    evaluation_interval=40,
+)
+CARTPOLE = RolloutTask(
+    CartPole,
+    num_rollouts=40,
+    rollout_steps=256,
+    epochs=4,
+    gamma=0.98,
+    evaluation_interval=5,
+)
+
+
+def parse_rollout_task():
+    parser = argparse.ArgumentParser(
+        description="Train a discrete policy on LunarLander-v3."
+    )
+    parser.add_argument(
+        "--cartpole",
+        action="store_true",
+        help="Run the smaller CartPole-v1 experiment.",
+    )
+    return CARTPOLE if parser.parse_args().cartpole else LUNAR_LANDER
 
 
 class RolloutEpisodeReturns:
@@ -57,12 +118,16 @@ def save_policy_results(
     """Save update losses and the best final greedy episode for one method."""
     output.mkdir(parents=True, exist_ok=True)
     save_policy_losses(output, actor_losses, value_losses, title=label)
-    save_cartpole_trajectory(output, env, actor, evaluation_seeds, returns)
-    full_scores = (returns == env.max_episode_steps).sum()
-    print(
-        f"{label}: final greedy mean return {returns.mean():.2f}, "
-        f"{full_scores}/{len(returns)} episodes scored {env.max_episode_steps}."
-    )
+    if isinstance(env, LunarLander):
+        save_lander_trajectory(output, env, actor, evaluation_seeds, returns)
+        summary = f"best {returns.max():.2f}"
+    else:
+        save_cartpole_trajectory(output, env, actor, evaluation_seeds, returns)
+        full_scores = (returns == env.max_episode_steps).sum()
+        summary = (
+            f"{full_scores}/{len(returns)} episodes scored {env.max_episode_steps}"
+        )
+    print(f"{label}: final greedy mean return {returns.mean():.2f}, {summary}.")
 
 
 def make_symmetric_cartpole_actor(hidden_dim):
@@ -76,18 +141,18 @@ def make_symmetric_cartpole_actor(hidden_dim):
     )
 
 
-def make_policy_networks(hidden_dim, actor_lr, value_lr, *, symmetric_actor=False):
-    if symmetric_actor:
+def make_policy_networks(
+    env: type[LunarLander | CartPole], hidden_dim, actor_lr, value_lr
+):
+    """Build separate networks. TRPO updates its actor by line search."""
+    if issubclass(env, CartPole):
         actor = make_symmetric_cartpole_actor(hidden_dim)
     else:
-        actor = CategoricalActor(
-            CartPole.observation_dim, CartPole.num_actions, hidden_dim
-        )
-    value = ValueNetwork(CartPole.observation_dim, hidden_dim)
-    optimizers = {
-        "actor": torch.optim.Adam(actor.parameters(), lr=actor_lr),
-        "value": torch.optim.Adam(value.parameters(), lr=value_lr),
-    }
+        actor = CategoricalActor(env.observation_dim, env.num_actions, hidden_dim)
+    value = ValueNetwork(env.observation_dim, hidden_dim)
+    optimizers = {"value": torch.optim.Adam(value.parameters(), lr=value_lr)}
+    if actor_lr is not None:
+        optimizers["actor"] = torch.optim.Adam(actor.parameters(), lr=actor_lr)
     return actor, value, optimizers
 
 

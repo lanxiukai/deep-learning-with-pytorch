@@ -25,7 +25,7 @@ EVALUATION_SEEDS = range(900_000, 900_100)
 
 def make_trainer(*, rollout_steps):
     actor, value, optimizers = make_policy_networks(
-        HIDDEN_DIM, ACTOR_LR, VALUE_LR, symmetric_actor=True
+        CartPole, HIDDEN_DIM, ACTOR_LR, VALUE_LR
     )
     return actor, partial(
         train_actor_critic_episode,

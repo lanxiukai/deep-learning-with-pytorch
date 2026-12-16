@@ -1,9 +1,49 @@
-"""Cart-pole dynamics with discrete or continuously adjustable horizontal force."""
+"""CartPole dynamics and a discrete Gymnasium LunarLander adapter."""
 
 from math import isfinite, pi
 from numbers import Integral, Real
 
 import numpy as np
+
+
+class LunarLander:
+    """Expose LunarLander-v3 through the same reset and step interface as CartPole."""
+
+    env_id = "LunarLander-v3"
+    observation_dim = 8
+    num_actions = 4
+    default_max_episode_steps = 1000
+
+    def __init__(
+        self, max_episode_steps=default_max_episode_steps, *, render_mode=None
+    ):
+        # Keep the Box2D dependency optional for the other experiments.
+        try:
+            import gymnasium as gym
+        except ModuleNotFoundError as error:
+            error.add_note(
+                "Install LunarLander with uv sync --locked --extra lander --inexact"
+            )
+            raise
+
+        self.env = gym.make(
+            self.env_id, max_episode_steps=max_episode_steps, render_mode=render_mode
+        )
+        self.max_episode_steps = max_episode_steps
+        self.time_step = 1 / self.env.metadata["render_fps"]
+
+    def reset(self, seed=None):
+        observation, _ = self.env.reset(seed=seed)
+        return observation
+
+    def step(self, action):
+        return self.env.step(action)
+
+    def render(self):
+        return np.asarray(self.env.render())
+
+    def close(self):
+        self.env.close()
 
 
 class _CartPoleDynamics:
@@ -37,6 +77,9 @@ class _CartPoleDynamics:
         self._state = self._rng.uniform(-0.05, 0.05, size=self.observation_dim)
         self._steps = 0
         return self._state.astype(np.float32)
+
+    def close(self):
+        self._state = None
 
     @classmethod
     def _integrate_force(cls, state, force, *, pole_accel_noise=0.0):
