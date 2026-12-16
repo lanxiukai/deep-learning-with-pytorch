@@ -63,7 +63,7 @@ def train_ppo(task, env, variant, output):
     shuffle_rng = np.random.default_rng(task.seed + 3000)
     reset_seeds = count(task.seed * 100_000)
     obs = env.reset(next(reset_seeds))
-    actor, value, optimizers = task.make_networks(actor_lr=ACTOR_LR)
+    actor, critic, optimizers = task.make_networks(actor_lr=ACTOR_LR)
 
     label = VARIANTS[variant]
     milestones = task.milestones
@@ -75,13 +75,13 @@ def train_ppo(task, env, variant, output):
     penalty_history = []
     for rollout in trange(1, task.num_rollouts + 1, desc=label, unit="rollout"):
         obs, batch = collect_policy_rollout(
-            env, obs, actor, value, reset_seeds, task.rollout_steps
+            env, obs, actor, critic, reset_seeds, task.rollout_steps
         )
         episode_returns.add(batch)
         mean_kl = update_ppo_rollout(
             batch,
             actor,
-            value,
+            critic,
             optimizers,
             shuffle_rng,
             variant=variant,

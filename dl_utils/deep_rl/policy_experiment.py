@@ -172,11 +172,11 @@ def make_policy_networks(
         actor = make_symmetric_cartpole_actor(hidden_dim)
     else:
         actor = CategoricalActor(env.observation_dim, env.num_actions, hidden_dim)
-    value = ValueNetwork(env.observation_dim, hidden_dim)
-    optimizers = {"value": torch.optim.Adam(value.parameters(), lr=value_lr)}
+    critic = ValueNetwork(env.observation_dim, hidden_dim)
+    optimizers = {"critic": torch.optim.Adam(critic.parameters(), lr=value_lr)}
     if actor_lr is not None:
         optimizers["actor"] = torch.optim.Adam(actor.parameters(), lr=actor_lr)
-    return actor, value, optimizers
+    return actor, critic, optimizers
 
 
 def run_policy_experiment(

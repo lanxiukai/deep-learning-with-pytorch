@@ -132,6 +132,7 @@ def collect_fragment(env, observation, actor, max_steps):
 @torch.no_grad()
 def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_steps):
     """Keep the environment across rollouts, resetting only at episode boundaries."""
+    critic = value
     transitions = []
     for _ in range(rollout_steps):
         tensor_obs = torch.as_tensor(observation)[None]
@@ -147,8 +148,8 @@ def collect_policy_rollout(env, observation, actor, value, reset_seeds, rollout_
                 "terminated": terminated,
                 "truncated": truncated,
                 "old_log_prob": distribution.log_prob(sampled).item(),
-                "old_value": value(tensor_obs).item(),
-                "next_value": value(torch.as_tensor(next_obs)[None]).item(),
+                "old_value": critic(tensor_obs).item(),
+                "next_value": critic(torch.as_tensor(next_obs)[None]).item(),
             }
         )
         observation = (

@@ -67,11 +67,13 @@ def update_ppo_rollout(
 
     Return the final full-batch KL for adapting PPO-Penalty.
     """
+    critic = value
+
     # The rollout has T observations (T, D) and T sampled actions (T,).
     states, actions = batch["obs"], batch["actions"]
     old_log_prob = batch["old_log_prob"].detach()
     # Standardize the actor's advantages and keep the critic targets in reward units.
-    advantage, returns = rollout_advantages(batch, gamma, trace_decay)
+    advantage, targets = rollout_advantages(batch, gamma, trace_decay)
 
     # The ratio uses the sampled-action log probabilities (T,). Save the full
     # old logits (T, A) before any updates when the penalty or diagnostics need KL.
@@ -105,7 +107,7 @@ def update_ppo_rollout(
             actor_loss = -surrogate.mean() - entropy_coefficient * entropy
 
             # Regress the (B,) critic predictions against the fixed GAE targets.
-            value_error = value(states[indices]).squeeze(-1) - returns[indices]
+            value_error = critic(states[indices]).squeeze(-1) - targets[indices]
             value_loss = 0.5 * value_error.square().mean()
 
             optimizers["actor"].zero_grad()
@@ -113,10 +115,10 @@ def update_ppo_rollout(
             torch.nn.utils.clip_grad_norm_(actor.parameters(), 0.5)
             optimizers["actor"].step()
 
-            optimizers["value"].zero_grad()
+            optimizers["critic"].zero_grad()
             value_loss.backward()
-            torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
-            optimizers["value"].step()
+            torch.nn.utils.clip_grad_norm_(critic.parameters(), 0.5)
+            optimizers["critic"].step()
 
         # Measure full-rollout KL for requested diagnostics after each epoch.
         # The penalty update also needs this value after the final epoch.

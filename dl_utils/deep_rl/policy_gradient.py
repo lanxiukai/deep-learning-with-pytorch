@@ -33,6 +33,7 @@ def train_actor_critic_episode(
     states target horizons of 5, 4, 3, 2, and 1 steps. The tail value is zero
     at termination and the critic's estimate at any other fragment boundary.
     """
+    critic = value
     observation = env.reset(seed)
     length, score = 0, 0.0
     actor_losses, value_losses = [], []
@@ -42,12 +43,12 @@ def train_actor_critic_episode(
         )
         with torch.no_grad():
             tail = (
-                0.0 if terminated else value(torch.as_tensor(observation)[None]).item()
+                0.0 if terminated else critic(torch.as_tensor(observation)[None]).item()
             )
         returns = discounted_returns(rewards, gamma, tail_value=tail)
         batch = torch.as_tensor(np.asarray(states))
         targets = torch.as_tensor(returns, dtype=torch.float32)
-        advantage = targets - value(batch).squeeze(-1)
+        advantage = targets - critic(batch).squeeze(-1)
         log_prob = actor.distribution(batch).log_prob(torch.as_tensor(actions))
         actor_loss = -(advantage.detach() * log_prob).mean()
         value_loss = 0.5 * advantage.square().mean()
@@ -56,10 +57,10 @@ def train_actor_critic_episode(
         actor_loss.backward()
         torch.nn.utils.clip_grad_norm_(actor.parameters(), 5.0)
         optimizers["actor"].step()
-        optimizers["value"].zero_grad()
+        optimizers["critic"].zero_grad()
         value_loss.backward()
-        torch.nn.utils.clip_grad_norm_(value.parameters(), 5.0)
-        optimizers["value"].step()
+        torch.nn.utils.clip_grad_norm_(critic.parameters(), 5.0)
+        optimizers["critic"].step()
 
         actor_losses.append(actor_loss.item())
         value_losses.append(value_loss.item())

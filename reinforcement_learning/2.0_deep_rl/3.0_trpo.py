@@ -37,7 +37,7 @@ def train_trpo(task, env):
     reset_seeds = count(task.seed * 100_000)
     observation = env.reset(next(reset_seeds))
     actor, critic, optimizers = task.make_networks()
-    value_optimizer = optimizers["value"]
+    value_optimizer = optimizers["critic"]
 
     milestones = task.milestones
     returns = evaluate_greedy_returns(task.env, actor, task.seeds_for(0))
