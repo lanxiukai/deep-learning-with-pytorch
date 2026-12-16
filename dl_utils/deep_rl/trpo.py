@@ -21,16 +21,17 @@ def _conjugate_gradient(matvec, rhs, steps):
         if not 0 < curvature < torch.inf:
             return None
         # Take a CG step and reuse M @ direction to update the residual.
-        step = residual_squared / curvature
-        solution = solution + step * direction
-        residual = residual - step * product
+        alpha = residual_squared / curvature
+        solution = solution + alpha * direction
+        residual = residual - alpha * product
         next_residual_squared = residual.dot(residual)
         if not torch.isfinite(next_residual_squared):
             return None
         if next_residual_squared <= tolerance_squared:
             break
         # Mix the residual with the prior direction to keep the directions conjugate.
-        direction = residual + (next_residual_squared / residual_squared) * direction
+        beta = next_residual_squared / residual_squared
+        direction = residual + beta * direction
         residual_squared = next_residual_squared
     return solution
 
@@ -60,10 +61,14 @@ def update_trpo_policy(
     if not parameters:
         return None
 
-    # Use the frozen old distribution (T, A) over all A actions for mean KL.
+    # Convert logits to differentiable log probabilities (T, A) over A actions.
     log_probs = actor(observations).log_softmax(dim=-1)
+    # Freeze the full sampling distribution (T, A) as the old-policy KL reference.
     old_log_probs = log_probs.detach()
     old_probs = old_log_probs.exp()
+    # The rollout log probabilities (T,) cover the sampled action at each step.
+    # Each old_log_prob[t] corresponds to old_log_probs[t, actions[t]].
+    # Detach them and the (T,) advantages to fix the inputs to the surrogate.
     old_log_prob = old_log_prob.detach()
     advantages = advantages.detach()
 
