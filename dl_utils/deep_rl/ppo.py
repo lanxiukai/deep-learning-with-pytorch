@@ -65,16 +65,15 @@ def update_ppo_rollout(
 ):
     """Keep the sampling policy, GAE labels and beta fixed across all epochs.
 
-    Return minibatch losses and the final mean KL when measured.
+    Return the final full-batch KL for adapting PPO-Penalty.
     """
     states, actions = batch["obs"], batch["actions"]
     old_log_prob = batch["old_log_prob"].detach()
     advantage, returns = rollout_advantages(batch, gamma, trace_decay)
     # The ratio uses just the sampled action. KL needs every action at each state.
+    needs_kl = variant == "ppo_penalty" or epoch_diagnostics is not None
     with torch.no_grad():
-        old_logits = actor(states)
-
-    actor_losses, value_losses = [], []
+        old_logits = actor(states) if needs_kl else None
     mean_kl = None
     for epoch in range(1, epochs + 1):
         order = shuffle_rng.permutation(len(states))
@@ -83,7 +82,7 @@ def update_ppo_rollout(
             distribution = actor.distribution(states[indices])
             log_prob = distribution.log_prob(actions[indices])
             old_logp, adv = old_log_prob[indices], advantage[indices]
-            if variant == "ppo_penalty":
+            if variant == "ppo_penalty" and old_logits is not None:
                 old_policy = Categorical(logits=old_logits[indices])
                 kl = kl_divergence(old_policy, distribution)
                 surrogate = ppo_penalty_objective(log_prob, old_logp, adv, kl, beta)
@@ -106,8 +105,6 @@ def update_ppo_rollout(
             value_loss.backward()
             torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
             optimizers["value"].step()
-            actor_losses.append(actor_loss.item())
-            value_losses.append(value_loss.item())
 
         # For adaptation use one full-batch KL after the last optimizer step.
         adapt_penalty = variant == "ppo_penalty" and epoch == epochs
@@ -120,4 +117,4 @@ def update_ppo_rollout(
                     ratio = (current.log_prob(actions) - old_log_prob).exp()
                     outside = (ratio < 1 - clip_ratio) | (ratio > 1 + clip_ratio)
                     epoch_diagnostics.append((outside.float().mean().item(), mean_kl))
-    return actor_losses, value_losses, mean_kl
+    return mean_kl

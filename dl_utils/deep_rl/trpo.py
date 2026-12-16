@@ -10,13 +10,13 @@ def _conjugate_gradient(matvec, rhs, steps):
     solution = torch.zeros_like(rhs)
     residual = direction = rhs
     residual_squared = residual.dot(residual)
-    if not torch.isfinite(residual_squared) or residual_squared <= tolerance_squared:
+    if not tolerance_squared < residual_squared < torch.inf:
         return None
 
     for _ in range(steps):
         product = matvec(direction)
         curvature = direction.dot(product)
-        if not torch.isfinite(curvature) or curvature <= 0:
+        if not 0 < curvature < torch.inf:
             return None
         step = residual_squared / curvature
         solution = solution + step * direction
@@ -29,13 +29,6 @@ def _conjugate_gradient(matvec, rhs, steps):
         direction = residual + (next_residual_squared / residual_squared) * direction
         residual_squared = next_residual_squared
     return solution
-
-
-def trpo_surrogate(log_probs, actions, old_log_prob, advantages):
-    """Return the mean importance-weighted advantage of the sampled actions."""
-    action_log_prob = log_probs.gather(-1, actions[:, None]).squeeze(-1)
-    ratio = (action_log_prob - old_log_prob.detach()).exp()
-    return (ratio * advantages.detach()).mean()
 
 
 def update_trpo_policy(
@@ -55,12 +48,8 @@ def update_trpo_policy(
     Call with the actor that sampled the fresh rollout so its current logits
     give the old distribution for all actions.
     """
-    if (
-        actions.ndim != 1
-        or actions.shape != old_log_prob.shape
-        or actions.shape != advantages.shape
-        or len(actions) != len(observations)
-    ):
+    expected = (len(observations),)
+    if any(x.shape != expected for x in (actions, old_log_prob, advantages)):
         raise ValueError(
             "Expected one action, old log probability and advantage per observation."
         )
@@ -73,13 +62,18 @@ def update_trpo_policy(
     log_probs = actor(observations).log_softmax(dim=-1)
     old_log_probs = log_probs.detach()
     old_probs = old_log_probs.exp()
+    old_log_prob = old_log_prob.detach()
+    advantages = advantages.detach()
+
+    def surrogate(log_probs):
+        sampled = log_probs.gather(-1, actions[:, None]).squeeze(-1)
+        ratio = (sampled - old_log_prob).exp()
+        return (ratio * advantages).mean()
 
     def mean_kl(log_probs):
         return (old_probs * (old_log_probs - log_probs)).sum(dim=-1).mean()
 
-    old_surrogate = trpo_surrogate(log_probs, actions, old_log_prob, advantages)
-    if not torch.isfinite(old_surrogate):
-        return None
+    old_surrogate = surrogate(log_probs)
     gradient = parameters_to_vector(
         torch.autograd.grad(old_surrogate, parameters, retain_graph=True)
     )
@@ -99,16 +93,9 @@ def update_trpo_policy(
         return None
     curvature = direction.dot(damped_fisher_product(direction))
     slope = gradient.dot(direction)
-    if (
-        not torch.isfinite(curvature)
-        or curvature <= 0
-        or not torch.isfinite(slope)
-        or slope <= 0
-    ):
+    if not (0 < curvature < torch.inf and 0 < slope < torch.inf):
         return None
     step = direction * (2 * max_kl / curvature).sqrt()
-    if not torch.isfinite(step).all():
-        return None
 
     with torch.no_grad():
         old_parameters = parameters_to_vector(parameters)
@@ -126,17 +113,9 @@ def update_trpo_policy(
                     continue
                 copy_parameters(candidate)
                 candidate_log_probs = actor(observations).log_softmax(dim=-1)
-                candidate_surrogate = trpo_surrogate(
-                    candidate_log_probs, actions, old_log_prob, advantages
-                )
-                gain = candidate_surrogate - old_surrogate
+                gain = surrogate(candidate_log_probs) - old_surrogate
                 kl = mean_kl(candidate_log_probs)
-                if (
-                    torch.isfinite(gain)
-                    and gain > 0
-                    and torch.isfinite(kl)
-                    and kl <= max_kl
-                ):
+                if 0 < gain < torch.inf and torch.isfinite(kl) and kl <= max_kl:
                     accepted = True
                     return max(kl.item(), 0.0)
         finally:

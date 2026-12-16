@@ -46,6 +46,12 @@ class RolloutTask:
             self.num_rollouts,
         ]
 
+    def seeds_for(self, rollout):
+        """Use 20 fixed starts for progress checks and the full set at the end."""
+        if rollout == self.num_rollouts:
+            return self.evaluation_seeds
+        return self.evaluation_seeds[:20]
+
     def make_networks(self, *, actor_lr=None):
         return make_policy_networks(self.env, self.hidden_dim, actor_lr, self.value_lr)
 
@@ -118,12 +124,23 @@ def save_training_returns(output, returns, *, title):
     )
 
 
-def save_policy_results(
-    output, env, actor, evaluation_seeds, returns, actor_losses, value_losses, *, label
-):
-    """Save update losses and the best final greedy episode for one method."""
+def save_rollout_curves(output, task, scores, training_returns, *, title):
+    """Compare greedy returns by interaction budget and sampled returns by episode."""
+    save_experiment_curve(
+        output,
+        "evaluation",
+        [n * task.rollout_steps for n in task.milestones],
+        scores,
+        xlabel="Training environment steps",
+        ylabel="Mean greedy episode return",
+        title=title,
+    )
+    save_training_returns(output, training_returns, title=title)
+
+
+def save_greedy_episode(output, env, actor, evaluation_seeds, returns, *, label):
+    """Replay the best episode from the final evaluation."""
     output.mkdir(parents=True, exist_ok=True)
-    save_policy_losses(output, actor_losses, value_losses, title=label)
     if isinstance(env, LunarLander):
         save_lander_trajectory(output, env, actor, evaluation_seeds, returns)
         summary = f"best {returns.max():.2f}"
@@ -199,15 +216,9 @@ def run_policy_experiment(
             if episode in milestones:
                 returns = evaluate_greedy_returns(factory, actor, evaluation_seeds)
                 scores[name].append(float(returns.mean()))
-        save_policy_results(
-            output / name,
-            factory(),
-            actor,
-            evaluation_seeds,
-            returns,
-            actor_losses,
-            value_losses,
-            label=name,
+        save_policy_losses(output / name, actor_losses, value_losses, title=name)
+        save_greedy_episode(
+            output / name, factory(), actor, evaluation_seeds, returns, label=name
         )
     save_experiment_curve(
         output,

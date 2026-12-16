@@ -15,14 +15,13 @@ from tqdm import trange
 from dl_utils.deep_rl.experiment_support import (
     evaluate_greedy_returns,
     reset_experiment_dir,
-    save_experiment_curve,
 )
 from dl_utils.deep_rl.policy_experiment import (
     LUNAR_LANDER,
     RolloutEpisodeReturns,
     parse_rollout_task,
-    save_policy_results,
-    save_training_returns,
+    save_greedy_episode,
+    save_rollout_curves,
 )
 from dl_utils.deep_rl.ppo import adapt_kl_penalty, kl_target_band, update_ppo_rollout
 from dl_utils.deep_rl.sampling import collect_policy_rollout
@@ -54,16 +53,7 @@ def main(task=LUNAR_LANDER):
             )
     title = f"{task.env.env_id} · PPO and the unclipped baseline"
     save_update_diagnostics(output, task, diagnostics)
-    save_experiment_curve(
-        output,
-        "evaluation",
-        [n * task.rollout_steps for n in task.milestones],
-        scores,
-        xlabel="Training environment steps",
-        ylabel="Mean greedy episode return",
-        title=title,
-    )
-    save_training_returns(output, training_returns, title=title)
+    save_rollout_curves(output, task, scores, training_returns, title=title)
     print(output)
     return output
 
@@ -77,11 +67,10 @@ def train_ppo(task, env, variant, output):
 
     label = VARIANTS[variant]
     milestones = task.milestones
-    returns = evaluate_greedy_returns(task.env, actor, task.evaluation_seeds)
+    returns = evaluate_greedy_returns(task.env, actor, task.seeds_for(0))
     scores = [float(returns.mean())]
     diagnostics = [(0.0, 0.0)]
     episode_returns = RolloutEpisodeReturns()
-    actor_losses, value_losses = [], []
     beta = INITIAL_BETA
     penalty_history = []
     for rollout in trange(1, task.num_rollouts + 1, desc=label, unit="rollout"):
@@ -89,7 +78,7 @@ def train_ppo(task, env, variant, output):
             env, obs, actor, value, reset_seeds, task.rollout_steps
         )
         episode_returns.add(batch)
-        actor_batch, value_batch, mean_kl = update_ppo_rollout(
+        mean_kl = update_ppo_rollout(
             batch,
             actor,
             value,
@@ -108,21 +97,10 @@ def train_ppo(task, env, variant, output):
         if variant == "ppo_penalty":
             penalty_history.append((beta, mean_kl))
             beta = adapt_kl_penalty(beta, mean_kl, task.ppo_target_kl)
-        actor_losses.extend(actor_batch)
-        value_losses.extend(value_batch)
         if rollout in milestones:
-            returns = evaluate_greedy_returns(task.env, actor, task.evaluation_seeds)
+            returns = evaluate_greedy_returns(task.env, actor, task.seeds_for(rollout))
             scores.append(float(returns.mean()))
-    save_policy_results(
-        output,
-        env,
-        actor,
-        task.evaluation_seeds,
-        returns,
-        actor_losses,
-        value_losses,
-        label=label,
-    )
+    save_greedy_episode(output, env, actor, task.evaluation_seeds, returns, label=label)
     if penalty_history:
         save_penalty_diagnostics(output, penalty_history, task.ppo_target_kl)
     return scores, episode_returns.completed, diagnostics
