@@ -30,6 +30,8 @@ class RolloutTask:
     epochs: int
     gamma: float
     evaluation_interval: int
+    ppo_target_kl: float
+    ppo_clip_ratio: float
     seed: int = 7
     hidden_dim: int = 64
     trace_decay: float = 0.95
@@ -55,6 +57,8 @@ LUNAR_LANDER = RolloutTask(
     epochs=8,
     gamma=0.99,
     evaluation_interval=40,
+    ppo_target_kl=0.006,
+    ppo_clip_ratio=0.1,
 )
 CARTPOLE = RolloutTask(
     CartPole,
@@ -63,6 +67,8 @@ CARTPOLE = RolloutTask(
     epochs=4,
     gamma=0.98,
     evaluation_interval=5,
+    ppo_target_kl=0.003,
+    ppo_clip_ratio=0.2,
 )
 
 

@@ -30,8 +30,6 @@ from dl_utils.filesystem.project_root import infer_project_root
 
 OUTPUT_DIR = infer_project_root() / "output/rl/deep_rl/ppo"
 INITIAL_BETA = 1.0
-TARGET_KL = 0.003
-CLIP_RATIO = 0.2
 ACTOR_LR = 3e-4
 ENTROPY_COEFFICIENT = 0.005
 VARIANTS = {
@@ -99,7 +97,7 @@ def train_ppo(task, env, variant, output):
             shuffle_rng,
             variant=variant,
             beta=beta,
-            clip_ratio=CLIP_RATIO,
+            clip_ratio=task.ppo_clip_ratio,
             entropy_coefficient=ENTROPY_COEFFICIENT,
             epochs=task.epochs,
             gamma=task.gamma,
@@ -109,7 +107,7 @@ def train_ppo(task, env, variant, output):
         )
         if variant == "ppo_penalty":
             penalty_history.append((beta, mean_kl))
-            beta = adapt_kl_penalty(beta, mean_kl, TARGET_KL)
+            beta = adapt_kl_penalty(beta, mean_kl, task.ppo_target_kl)
         actor_losses.extend(actor_batch)
         value_losses.extend(value_batch)
         if rollout in milestones:
@@ -126,11 +124,11 @@ def train_ppo(task, env, variant, output):
         label=label,
     )
     if penalty_history:
-        save_penalty_diagnostics(output, penalty_history)
+        save_penalty_diagnostics(output, penalty_history, task.ppo_target_kl)
     return scores, episode_returns.completed, diagnostics
 
 
-def save_penalty_diagnostics(output, history):
+def save_penalty_diagnostics(output, history, target_kl):
     """Pair the beta used during each rollout update with its resulting KL."""
     from dl_utils.plot._backend import pyplot as plt
 
@@ -138,7 +136,7 @@ def save_penalty_diagnostics(output, history):
         writer = csv.writer(stream)
         writer.writerow(("rollout", "beta", "mean_kl_old_new", "target_kl"))
         writer.writerows(
-            (i, beta, kl, TARGET_KL) for i, (beta, kl) in enumerate(history, 1)
+            (i, beta, kl, target_kl) for i, (beta, kl) in enumerate(history, 1)
         )
     rollouts = range(1, len(history) + 1)
     betas, divergences = zip(*history, strict=True)
@@ -146,7 +144,7 @@ def save_penalty_diagnostics(output, history):
         2, 1, figsize=(8, 5), sharex=True, layout="constrained"
     )
     kl_ax.plot(rollouts, divergences, ".-")
-    for limit in kl_target_band(TARGET_KL):
+    for limit in kl_target_band(target_kl):
         kl_ax.axhline(limit, color="tab:orange", linestyle="--")
     kl_ax.set(ylabel="Mean KL(old || new) [nats]", ylim=(0, None))
     beta_ax.plot(rollouts, betas, ".-")
@@ -174,7 +172,8 @@ def save_update_diagnostics(output, task, histories):
             writer.writerows(
                 (label, i, fraction, kl) for i, (fraction, kl) in enumerate(history)
             )
-    ratio_ax.set_ylabel(f"Fraction outside [{1 - CLIP_RATIO:g}, {1 + CLIP_RATIO:g}]")
+    epsilon = task.ppo_clip_ratio
+    ratio_ax.set_ylabel(f"Fraction outside [{1 - epsilon:g}, {1 + epsilon:g}]")
     kl_ax.set_ylabel("Mean KL(old || new) [nats]")
     for ax in (ratio_ax, kl_ax):
         ax.set(
