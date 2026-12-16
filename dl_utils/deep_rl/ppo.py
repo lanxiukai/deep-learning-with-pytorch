@@ -6,21 +6,17 @@ from torch.distributions import Categorical, kl_divergence
 from dl_utils.deep_rl.gae import rollout_advantages
 
 
-def _policy_ratio(log_prob, old_log_prob, advantage):
-    if log_prob.shape != old_log_prob.shape or log_prob.shape != advantage.shape:
-        raise ValueError("Log probabilities and advantages must have identical shapes.")
+def _policy_ratio(log_prob, old_log_prob):
     return (log_prob - old_log_prob.detach()).exp()
 
 
 def ppo_unclipped_objective(log_prob, old_log_prob, advantage):
     """Per-step surrogate shared by the penalty and baseline updates."""
-    return _policy_ratio(log_prob, old_log_prob, advantage) * advantage.detach()
+    return _policy_ratio(log_prob, old_log_prob) * advantage.detach()
 
 
 def ppo_penalty_objective(log_prob, old_log_prob, advantage, kl, beta):
     """Subtract the full action-distribution KL at each sampled state."""
-    if kl.shape != log_prob.shape:
-        raise ValueError("Expected one KL divergence per sampled action.")
     return ppo_unclipped_objective(log_prob, old_log_prob, advantage) - beta * kl
 
 
@@ -40,7 +36,7 @@ def adapt_kl_penalty(beta, mean_kl, target_kl):
 
 
 def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
-    ratio = _policy_ratio(log_prob, old_log_prob, advantage)
+    ratio = _policy_ratio(log_prob, old_log_prob)
     clipped = ratio.clamp(1 - clip_ratio, 1 + clip_ratio)
     advantage = advantage.detach()
     return torch.minimum(ratio * advantage, clipped * advantage)
@@ -88,10 +84,8 @@ def update_ppo_rollout(
                 surrogate = ppo_penalty_objective(log_prob, old_logp, adv, kl, beta)
             elif variant == "ppo_clip":
                 surrogate = ppo_clipped_objective(log_prob, old_logp, adv, clip_ratio)
-            elif variant == "unclipped_ratio":
-                surrogate = ppo_unclipped_objective(log_prob, old_logp, adv)
             else:
-                raise ValueError(f"Unknown PPO variant {variant!r}")
+                surrogate = ppo_unclipped_objective(log_prob, old_logp, adv)
 
             entropy = distribution.entropy().mean()
             actor_loss = -surrogate.mean() - entropy_coefficient * entropy
