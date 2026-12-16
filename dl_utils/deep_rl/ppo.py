@@ -7,6 +7,7 @@ from dl_utils.deep_rl.gae import rollout_advantages
 
 
 def _policy_ratio(log_prob, old_log_prob):
+    # The log-probability difference gives the new-to-old log ratio.
     return (log_prob - old_log_prob.detach()).exp()
 
 
@@ -28,6 +29,7 @@ def kl_target_band(target_kl):
 def adapt_kl_penalty(beta, mean_kl, target_kl):
     """Choose the next rollout's coefficient from the final full-batch KL."""
     lower, upper = kl_target_band(target_kl)
+    # A larger policy change calls for a stronger penalty on the next rollout.
     if mean_kl < lower:
         return beta / 2
     if mean_kl > upper:
@@ -39,6 +41,8 @@ def ppo_clipped_objective(log_prob, old_log_prob, advantage, clip_ratio):
     ratio = _policy_ratio(log_prob, old_log_prob)
     clipped = ratio.clamp(1 - clip_ratio, 1 + clip_ratio)
     advantage = advantage.detach()
+    # Beyond the clip band, cap the gain from raising action probability
+    # for positive advantages or lowering it for negative advantages.
     return torch.minimum(ratio * advantage, clipped * advantage)
 
 
@@ -63,22 +67,31 @@ def update_ppo_rollout(
 
     Return the final full-batch KL for adapting PPO-Penalty.
     """
+    # The rollout has T observations (T, D) and T sampled actions (T,).
     states, actions = batch["obs"], batch["actions"]
     old_log_prob = batch["old_log_prob"].detach()
+    # Standardize the actor's advantages and keep the critic targets in reward units.
     advantage, returns = rollout_advantages(batch, gamma, trace_decay)
-    # The ratio uses just the sampled action. KL needs every action at each state.
+
+    # The ratio uses the sampled-action log probabilities (T,). Save the full
+    # old logits (T, A) before any updates when the penalty or diagnostics need KL.
     needs_kl = variant == "ppo_penalty" or epoch_diagnostics is not None
     with torch.no_grad():
         old_logits = actor(states) if needs_kl else None
+
     mean_kl = None
     for epoch in range(1, epochs + 1):
         order = shuffle_rng.permutation(len(states))
         for start in range(0, len(states), minibatch_size):
             indices = order[start : start + minibatch_size]
+
+            # Compare the current actor with the rollout policy on the sampled actions.
             distribution = actor.distribution(states[indices])
             log_prob = distribution.log_prob(actions[indices])
             old_logp, adv = old_log_prob[indices], advantage[indices]
+
             if variant == "ppo_penalty" and old_logits is not None:
+                # Sum over actions for one KL(old || current) per state (B,).
                 old_policy = Categorical(logits=old_logits[indices])
                 kl = kl_divergence(old_policy, distribution)
                 surrogate = ppo_penalty_objective(log_prob, old_logp, adv, kl, beta)
@@ -87,28 +100,37 @@ def update_ppo_rollout(
             else:
                 surrogate = ppo_unclipped_objective(log_prob, old_logp, adv)
 
+            # The actor maximizes the surrogate plus an entropy bonus.
             entropy = distribution.entropy().mean()
             actor_loss = -surrogate.mean() - entropy_coefficient * entropy
+
+            # Regress the (B,) critic predictions against the fixed GAE targets.
             value_error = value(states[indices]).squeeze(-1) - returns[indices]
             value_loss = 0.5 * value_error.square().mean()
+
             optimizers["actor"].zero_grad()
             actor_loss.backward()
             torch.nn.utils.clip_grad_norm_(actor.parameters(), 0.5)
             optimizers["actor"].step()
+
             optimizers["value"].zero_grad()
             value_loss.backward()
             torch.nn.utils.clip_grad_norm_(value.parameters(), 0.5)
             optimizers["value"].step()
 
-        # For adaptation use one full-batch KL after the last optimizer step.
+        # Measure full-rollout KL for requested diagnostics after each epoch.
+        # The penalty update also needs this value after the final epoch.
         adapt_penalty = variant == "ppo_penalty" and epoch == epochs
         if adapt_penalty or epoch_diagnostics is not None:
             with torch.no_grad():
                 old_policy = Categorical(logits=old_logits)
                 current = actor.distribution(states)
                 mean_kl = kl_divergence(old_policy, current).mean().item()
+
                 if epoch_diagnostics is not None:
+                    # Track the fraction of ratios outside the clip band.
                     ratio = (current.log_prob(actions) - old_log_prob).exp()
                     outside = (ratio < 1 - clip_ratio) | (ratio > 1 + clip_ratio)
                     epoch_diagnostics.append((outside.float().mean().item(), mean_kl))
+
     return mean_kl
