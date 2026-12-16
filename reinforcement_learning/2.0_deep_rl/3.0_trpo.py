@@ -28,6 +28,7 @@ MAX_KL = 0.01
 DAMPING = 0.1
 CG_STEPS = 10
 BACKTRACK_STEPS = 10
+BACKTRACK_FACTOR = 0.5  # Fraction of the step retained after rejection, in (0, 1).
 
 
 def main(task=LUNAR_LANDER):
@@ -67,6 +68,7 @@ def train_trpo(task, env):
             damping=DAMPING,
             cg_steps=CG_STEPS,
             backtrack_steps=BACKTRACK_STEPS,
+            backtrack_factor=BACKTRACK_FACTOR,
         )
 
         for _ in range(task.epochs):

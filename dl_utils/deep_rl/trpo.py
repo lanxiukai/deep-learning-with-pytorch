@@ -47,6 +47,7 @@ def update_trpo_policy(
     damping=0.1,
     cg_steps=10,
     backtrack_steps=10,
+    backtrack_factor=0.5,
 ) -> float | None:
     """Return the realized mean KL of an accepted update, or None on rejection.
 
@@ -124,9 +125,9 @@ def update_trpo_policy(
 
         accepted = False
         try:
-            # Start with the full step and halve it after each rejection.
+            # Try the full step first, then shrink it after each rejection.
             for attempt in range(backtrack_steps):
-                candidate = old_parameters + 0.5**attempt * step
+                candidate = old_parameters + backtrack_factor**attempt * step
                 if not torch.isfinite(candidate).all():
                     continue
                 copy_parameters(candidate)
