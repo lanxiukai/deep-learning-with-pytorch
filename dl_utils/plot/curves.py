@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 
+from numpy.typing import ArrayLike
+
 from dl_utils.plot._backend import pyplot as _plt
 
 
@@ -50,7 +52,9 @@ def save_curve(
     os.makedirs(os.path.dirname(path_str), exist_ok=True)
     _plt.figure(figsize=(8, 5))
     for name, curve_values in norm_curves.items():
-        _plt.plot(x_list, curve_values, label=name)
+        _plt.plot(
+            x_list, curve_values, label=name, marker="o" if step_count == 1 else None
+        )
     _plt.xlabel(xlabel)
     _plt.ylabel(ylabel)
     if title:
@@ -71,6 +75,64 @@ def save_curve(
             writer = csv.writer(stream)
             writer.writerow(header)
             writer.writerows(rows)
+
+
+def save_bandit_curves(
+    output, algorithm, title, curves, *, num_steps, num_arms, num_runs
+):
+    """Save reward and optimal-action curves for one bandit method."""
+    output.mkdir(parents=True, exist_ok=True)
+    steps = range(1, num_steps + 1)
+    metrics = (
+        ("average_reward", "Average reward", (0, 1)),
+        ("optimal_action_percent", "Optimal action (%)", (0, 100)),
+    )
+    for index, (filename, ylabel, limits) in enumerate(metrics):
+        figure, axis = _plt.subplots(figsize=(8, 4.5))
+        for label, values in curves.items():
+            axis.plot(steps, values[index], label=label, linewidth=1)
+        axis.set(
+            xlabel="Step",
+            ylabel=ylabel,
+            xlim=(1, max(2, num_steps)),
+            ylim=limits,
+            title=f"{title} | {num_arms} arms | {num_runs} independent runs",
+        )
+        axis.legend()
+        axis.grid(alpha=0.25)
+        figure.tight_layout()
+        figure.savefig(output / f"{algorithm}_{filename}.png", dpi=150)
+        _plt.close(figure)
+
+
+def save_convergence_comparison(
+    curves: Mapping[str, tuple[ArrayLike, ArrayLike]],
+    path: str | PathLike[str],
+    *,
+    xlabel: str,
+    ylabel: str,
+    title: str,
+) -> None:
+    """Plot convergence on a log-like residual axis that includes zero."""
+    from matplotlib.ticker import MaxNLocator
+
+    figure, axis = _plt.subplots(figsize=(9, 5))
+    for label, (steps, values) in curves.items():
+        axis.plot(steps, values, marker=".", markersize=3, label=label)
+    axis.xaxis.set_major_locator(MaxNLocator(integer=True))
+    axis.set_yscale("symlog", linthresh=1e-12)
+    axis.set(
+        xlabel=xlabel,
+        ylabel=ylabel,
+        title=title,
+        xlim=(0, max(1, axis.get_xlim()[1])),
+        ylim=(0, None),
+    )
+    axis.grid(alpha=0.25)
+    axis.legend()
+    figure.tight_layout()
+    figure.savefig(path, dpi=160)
+    _plt.close(figure)
 
 
 def save_loss_panels(

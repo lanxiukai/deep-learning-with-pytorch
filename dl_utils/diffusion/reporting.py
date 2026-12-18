@@ -174,7 +174,5 @@ def evaluation_metric_limits(names):
     return {
         name: (0, 1)
         for name in names
-        if "accuracy" in name
-        or name
-        in ("feature_precision", "feature_recall", "class_preservation_from_low")
+        if "accuracy" in name or name in ("feature_precision", "feature_recall")
     }

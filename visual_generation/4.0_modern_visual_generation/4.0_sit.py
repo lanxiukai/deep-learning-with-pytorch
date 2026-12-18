@@ -2,9 +2,12 @@
 
 Training set: AFHQv2, 12,904 images (128x128 RGB; 3 classes).
 Model size (default codec): 32.525 M total parameters (SiT only).
+The frozen KL codec adds 3.617 M parameters and supplies scaled f=8 latents.
+The velocity target is the noise endpoint minus the clean latent.
 
 First train 1.0_kl_autoencoder.py, then select its weights in CODEC_CHECKPOINT.
 Training freezes that snapshot as codec.pth beside the generator checkpoint.
+Each epoch saves latest.pth, training.pth and training/metrics.{csv,png}.
 """
 
 import copy
@@ -13,17 +16,11 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from dl_utils.diffusion import checkpoints as checkpoint_io
-from dl_utils.diffusion.checkpoints import load_codec, save_model, snapshot_checkpoint
+from dl_utils.diffusion.checkpoints import load_codec, save_model
 from dl_utils.diffusion.data import NUM_CLASSES, make_loader
-from dl_utils.diffusion.ddpm import drop_class_labels
-from dl_utils.diffusion.flow_matching import sample_flow_times
-from dl_utils.diffusion.reporting import update_time_bins
-from dl_utils.diffusion.training import TrainingRun
-from dl_utils.diffusion.transformer import (
-    DiffusionTransformer,
-    TransformerBackboneConfig,
-)
+from dl_utils.diffusion.guidance import drop_class_labels
+from dl_utils.diffusion.training import TrainingRun, training_recipe
+from dl_utils.diffusion.transformer import DiffusionTransformer
 from dl_utils.filesystem.project_root import infer_project_root
 from dl_utils.runtime.devices import try_gpu
 from dl_utils.training.artifacts import TrainingMetrics
@@ -33,7 +30,7 @@ from dl_utils.training.ema import update_ema
 DATA_DIR = infer_project_root() / "data/afhqv2-128"
 OUTPUT_DIR = infer_project_root() / "output/diffusion/sit"
 CODEC_CHECKPOINT = infer_project_root() / "output/diffusion/kl_autoencoder/latest.pth"
-BATCH_SIZE = 16
+BATCH_SIZE = 64
 NUM_WORKERS = 4
 HORIZONTAL_FLIP = True
 SEED = 42
@@ -44,31 +41,23 @@ LEARNING_RATE = 2e-4
 WEIGHT_DECAY = 0.0
 EMA_DECAY = 0.999
 RESUME_FROM = None  # Select this run's training.pth for a complete resume.
-MODEL_CONFIG: TransformerBackboneConfig = {
-    "dim": 384,
-    "depth": 12,
-    "heads": 6,
-    "patch_size": 2,
-}
 
 # Algorithm configuration
 LABEL_DROPOUT = 0.1
-TIME_DISTRIBUTION = "uniform"  # Or "logit_normal"; changes the objective density.
-TIME_MEAN = 0.0
-TIME_STD = 1.0
-TIME_SHIFT = 1.0  # Rational shift of sampled times, not a path reparameterization.
 TIME_EMBEDDING_SCALE = 1000.0
 
 
 def main():
     torch.manual_seed(SEED)
     device = try_gpu()
-    codec, scale = load_codec(CODEC_CHECKPOINT, device)
+    codec, scale = load_codec(
+        CODEC_CHECKPOINT, device, snapshot=OUTPUT_DIR / "codec.pth"
+    )
     model = DiffusionTransformer(
-        image_size=codec.latent_size,
+        latent_size=codec.latent_size,
         in_channels=codec.latent_channels,
         out_channels=codec.latent_channels,
-        **MODEL_CONFIG,
+        num_classes=NUM_CLASSES,
     ).to(device)
     ema = copy.deepcopy(model).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
@@ -80,36 +69,17 @@ def main():
         augment=HORIZONTAL_FLIP,
         batch_size=BATCH_SIZE,
     )
-    recipe = {
-        "task": "sit",
-        "model_config": model.config(),
-        "path": "linear_data_to_noise",
-        "prediction": "velocity_noise_minus_data",
-        "time_sampling": {
-            "distribution": TIME_DISTRIBUTION,
-            "mean": TIME_MEAN,
-            "std": TIME_STD,
-            "shift": TIME_SHIFT,
-            "importance_weighting": False,
-        },
-        "time_embedding_scale": TIME_EMBEDDING_SCALE,
-        "label_dropout": LABEL_DROPOUT,
-        "codec": codec.checkpoint_reference,
-        "data": checkpoint_io.data_config(root=DATA_DIR, augment=HORIZONTAL_FLIP),
-        "latent_scale": scale,
-        "seed": SEED,
-        "batch_size": BATCH_SIZE,
-        "num_workers": NUM_WORKERS,
-        "augment": HORIZONTAL_FLIP,
-        "optimizer": {
-            "name": "AdamW",
-            "lr": LEARNING_RATE,
-            "weight_decay": WEIGHT_DECAY,
-        },
-        "ema_decay": EMA_DECAY,
-    }
-    snapshot_checkpoint(
-        CODEC_CHECKPOINT, OUTPUT_DIR / "codec.pth", expected=codec.checkpoint_reference
+    recipe = training_recipe(
+        loader,
+        DATA_DIR,
+        seed=SEED,
+        augment=HORIZONTAL_FLIP,
+        ema_decay=EMA_DECAY,
+        task="sit",
+        optimizer={"name": "AdamW", "lr": LEARNING_RATE, "weight_decay": WEIGHT_DECAY},
+        codec=codec.checkpoint_reference,
+        label_dropout=LABEL_DROPOUT,
+        time_embedding_scale=TIME_EMBEDDING_SCALE,
     )
     run = TrainingRun(
         OUTPUT_DIR,
@@ -118,15 +88,8 @@ def main():
         recipe=recipe,
         resume_from=RESUME_FROM,
     )
-    metrics = TrainingMetrics(
-        run.training_dir,
-        {
-            "Velocity MSE": ["mse"],
-            "Velocity MSE by time": ["mse_early", "mse_middle", "mse_late"],
-        },
-    )
+    metrics = TrainingMetrics(run.training_dir, {"Velocity MSE": ["mse"]})
     run.restore_metrics(metrics)
-    step = run.state.get("step", 0)
     with tqdm(
         total=(EPOCHS - run.start_epoch) * len(loader),
         desc=f"Epoch 1/{EPOCHS}",
@@ -144,14 +107,7 @@ def main():
                 labels = drop_class_labels(
                     labels, num_classes=NUM_CLASSES, probability=LABEL_DROPOUT
                 )
-                time = sample_flow_times(
-                    len(clean),
-                    device=device,
-                    distribution=TIME_DISTRIBUTION,
-                    mean=TIME_MEAN,
-                    std=TIME_STD,
-                    shift=TIME_SHIFT,
-                )
+                time = torch.rand(len(clean), device=device)
                 noise = torch.randn_like(clean)
                 t = time[:, None, None, None]
                 state = (1 - t) * clean + t * noise
@@ -160,29 +116,22 @@ def main():
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
-                step += 1
                 update_ema(ema, model, EMA_DECAY)
                 metrics.update(len(images), mse=loss)
-                update_time_bins(
-                    metrics,
-                    (velocity - (noise - clean)).square().flatten(1).mean(1),
-                    time,
-                    "mse",
-                )
                 progress.set_postfix(metrics.postfix("mse"), refresh=False)
                 progress.update(1)
             save_model(
                 OUTPUT_DIR / "latest.pth",
                 ema,
                 "dit",
+                algorithm={"task": "sit", "time_embedding_scale": TIME_EMBEDDING_SCALE},
+                codec_reference=codec.checkpoint_reference,
                 latent_scale=scale,
                 data_root=DATA_DIR,
                 augment=HORIZONTAL_FLIP,
-                codec_reference=codec.checkpoint_reference,
-                algorithm=recipe,
             )
             metrics.save(epoch)
-            run.save(epoch, metrics=metrics, step=step)
+            run.save(epoch, metrics=metrics)
 
 
 if __name__ == "__main__":

@@ -3,12 +3,25 @@
 import copy
 from pathlib import Path
 
+from dl_utils.diffusion.data import data_config
 from dl_utils.filesystem import directories
 from dl_utils.training.checkpoints import (
     atomic_torch_save,
     load_training_checkpoint,
     make_training_checkpoint,
 )
+
+
+def training_recipe(loader, data_root, *, augment, seed, ema_decay, **algorithm):
+    """Keep the data and update settings required to resume the same experiment."""
+    return {
+        "data": data_config(root=data_root, augment=augment),
+        "batch_size": loader.batch_size,
+        "num_workers": loader.num_workers,
+        "seed": seed,
+        "ema_decay": ema_decay,
+        **algorithm,
+    }
 
 
 class TrainingRun:
@@ -41,21 +54,20 @@ class TrainingRun:
                 expected_metadata=self.metadata,
             )
             self.start_epoch = saved["epoch"]
-            self.state = copy.deepcopy(saved["training_state"])
+            self.state = saved["training_state"]
             self.training_dir.mkdir(parents=True, exist_ok=True)
         else:
             directories.reset_dir(self.training_dir)
 
     def restore_metrics(self, metrics):
         """Continue the saved curves even when resuming into another run directory."""
-        history = self.state.get("history")
-        if history is not None:
-            expected = set(metrics.history) | {
-                f"{name}_examples" for name in metrics.names
-            }
-            if set(history) != expected:
-                raise ValueError("Training metric fields changed since the checkpoint.")
-            metrics.history = copy.deepcopy(history)
+        if self.start_epoch == 0:
+            return
+        history = self.state["history"]
+        expected = set(metrics.history) | {f"{name}_examples" for name in metrics.names}
+        if history.keys() != expected:
+            raise ValueError("Training metric fields changed since the checkpoint.")
+        metrics.history = history
 
     def save(self, epoch, *, metrics, **state):
         self.state = {**state, "history": copy.deepcopy(metrics.history)}

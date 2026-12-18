@@ -1,9 +1,8 @@
 """Compact time-conditioned U-Net shared by diffusion and flow lessons.
 
-The architecture descends from the DGAI chapter helper originally bundled with
-this repository.  It keeps residual time conditioning and spatial attention,
-and places attention at declared low-resolution levels. The default 128x128
-model uses attention at the 16x16 bottleneck.
+Adapted from the DGAI U-Net helper, with residual time conditioning and
+spatial attention at selected resolutions. The default 128x128 model uses
+attention at the 16x16 bottleneck.
 """
 
 from __future__ import annotations
@@ -30,8 +29,6 @@ class SinusoidalTimeEmbedding(nn.Module):
 
     def __init__(self, dim: int) -> None:
         super().__init__()
-        if dim < 4 or dim % 2:
-            raise ValueError("Time embedding dimension must be even and at least 4.")
         self.dim = dim
 
     def forward(self, time_steps: Tensor) -> Tensor:
@@ -64,7 +61,6 @@ class TimeResidualBlock(nn.Module):
     """Residual image block: inputs [B,C,H,W], time_embedding [B,D].
 
     Project the time vector into channels and broadcast it over spatial axes.
-    output_scale applies to the complete residual sum (SR3 uses 1/sqrt(2)).
     """
 
     def __init__(
@@ -72,10 +68,8 @@ class TimeResidualBlock(nn.Module):
         in_channels: int,
         out_channels: int,
         time_dim: int,
-        output_scale: float = 1.0,
     ) -> None:
         super().__init__()
-        self.output_scale = output_scale
         self.norm1 = nn.GroupNorm(group_count(in_channels), in_channels)
         self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
         self.time_projection = nn.Sequential(
@@ -94,7 +88,7 @@ class TimeResidualBlock(nn.Module):
         hidden = self.conv1(F.silu(self.norm1(inputs)))  # (B, C_out, R, R)
         hidden = hidden + self.time_projection(time_embedding)[:, :, None, None]
         hidden = self.conv2(F.silu(self.norm2(hidden)))  # (B, C_out, R, R)
-        return (hidden + self.skip(inputs)) * self.output_scale  # (B, C_out, R, R)
+        return hidden + self.skip(inputs)  # (B, C_out, R, R)
 
 
 # U-Net stages and complete encoder-decoder.
@@ -106,8 +100,6 @@ class SelfAttention2d(nn.Module):
     def __init__(self, channels: int) -> None:
         super().__init__()
         self.num_heads = 4
-        if channels % self.num_heads:
-            raise ValueError("Attention channels must be divisible by four heads.")
         self.head_dim = channels // self.num_heads
         self.scale = self.head_dim**-0.5
         self.norm = nn.GroupNorm(group_count(channels), channels)
@@ -128,17 +120,72 @@ class SelfAttention2d(nn.Module):
         return inputs + self.projection(attended)  # (B, C, R, R)
 
 
+class SpatialTransformer(nn.Module):
+    """Apply self-attention, class cross-attention, and a feed-forward layer."""
+
+    def __init__(self, channels: int, context_dim: int) -> None:
+        super().__init__()
+        # Normalize the image features and project channels before tokenization.
+        self.input_projection = nn.Sequential(
+            nn.GroupNorm(group_count(channels), channels),
+            nn.Conv2d(channels, channels, 1),
+        )
+        # Group each attention module with the LayerNorm applied to its queries.
+        self.self_attention = nn.ModuleList(
+            [nn.LayerNorm(channels), nn.MultiheadAttention(channels, 4, batch_first=True)]
+        )
+        self.cross_attention = nn.ModuleList(
+            [
+                nn.LayerNorm(channels),
+                nn.MultiheadAttention(
+                    channels, 4, kdim=context_dim, vdim=context_dim, batch_first=True
+                ),
+            ]
+        )
+        # The same C -> 4*C -> C MLP runs independently on each spatial token.
+        self.feed_forward = nn.Sequential(
+            nn.LayerNorm(channels),
+            nn.Linear(channels, 4 * channels),
+            nn.GELU(),
+            nn.Linear(4 * channels, channels),
+        )
+        self.output_projection = nn.Conv2d(channels, channels, 1)
+
+    def forward(self, inputs: Tensor, class_tokens: Tensor) -> Tensor:
+        # inputs are (B, C, H, W) and class_tokens are (B, N, context_dim).
+        # Default LDM takes (B, 384, 2, 2) features and (B, 1, 256) class tokens.
+        hidden = self.input_projection(inputs)
+        # Flatten to (B, H*W, C), with H*W tokens, one per spatial position.
+        # Each token has C channel features. Default LDM gives (B, 4, 384).
+        tokens = hidden.flatten(2).transpose(1, 2)
+
+        # Self-attention uses normalized spatial tokens for queries, keys, and
+        # values. Each token sublayer adds its update to the incoming tokens.
+        norm, attention = self.self_attention
+        normalized = norm(tokens)
+        attended, _ = attention(normalized, normalized, normalized, need_weights=False)
+        tokens = tokens + attended
+
+        # Spatial tokens supply queries. Class tokens supply keys and values.
+        # A single class token gets attention weight 1 for every query.
+        norm, attention = self.cross_attention
+        conditioned, _ = attention(
+            norm(tokens), class_tokens, class_tokens, need_weights=False
+        )
+        tokens = tokens + conditioned
+        tokens = tokens + self.feed_forward(tokens)
+        # Restore (B, C, H, W) and add the projected update to the input map.
+        hidden = tokens.transpose(1, 2).reshape_as(inputs)
+        return inputs + self.output_projection(hidden)
+
+
 class UNetBlock(nn.Module):
     """Two time-conditioned residual blocks, followed by optional attention."""
 
-    def __init__(self, in_channels, channels, time_dim, *, attention=False, scale=1.0):
+    def __init__(self, in_channels, channels, time_dim, *, attention=False):
         super().__init__()
-        self.block1 = TimeResidualBlock(
-            in_channels, channels, time_dim, output_scale=scale
-        )
-        self.block2 = TimeResidualBlock(
-            channels, channels, time_dim, output_scale=scale
-        )
+        self.block1 = TimeResidualBlock(in_channels, channels, time_dim)
+        self.block2 = TimeResidualBlock(channels, channels, time_dim)
         self.attention = SelfAttention2d(channels) if attention else nn.Identity()
 
     def forward(self, inputs, time_embedding):
@@ -149,59 +196,24 @@ class UNetBlock(nn.Module):
 
 
 class Resample(nn.Module):
-    """Change resolution with ordinary convolutions or SR3 residual branches."""
+    """Preserve resolution at endpoints or change it between U-Net levels."""
 
-    def __init__(
-        self, in_channels, out_channels, time_dim, *, direction=None, residual=False
-    ):
+    def __init__(self, in_channels, out_channels, *, direction=None):
         super().__init__()
-        # Shared core: select the direction; endpoints preserve resolution.
-        if direction not in (None, "up", "down"):
-            raise ValueError("Resampling direction must be up, down, or None.")
-        self.up = direction == "up"
-        self.residual = residual and (direction is not None)
+        if direction == "up":
+            self.operation = nn.Sequential(
+                nn.Upsample(scale_factor=2.0, mode="nearest"),
+                nn.Conv2d(in_channels, out_channels, 3, padding=1),
+            )
+        elif direction == "down":
+            self.operation = nn.Conv2d(
+                in_channels, out_channels, 4, stride=2, padding=1
+            )
+        else:
+            self.operation = nn.Identity()
 
-        # Shared core: identity or ordinary up/downsampling (self.residual=False).
-        if not self.residual:  # residual == False
-            if direction is None:
-                self.operation = nn.Identity()
-            elif self.up:  # direction == "up"
-                self.operation = nn.Sequential(
-                    nn.Upsample(scale_factor=2.0, mode="nearest"),
-                    nn.Conv2d(in_channels, out_channels, 3, padding=1),
-                )  # (B, C_in, R, R) -> (B, C_out, 2R, 2R)
-            else:  # direction == "down"
-                self.operation = nn.Conv2d(
-                    in_channels, out_channels, 4, stride=2, padding=1
-                )  # (B, C_in, R, R) -> (B, C_out, R/2, R/2)
-        else:  # direction is not None, residual == True
-            # Optional: SR3 residual resampling; skip for unconditional DDPM/DDIM.
-            self.norm = nn.GroupNorm(group_count(in_channels), in_channels)
-            self.main = nn.Conv2d(in_channels, out_channels, 3, padding=1)
-            self.time_projection = nn.Linear(time_dim, out_channels)
-            self.last = nn.Conv2d(out_channels, out_channels, 3, padding=1)
-            self.skip = nn.Conv2d(in_channels, out_channels, 1)
-
-    def forward(self, inputs, time_embedding):
-        # inputs: (B, C_in, R, R), time_embedding (e_t): (B, time_dim)
-        # Shared core: identity or ordinary resampling without time conditioning.
-        if not self.residual:
-            return self.operation(inputs)
-
-        # Optional: SR3 residual resampling uses the time embedding.
-
-        def _resize(y):
-            return (
-                F.interpolate(y, scale_factor=2, mode="nearest")
-                if self.up
-                else F.avg_pool2d(y, 2)
-            )  # (B, C_in, 2R, 2R) if self.up else (B, C_in, R/2, R/2)
-
-        hidden = self.main(_resize(F.silu(self.norm(inputs))))
-        hidden = self.last(
-            F.silu(hidden + self.time_projection(time_embedding)[:, :, None, None])
-        )  # (B, C_out, R_sample, R_sample)
-        return (hidden + self.skip(_resize(inputs))) / math.sqrt(2)
+    def forward(self, inputs):
+        return self.operation(inputs)
 
 
 class TimeConditionedUNet(nn.Module):
@@ -209,14 +221,11 @@ class TimeConditionedUNet(nn.Module):
 
     Multiple U-Net lessons share this interface; num_classes=None disables class conditioning.
     A class-conditional network reserves one embedding for labels=None (CFG).
-    Attention uses four heads; residual blocks use no dropout.
+    The additive mode conditions the time residual blocks. The cross-attention
+    mode sends a class token to the bottleneck spatial Transformer.
+    Spatial self-attention uses four heads.
     attention_levels selects encoder/decoder levels; the middle always has attention.
     output_norm_groups optionally overrides only the final GroupNorm.
-    extra_time supplies the auxiliary noise-level condition used by CDM.
-
-    Reading guide: "Shared core" sections apply to every TimeConditionedUNet configuration.
-    "Optional" sections can be skipped when learning unconditional DDPM/DDIM
-    with default settings.
     """
 
     def __init__(
@@ -228,29 +237,9 @@ class TimeConditionedUNet(nn.Module):
         num_classes: int | None = None,
         out_channels: int | None = None,
         class_conditioning: str = "additive",
-        residual_resampling: bool = False,
-        extra_noise_condition: bool = False,
-        residual_scale: float = 1.0,
         output_norm_groups: int | None = None,
     ) -> None:
         super().__init__()
-        # Optional: validate class conditioning; skip for unconditional DDPM/DDIM.
-        if class_conditioning not in ("additive", "cross_attention"):
-            raise ValueError("class_conditioning must be additive or cross_attention.")
-
-        # Shared core: validate channel widths, image size and attention levels.
-        if not hidden_dims or any(channels < 1 for channels in hidden_dims):
-            raise ValueError("hidden_dims must contain positive channel counts.")
-        if image_size < 2 ** (len(hidden_dims) - 1) or image_size % 2 ** (
-            len(hidden_dims) - 1
-        ):
-            raise ValueError(
-                "image_size must be divisible by the U-Net downsampling factor."
-            )
-        if attention_levels is not None and any(
-            level not in range(len(hidden_dims)) for level in attention_levels
-        ):
-            raise ValueError("attention_levels must index an encoder/decoder level.")
         # Shared core: image geometry, feature widths and attention placement.
         self.sample_size = image_size
         self.in_channels = in_channels
@@ -262,46 +251,20 @@ class TimeConditionedUNet(nn.Module):
             else tuple(attention_levels)
         )
         base_channels = hidden_dims[0]
-        if output_norm_groups is not None and (
-            not isinstance(output_norm_groups, int)
-            or isinstance(output_norm_groups, bool)
-            or output_norm_groups < 1
-            or base_channels % output_norm_groups
-        ):
-            raise ValueError(
-                "output_norm_groups must be a positive integer dividing the base channels."
-            )
         time_dim = 4 * base_channels
 
         # Shared core: embed the time or noise level, even without class labels.
         self.time_embedding = TimeEmbedding(base_channels)
 
         # Optional: skip these settings for unconditional DDPM/DDIM.
-        # Defaults: no class/extra-noise condition, ordinary resampling, scale 1.
         self.num_classes = num_classes
         self.class_conditioning = class_conditioning
-        self.residual_resampling = residual_resampling
-        self.extra_noise_condition = extra_noise_condition
-        self.residual_scale = residual_scale
         self.output_norm_groups = output_norm_groups
 
         # Optional conditions: skip this group for unconditional DDPM/DDIM.
         # Category embedding: labels=None uses the extra entry at index num_classes.
         self.class_embedding = (
             nn.Embedding(num_classes + 1, time_dim) if num_classes is not None else None
-        )
-
-        # CDM condition augmentation: embed the auxiliary noise level.
-        self.aux_time_embedding = (
-            TimeEmbedding(base_channels) if extra_noise_condition else None
-        )
-
-        # One-token category condition at the bottleneck.
-        bottleneck_channels = hidden_dims[-1]
-        self.class_cross_attention = (
-            SingleTokenClassConditioning(bottleneck_channels, time_dim)
-            if class_conditioning == "cross_attention" and num_classes is not None
-            else None
         )
 
         # Shared core: input, encoder, middle, decoder and output projections.
@@ -323,7 +286,6 @@ class TimeConditionedUNet(nn.Module):
 
     def _build_encoder(self, time_dim):
         # Shared core: one block and one resampling operation per level.
-        # For unconditional DDPM/DDIM, scale=1 and residual=False.
         self.encoder, self.downsample = nn.ModuleList(), nn.ModuleList()
         for level, channels in enumerate(self.hidden_dims):
             has_next = level + 1 < len(self.hidden_dims)
@@ -333,16 +295,13 @@ class TimeConditionedUNet(nn.Module):
                     channels,
                     time_dim,
                     attention=level in self.attention_levels,
-                    scale=self.residual_scale,
                 )
             )  # (B, C[level], R, R) -> (B, C[level], R, R)
             self.downsample.append(
                 Resample(
                     channels,
                     self.hidden_dims[level + 1] if has_next else channels,
-                    time_dim,
                     direction="down" if has_next else None,
-                    residual=self.residual_resampling,
                 )
             )  # (B, C[level], R, R) -> (B, C[level+1], R/2, R/2) if has_next
             # else (B, C[level], R, R)
@@ -355,19 +314,22 @@ class TimeConditionedUNet(nn.Module):
             bottleneck_channels,
             bottleneck_channels,
             time_dim,
-            output_scale=self.residual_scale,
         )
-        self.middle_attention = SelfAttention2d(bottleneck_channels)
+        if (
+            self.class_conditioning == "cross_attention"
+            and self.class_embedding is not None
+        ):
+            self.middle_attention = SpatialTransformer(bottleneck_channels, time_dim)
+        else:
+            self.middle_attention = SelfAttention2d(bottleneck_channels)
         self.middle_block2 = TimeResidualBlock(
             bottleneck_channels,
             bottleneck_channels,
             time_dim,
-            output_scale=self.residual_scale,
         )
 
     def _build_decoder(self, time_dim):
         # Shared core: traverse levels in reverse and merge encoder skips.
-        # For unconditional DDPM/DDIM, scale=1 and residual=False.
         self.decoder, self.upsample = nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(self.hidden_dims))):
             channels = self.hidden_dims[level]
@@ -378,7 +340,6 @@ class TimeConditionedUNet(nn.Module):
                     channels,
                     time_dim,
                     attention=level in self.attention_levels,
-                    scale=self.residual_scale,
                 )
             )  # decoder_input[level] = cat(up[level + 1], skip[level])
             # Here up[len(hidden_dims)] denotes the middle output.
@@ -387,17 +348,14 @@ class TimeConditionedUNet(nn.Module):
                 Resample(
                     channels,
                     self.hidden_dims[level - 1] if has_next else channels,
-                    time_dim,
                     direction="up" if has_next else None,
-                    residual=self.residual_resampling,
                 )
             )  # (B, C[level], R, R) -> (B, C[level-1], 2R, 2R) if has_next
             # else (B, C[level], R, R)
 
     def config(self) -> dict[str, object]:
         """Record architecture and condition settings for model reconstruction."""
-        # Checkpoint bookkeeping: skip on the first architecture reading pass.
-        config: dict[str, object] = {
+        return {
             "image_size": self.sample_size,
             "in_channels": self.in_channels,
             "out_channels": self.out_channels,
@@ -405,57 +363,34 @@ class TimeConditionedUNet(nn.Module):
             "attention_levels": list(self.attention_levels),
             "num_classes": self.num_classes,
             "class_conditioning": self.class_conditioning,
-            "residual_resampling": self.residual_resampling,
-            "extra_noise_condition": self.extra_noise_condition,
-            "residual_scale": self.residual_scale,
+            "output_norm_groups": self.output_norm_groups,
         }
-        if self.output_norm_groups is not None:
-            config["output_norm_groups"] = self.output_norm_groups
-        return config
 
-    def _embed_conditions(self, images, time_steps, labels, extra_time):
-        """Build the shared time vector, then add enabled optional conditions."""
-        # Shared core: embed the time or noise level as the condition vector.
+    def _embed_conditions(self, images, time_steps, labels):
+        """Return the residual blocks' time vector and optional class tokens."""
         time_embedding = self.time_embedding(time_steps)
-        context = None  # Remains None for unconditional DDPM/DDIM.
-
-        # Optional: skip both condition branches for unconditional DDPM/DDIM.
-        # Category condition: additive or retained as cross-attention context.
-        if self.class_embedding is not None:
+        if self.class_embedding is None:
+            return time_embedding, None
+        if labels is None:
             assert self.num_classes is not None
-            if labels is None:
-                labels = torch.full(
-                    (len(images),),
-                    self.num_classes,
-                    device=images.device,
-                    dtype=torch.long,
-                )  # (B,)
-            context = self.class_embedding(labels)
-            if self.class_conditioning == "additive":
-                time_embedding = time_embedding + context
-
-        # CDM condition-noise level: independent of the diffusion time.
-        if self.aux_time_embedding is not None:
-            if extra_time is None:
-                raise ValueError(
-                    "extra_time is required for auxiliary noise conditioning."
-                )
-            time_embedding = time_embedding + self.aux_time_embedding(extra_time)
-        return time_embedding, context
+            labels = torch.full(
+                (len(images),), self.num_classes, device=images.device, dtype=torch.long
+            )
+        class_embedding = self.class_embedding(labels)
+        if self.class_conditioning == "cross_attention":
+            return time_embedding, class_embedding[:, None, :]  # (B, 1, time_dim)
+        return time_embedding + class_embedding, None
 
     def forward(
         self,
         noisy_images: Tensor,
         time_steps: Tensor,
         labels: Tensor | None = None,
-        *,
-        extra_time=None,
-        return_features=False,
-    ) -> Tensor | tuple[Tensor, Tensor]:
+    ) -> Tensor:
         # noisy_images: (B, C_in, H, W), time_steps: (B,) or (B, 1)
         # Shared core 1: prepare the time embedding and any enabled optional conditions.
-        time_embedding, class_context = self._embed_conditions(
-            noisy_images, time_steps, labels, extra_time
+        time_embedding, class_tokens = self._embed_conditions(
+            noisy_images, time_steps, labels
         )
 
         # Shared core 2: encode and retain skips before resampling.
@@ -464,45 +399,20 @@ class TimeConditionedUNet(nn.Module):
         for block, down in zip(self.encoder, self.downsample):
             hidden = block(hidden, time_embedding)
             skips.append(hidden)
-            hidden = down(hidden, time_embedding)
+            hidden = down(hidden)
 
         # Shared core 3: process the lowest-resolution features.
         hidden = self.middle_block1(hidden, time_embedding)
-        hidden = self.middle_attention(hidden)
+        if class_tokens is None:
+            hidden = self.middle_attention(hidden)
+        else:
+            hidden = self.middle_attention(hidden, class_tokens)
         hidden = self.middle_block2(hidden, time_embedding)
-
-        # Optional: category context and features; skip for unconditional DDPM/DDIM.
-        if self.class_cross_attention is not None:
-            hidden = self.class_cross_attention(hidden, class_context)
-        features = hidden.mean(dim=(-2, -1))
 
         # Shared core 4: decode with skips from low to high resolution.
         for block, up in zip(self.decoder, self.upsample):
             hidden = block(torch.cat((hidden, skips.pop()), dim=1), time_embedding)
-            hidden = up(hidden, time_embedding)
+            hidden = up(hidden)
 
-        # Shared core 5: project to prediction channels; return output by default.
-        output = self.output_projection(F.silu(self.output_norm(hidden)))
-        # Optional: return pooled features as well when return_features=True.
-        return (output, features) if return_features else output
-
-
-# Optional category-conditioning module; skip for unconditional DDPM/DDIM.
-
-
-class SingleTokenClassConditioning(nn.Module):
-    """One semantic token: softmax is 1; the class value is broadcast spatially."""
-
-    def __init__(self, channels, context_dim):
-        super().__init__()
-        self.norm = nn.LayerNorm(channels)
-        self.context = nn.Linear(context_dim, channels)
-        self.attention = nn.MultiheadAttention(channels, 4, batch_first=True)
-
-    def forward(self, images, context):
-        tokens = images.flatten(2).transpose(1, 2)
-        context = self.context(context)[:, None]
-        update, _ = self.attention(
-            self.norm(tokens), context, context, need_weights=False
-        )
-        return images + update.transpose(1, 2).reshape_as(images)
+        # Shared core 5: project to prediction channels.
+        return self.output_projection(F.silu(self.output_norm(hidden)))

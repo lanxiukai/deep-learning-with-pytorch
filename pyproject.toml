@@ -33,6 +33,9 @@ examples = [
     "kagglehub==1.0.2",
     "pandas==3.0.5",
 ]
+lander = [
+    "gymnasium[box2d]==1.4.0",
+]
 test = [
     "pytest==9.1.1",
 ]
@@ -44,6 +47,9 @@ diffusion = [
 environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
+
+[tool.uv.extra-build-dependencies]
+box2d-py = ["swig==4.*"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu130" }

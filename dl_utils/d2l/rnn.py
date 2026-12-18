@@ -11,7 +11,7 @@ from dl_utils.training.timing import Timer
 
 class RNNModelScratch:
     """
-    Recurrent neural network model implemented from scratch (for Chapter 8).
+    Recurrent neural network model implemented from scratch.
 
     Args:
         vocab_size: the size of the vocabulary
@@ -80,7 +80,7 @@ def train_epoch_ch8(
         train_iter, loss, updater, device,
         use_random_iter, timer):
     """
-    Train the network for one epoch (see Chapter 8 for the definition).
+    Train the network for one epoch.
 
     Args:
         net: the network
@@ -136,7 +136,7 @@ def train_ch8(
         train_iter, vocab, lr, num_epochs, device,
         use_random_iter=False, net_name=None):
     """
-    Train the model (see Chapter 8 for the definition).
+    Train the language model and report perplexity and generation samples.
 
     Args:
         net: the network
@@ -185,7 +185,7 @@ def train_ch8(
 
 class RNNModel(nn.Module):
     """
-    Recurrent neural network model (for Chapter 8).
+    Language model with a recurrent layer and a vocabulary projection.
 
     Args:
         rnn_layer: the RNN layer

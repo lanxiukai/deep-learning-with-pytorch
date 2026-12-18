@@ -1,4 +1,4 @@
-"""Shared RGB features, distribution metrics and generation/SR evaluation."""
+"""Shared RGB features, distribution metrics and image generation evaluation."""
 
 import json
 from contextlib import nullcontext
@@ -10,26 +10,30 @@ import torch
 from torchvision.utils import save_image
 from tqdm import tqdm
 
-from dl_utils.diffusion.data import low_resolution, upsample
+from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.reporting import evaluation_metric_limits
 from dl_utils.evaluation.distribution_metrics import feature_precision_recall
 from dl_utils.filesystem.directories import reset_dir
 from dl_utils.plot.curves import save_metric_summary
+from dl_utils.plot.images import save_image_row_grid
 
 
 def prepare_evaluation_dir(output_dir):
     """Keep the requested directory as the latest report and archive completed runs."""
     output_dir = Path(output_dir)
-    resolved, working = output_dir.resolve(), Path.cwd().resolve()
-    if output_dir.is_symlink() or resolved == working or resolved in working.parents:
-        raise ValueError("Evaluation output must be a dedicated, nonsymlink directory.")
-    if output_dir.exists() and not output_dir.is_dir():
-        raise ValueError("Evaluation output must be a directory, not an existing file.")
+    if not output_dir.is_dir():
+        output_dir.mkdir(parents=True)
+        return output_dir
+    working = Path.cwd().resolve()
     completed = any(
         (output_dir / name).exists()
         for name in ("metrics.json", "metrics.png", "protocol.json")
     )
-    if completed:
+    if (
+        completed
+        and not output_dir.is_symlink()
+        and output_dir.resolve() not in (working, *working.parents)
+    ):
         number = 1
         archive = output_dir.with_name(f"{output_dir.name}.run-{number:03d}")
         while archive.exists() or archive.is_symlink():
@@ -188,18 +192,12 @@ def frechet_distance(mean_a, covariance_a, mean_b, covariance_b):
     if not np.isfinite(product_root).all():
         offset = 1e-6 * np.eye(len(mean_a))
         product_root = sqrtm((covariance_a + offset) @ (covariance_b + offset))
-    if np.iscomplexobj(product_root):
-        if not np.allclose(np.imag(np.diagonal(product_root)), 0, atol=1e-3):
-            raise ValueError(
-                "FID covariance square root has a significant imaginary trace."
-            )
-        product_root = np.real(product_root)
     difference = mean_a - mean_b
     return float(
         difference @ difference
         + np.trace(covariance_a)
         + np.trace(covariance_b)
-        - 2 * np.trace(product_root)
+        - 2 * np.trace(product_root).real
     )
 
 
@@ -253,6 +251,7 @@ def evaluate_generation(
     metadata=None,
     counted_models=None,
     conditional=None,
+    per_class_metrics=True,
 ):
     """Evaluate the full loader; num_preview=0 disables the default sample grid."""
     output_dir = prepare_evaluation_dir(output_dir)
@@ -262,6 +261,7 @@ def evaluate_generation(
     real, fake, pictures = [], [], []
     correct, total = 0, 0
     conditional = class_evaluator is not None if conditional is None else conditional
+    by_class = conditional and per_class_metrics
     requested_labels, predicted_labels = [], []
     cost = SamplingCost(counted_models or {"generator": model}, device)
     context = (
@@ -281,12 +281,14 @@ def evaluate_generation(
             generated = cost.sample(sample, len(images), labels).clamp(-1, 1)
             real.append(features(images))
             fake.append(features(generated))
-            requested_labels.append(labels.cpu())
+            if by_class:
+                requested_labels.append(labels.cpu())
             if total < num_preview:
                 pictures.append(generated[: num_preview - total].cpu())
             if class_evaluator is not None:
                 predicted = class_evaluator(generated).argmax(-1)
-                predicted_labels.append(predicted.cpu())
+                if by_class:
+                    predicted_labels.append(predicted.cpu())
                 correct += (predicted == labels).sum().item()
             total += len(images)
             if class_evaluator is not None:
@@ -299,7 +301,7 @@ def evaluate_generation(
         metrics["examples"] = total
         if class_evaluator is not None:
             metrics["class_accuracy"] = correct / total
-        if conditional:
+        if by_class:
             _save_class_metrics(
                 output_dir,
                 real_features,
@@ -336,154 +338,79 @@ def evaluate_generation(
 
 
 @torch.no_grad()
-def evaluate_super_resolution(
+def evaluate_latent_samples(
     model,
-    loader,
-    sample,
+    codec,
+    state,
     output_dir,
+    sampler,
     *,
-    low_sampler=None,
-    class_evaluator=None,
+    full_evaluation=False,
+    data_root=None,
+    description=None,
+    title=None,
+    samples_per_class=8,
     seed=123,
-    num_preview=16,
-    metadata=None,
-    counted_models=None,
-    conditional=None,
-    condition_transform=None,
-    paired=True,
+    **sampling,
 ):
-    from dl_utils.diffusion.kl_autoencoder import PerceptualLoss
-
-    output_dir = prepare_evaluation_dir(output_dir)
-    torch.manual_seed(seed)
+    """Decode a fixed noise grid for each class, optionally score the validation split."""
     device = next(model.parameters()).device
-    features = CleanFeatures(device)
-    paired = paired and low_sampler is None
-    perceptual = PerceptualLoss().to(device) if paired else None
-    real, fake = [], []
-    totals = {"observation_l1": 0.0, "psnr": 0.0, "bicubic_psnr": 0.0, "lpips": 0.0}
-    correct = upstream_correct = preserved = count = 0
-    requested_labels, predicted_labels = [], []
-    conditional = class_evaluator is not None if conditional is None else conditional
-    cost = SamplingCost(counted_models or {"generator": model}, device)
-    with (
-        cost,
-        tqdm(
-            total=len(loader) + 1,
-            desc="Super-resolution evaluation",
-            unit="batch",
-            dynamic_ncols=True,
-        ) as progress,
-    ):
-        for batch_index, (images, labels) in enumerate(loader):
-            images, labels = images.to(device), labels.to(device)
-            # Timing covers both cascade stages, with the actual observation
-            # retained for consistency metrics and previews.
-            low = None
+    classes = state["data_config"]["classes"]
+    latent_shape = (model.in_channels, model.sample_size, model.sample_size)
+    torch.manual_seed(seed)
+    noise = torch.randn(samples_per_class, *latent_shape, device=device)
 
-            def generate(images, labels):
-                nonlocal low
-                low = (
-                    low_resolution(images)
-                    if low_sampler is None
-                    else low_sampler(len(images), labels)
-                )
-                if condition_transform is not None:
-                    low = condition_transform(low, labels)
-                return sample(low, labels)
+    def decode(noise, labels):
+        latents = sampler(model, noise, labels=labels, **sampling)
+        return codec.decode_latent(latents, latent_scale=state["latent_scale"])
 
-            torch.manual_seed(seed + batch_index)
-            generated = cost.sample(generate, images, labels).clamp(-1, 1)
-            assert low is not None
-            bicubic = upsample(low, images.shape[-2:]).clamp(-1, 1)
-            real.append(features(images))
-            fake.append(features(generated))
-            requested_labels.append(labels.cpu())
-            totals["observation_l1"] += (
-                (low_resolution(generated) - low).abs().flatten(1).mean(1).sum().item()
-            )
-            if perceptual is not None:
-                mse = ((generated - images) / 2).square().flatten(1).mean(1)
-                bicubic_mse = ((bicubic - images) / 2).square().flatten(1).mean(1)
-                totals["psnr"] += (-10 * mse.clamp_min(1e-12).log10()).sum().item()
-                totals["bicubic_psnr"] += (
-                    (-10 * bicubic_mse.clamp_min(1e-12).log10()).sum().item()
-                )
-                totals["lpips"] += perceptual(generated, images).sum().item()
-            if class_evaluator is not None:
-                predicted = class_evaluator(generated).argmax(-1)
-                upstream = class_evaluator(bicubic).argmax(-1)
-                correct += (predicted == labels).sum().item()
-                upstream_correct += (upstream == labels).sum().item()
-                preserved += (predicted == upstream).sum().item()
-                predicted_labels.append(predicted.cpu())
-            if count == 0 and num_preview > 0:
-                panels = (
-                    (bicubic, generated, images) if paired else (bicubic, generated)
-                )
-                save_image(
-                    torch.stack([panel[:num_preview] for panel in panels], 1)
-                    .flatten(0, 1)
-                    .float()
-                    .cpu(),
-                    output_dir / "samples.png",
-                    nrow=len(panels),
-                    normalize=True,
-                    value_range=(-1, 1),
-                )
-            count += len(images)
-            progress.set_postfix(
-                observation_l1=f"{totals['observation_l1'] / count:.4f}", refresh=False
-            )
+    loader = None
+    if full_evaluation:
+        loader = make_loader(
+            root=evaluation_data_root(state, data_root), split="validation"
+        )
+
+    # One step per class and one for the grid. Validation adds batches and scoring.
+    total = len(classes) + 1
+    if loader is not None:
+        total += len(loader) + 1
+    name = description or title or "Generation"
+    with tqdm(total=total, desc=name, unit="step", dynamic_ncols=True) as progress:
+        rows = []
+        for index, class_name in enumerate(classes):
+            progress.set_description(f"{name} | {class_name}")
+            labels = torch.full((samples_per_class,), index, device=device)
+            # Match the random increments as well as the starting noise across rows.
+            torch.manual_seed(seed + 1)
+            rows.append(decode(noise, labels).cpu())
             progress.update(1)
-        real_features, fake_features = torch.cat(real), torch.cat(fake)
-        metrics = {
-            **distribution_scores(
-                real_features, fake_features, full=True, seed=seed, device=device
-            ),
-            "examples": count,
-            "observation_l1": totals["observation_l1"] / count,
-            "condition_source": "real_downsample"
-            if low_sampler is None
-            else "generated",
-        }
-        if paired:
-            metrics.update(
-                {
-                    name: totals[name] / count
-                    for name in ("psnr", "bicubic_psnr", "lpips")
-                }
-            )
-        if class_evaluator is not None:
-            metrics.update(
-                class_accuracy=correct / count,
-                low_class_accuracy=upstream_correct / count,
-                class_preservation_from_low=preserved / count,
-            )
-        if conditional:
-            _save_class_metrics(
-                output_dir,
-                real_features,
-                fake_features,
-                torch.cat(requested_labels),
-                torch.cat(predicted_labels) if predicted_labels else None,
-                seed=seed,
-                device=device,
-            )
-        _save_protocol(
-            output_dir,
-            {**(metadata or {}), "paired_metrics": paired},
-            cost,
-            examples=count,
-            seed=seed,
-            conditional=conditional,
-        )
-        metrics.update(
-            {f"{name}_nfe": total / count for name, total in cost.counts.items()}
-        )
-        (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
-        save_metric_summary(
-            metrics, output_dir, limits=evaluation_metric_limits(metrics)
+
+        progress.set_description(f"{name} | Saving grid")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        save_image_row_grid(
+            rows, classes, output_dir / "samples.png", title=title, dpi=120
         )
         progress.update(1)
-        return metrics
+        if loader is None:
+            return
+
+        progress.set_description(f"{name} | Validation")
+
+        def sample(count, labels):
+            return decode(torch.randn(count, *latent_shape, device=device), labels)
+
+        method = sampling.get("solver") or getattr(
+            sampler, "__name__", "custom"
+        ).removeprefix("sample_")
+        evaluate_generation(
+            model,
+            loader,
+            sample,
+            output_dir / "evaluation_validation",
+            seed=seed,
+            num_preview=0,
+            progress=progress,
+            conditional=True,
+            per_class_metrics=False,
+            metadata={"sampler": {"method": method, **sampling}},
+        )

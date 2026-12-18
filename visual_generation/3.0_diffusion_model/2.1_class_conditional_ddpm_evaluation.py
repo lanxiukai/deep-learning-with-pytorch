@@ -16,7 +16,7 @@ import torch
 from torchvision.utils import make_grid
 
 from dl_utils.diffusion.checkpoints import load_model
-from dl_utils.diffusion.data import CLASSES, evaluation_data_root, make_loader
+from dl_utils.diffusion.data import evaluation_data_root, make_loader
 from dl_utils.diffusion.ddpm import GaussianDiffusion
 from dl_utils.diffusion.evaluation import evaluate_generation
 from dl_utils.diffusion.reporting import ddim_trajectory_timesteps
@@ -94,7 +94,7 @@ def main():
     if CLASS_EVALUATOR is not None:
         evaluator, _ = load_model(CLASS_EVALUATOR, device)
     output_dir = CHECKPOINT.parent / f"evaluation_{SPLIT}"
-    class_names = state["data_config"].get("classes", CLASSES)
+    class_names = state["data_config"]["classes"]
     preview_count = PREVIEW_GRID_SIZE**2
     previews = [[] for _ in class_names]
     preview_counts = [0] * len(class_names)

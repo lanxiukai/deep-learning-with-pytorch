@@ -54,9 +54,12 @@ class ImageClassifier(nn.Module):
         super().__init__()
         if blocks_per_stage < 1:
             raise ValueError("blocks_per_stage must be positive.")
-        self._config = {"num_classes": num_classes, "width": width, "noisy": noisy}
-        if blocks_per_stage != 1:
-            self._config["blocks_per_stage"] = blocks_per_stage
+        self._config = {
+            "num_classes": num_classes,
+            "width": width,
+            "noisy": noisy,
+            "blocks_per_stage": blocks_per_stage,
+        }
         self.blocks_per_stage = blocks_per_stage
         self.noisy = noisy
         self.time = (
@@ -87,7 +90,7 @@ class ImageClassifier(nn.Module):
     def forward(self, images, time=None):
         # images: clean or noisy
         embedding = None
-        if self.noisy:
+        if self.time is not None:
             if time is None:
                 time = torch.zeros(len(images), device=images.device)
             embedding = self.time(time)

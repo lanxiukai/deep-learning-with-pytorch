@@ -189,7 +189,7 @@ def main():
         NUM_SAMPLES, active_channel=1, name="02_sample_no_glasses"
     )  # no glasses
 
-    # Pick representative z vectors (indices from original notebook).
+    # Reuse these latent vectors across the interpolation grids.
     z_male_g, z_female_g = noise_g[0], noise_g[20]
     z_male_ng, z_female_ng = noise_ng[8], noise_ng[12]
 
@@ -210,7 +210,7 @@ def main():
         label_ng,
         INTERPOLATION_WEIGHTS,
         "04_label_interp_male",
-    )  # fix z (male),   vary label — Exercise 5.1
+    )  # fix z (male), vary label
 
     # ── 3. Latent interpolation (fix label, male → female) ──────────
 
@@ -229,7 +229,7 @@ def main():
         label_g,
         INTERPOLATION_WEIGHTS,
         "06_latent_interp_glasses",
-    )  # fix label (glasses),    vary z — Exercise 5.2
+    )  # fix label (glasses), vary z
 
     # ── 4. 2×2 combinations (vary z × label) ────────────────────────
 
@@ -238,7 +238,7 @@ def main():
     )  # z sampled w/ glasses prompt
     _combo_2x2(
         z_male_ng, z_female_ng, label_g, label_ng, "08_combo_no_glasses_z"
-    )  # z sampled w/ no‑glasses prompt — Exercise 5.3
+    )  # z sampled with the no-glasses label
 
     # ── 5. 6×6 interpolation grid (vary z + label jointly) ──────────
 
