@@ -1,10 +1,10 @@
 # Deep Learning with PyTorch
 
-This repository contains runnable PyTorch examples organized by topic.
+Learn the basics of deep learning with runnable PyTorch examples. Start with linear regression, then choose a topic below. Selected examples have been verified through training runs and numerical tests.
 
-- [Deep learning](deep_learning/) covers neural network architectures, optimization and computational performance.
-- [Visual generation](visual_generation/) covers energy-based models, GANs, autoencoders and diffusion.
-- [Reinforcement learning](reinforcement_learning/) covers classical methods, deep RL, search and self-play.
+- [Deep learning foundations](deep_learning/) — Explore computer vision and sequence modeling with CNNs, recurrent networks, attention, and Transformers.
+- [Image generation](visual_generation/) — Generate images with energy-based models, GANs, VAEs, diffusion, and flow matching.
+- [Reinforcement learning](reinforcement_learning/) — Train agents with tabular methods and deep RL, then explore tree search and self-play.
 
 ## Quick start
 
