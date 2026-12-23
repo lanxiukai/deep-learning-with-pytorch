@@ -15,12 +15,6 @@ uv sync --locked
 uv run --locked --no-sync python deep_learning/0.0_neural_networks/1_linear_regression_concise.py
 ```
 
-[TRPO](reinforcement_learning/2.0_deep_rl/3.0_trpo.py) and [PPO](reinforcement_learning/2.0_deep_rl/3.1_ppo.py) default to LunarLander-v3. Use a C++ compiler and the optional `lander` dependencies for Box2D, or pass `--cartpole` for a smaller run with the base installation.
-
-```bash
-uv run --locked --extra lander python reinforcement_learning/2.0_deep_rl/3.1_ppo.py
-```
-
 [Shared modules](dl_utils/README.md) · [Datasets and GPU checks](tool_scripts/README.md) · [Cloud GPU setup](tool_scripts/cloud_gpu/README.md)
 
 ## Books and reference code
